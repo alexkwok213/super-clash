@@ -675,6 +675,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   <button
                     type="button"
                     className="network-route-select network-route-priority-open"
+                    data-policy={strategy}
                     aria-label={'设置 ' + row.name + ' 的线路'}
                     title={primary}
                     disabled={saving || !data}

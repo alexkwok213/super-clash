@@ -7,6 +7,9 @@
   --route-running-line: #5da87c;
   --route-running-halo: #4eab7433;
   --route-running-text: #126355;
+  --route-policy-direct: #14634d;
+  --route-policy-subscription: #24549b;
+  --route-policy-custom: #663b96;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -25,6 +28,9 @@
   --route-running-line: #6ab991;
   --route-running-halo: #66bf9038;
   --route-running-text: #9adeb2;
+  --route-policy-direct: #8bdab3;
+  --route-policy-subscription: #9bc3ff;
+  --route-policy-custom: #d1b3fb;
 }
 
 .network-route-results {
@@ -313,8 +319,33 @@
   justify-content: space-between;
   gap: 5px;
   min-width: 0;
+  background: color-mix(in srgb, var(--route-policy-color) 12%, var(--route-panel));
+  border-color: color-mix(in srgb, var(--route-policy-color) 42%, var(--route-panel));
+  color: var(--route-policy-color);
   text-align: left;
   cursor: pointer;
+}
+
+.network-route-priority-open[data-policy='direct'] {
+  --route-policy-color: var(--route-policy-direct);
+}
+
+.network-route-priority-open[data-policy='subscription'] {
+  --route-policy-color: var(--route-policy-subscription);
+}
+
+.network-route-priority-open[data-policy='custom'] {
+  --route-policy-color: var(--route-policy-custom);
+}
+
+.network-route-priority-open:enabled:hover {
+  background: color-mix(in srgb, var(--route-policy-color) 18%, var(--route-panel));
+}
+
+.network-route-priority-open:focus-visible {
+  /* The window theme resets outlines globally. */
+  outline: 2px solid var(--route-policy-color) !important;
+  outline-offset: 2px;
 }
 
 .network-route-priority-open svg {
