@@ -11,6 +11,8 @@
   ${If} $0 != 0
     Abort "Could not register the bundled alternate core."
   ${EndIf}
+  ; Windows can reuse icons cached for executables replaced in place.
+  !insertmacro UPDATEFILEASSOC
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
