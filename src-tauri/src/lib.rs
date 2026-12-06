@@ -230,6 +230,8 @@ pub fn run() -> std::process::ExitCode {
             if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 resolve::resolve_setup_async();
                 resolve::resolve_setup_sync();
+                #[cfg(windows)]
+                tauri::async_runtime::spawn(feat::network_routes::monitor_adapters());
                 #[cfg(target_os = "linux")]
                 resolve::init_signal();
             })) {
@@ -271,7 +273,7 @@ pub fn run() -> std::process::ExitCode {
 
             #[cfg(target_os = "macos")]
             if let Some(window) = _app_handle.get_webview_window("main") {
-                let _ = window.set_title("Clash Verge");
+                let _ = window.set_title("Super Clash");
             }
         }
 
@@ -362,6 +364,7 @@ pub fn run() -> std::process::ExitCode {
 
     #[cfg(not(feature = "clippy"))]
     let app = builder.build(tauri::generate_context!()).unwrap_or_else(|e| {
+        eprintln!("Failed to start Super Clash: {e}");
         logging!(error, Type::Setup, "Failed to build Tauri application: {}", e);
         std::process::exit(1);
     });

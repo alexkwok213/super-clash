@@ -1,5 +1,13 @@
 export const navigationItems = {
-  home: { label: 'layout.components.navigation.tabs.home', path: '/' },
+  applications: {
+    label: 'layout.components.navigation.tabs.applications',
+    path: '/',
+  },
+  websites: {
+    label: 'layout.components.navigation.tabs.websites',
+    path: '/websites',
+  },
+  home: { label: 'layout.components.navigation.tabs.home', path: '/overview' },
   proxies: {
     label: 'layout.components.navigation.tabs.proxies',
     path: '/proxies',

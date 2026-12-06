@@ -171,6 +171,18 @@ export interface TranslationResources {
           proxyMode: string
           trafficStats: string
         }
+        management: {
+          description: string
+          enabled: string
+          loadError: string
+          off: string
+          proxyConflict: string
+          retry: string
+          switchLabel: string
+          title: string
+          unavailable: string
+          updating: string
+        }
         settings: {
           cards: {
             clashInfo: string
@@ -205,6 +217,8 @@ export interface TranslationResources {
             unlock: string
           }
           tabs: {
+            advanced: string
+            applications: string
             connections: string
             home: string
             logs: string
@@ -213,6 +227,7 @@ export interface TranslationResources {
             rules: string
             settings: string
             unlock: string
+            websites: string
           }
         }
         serviceMigration: {
@@ -426,6 +441,7 @@ export interface TranslationResources {
         actions: {
           import: string
           reactivate: string
+          selectRoute: string
           updateAll: string
           viewRuntimeConfig: string
         }
@@ -1589,6 +1605,7 @@ export interface TranslationResources {
           noDisney: string
           originalsOnly: string
           pending: string
+          risky: string
           unsupportedRegion: string
           yes: string
         }

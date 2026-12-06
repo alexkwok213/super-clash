@@ -1,20 +1,18 @@
 import { DragDropProvider, KeyboardSensor, PointerSensor } from '@dnd-kit/react'
-import { Box, List, Menu, MenuItem, SvgIcon } from '@mui/material'
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
+import { Box, List, ListItemButton, Menu, MenuItem } from '@mui/material'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import iconDark from '@/assets/image/icon_dark.svg?react'
-import iconLight from '@/assets/image/icon_light.svg?react'
-import LogoSvg from '@/assets/image/logo.svg?react'
 import { useVerge } from '@/hooks/use-verge'
 import { useNavMenuOrder } from '@/pages/_layout/hooks'
 import { navItems } from '@/pages/_navigation'
 
+import brandIcon from '../../../src-tauri/icons/super-clash.svg?url'
 import { SortableItem } from '../base'
 
 import { LayoutItem } from './layout-item'
 import { LayoutTraffic } from './layout-traffic'
-import { UpdateButton } from './update-button'
 
 type MenuContextPosition = { top: number; left: number }
 
@@ -24,12 +22,21 @@ interface LayoutSidebarProps {
 }
 
 const SENSORS = [PointerSensor, KeyboardSensor]
+const mainPages = new Set([
+  '/overview',
+  '/',
+  '/websites',
+  '/profile',
+  '/proxies',
+  '/settings',
+])
 
 export const LayoutSidebar = (props: LayoutSidebarProps) => {
   const { isDark, isCollapsed } = props
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
   const [menuUnlocked, setMenuUnlocked] = useState(false)
+  const [advanced, setAdvanced] = useState(false)
   const [menuContextPosition, setMenuContextPosition] =
     useState<MenuContextPosition | null>(null)
 
@@ -99,6 +106,7 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
   const navMenuItems = menuOrder.map((path, index) => {
     const item = navItemMap.get(path)
     if (!item) return null
+    if (!advanced && !menuUnlocked && !mainPages.has(path)) return null
 
     // A registered sortable, even a disabled one, gets the drag-and-drop ARIA
     // attributes, so screen readers announce every item as a disabled draggable.
@@ -130,23 +138,20 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
           style={{
             height: '27px',
             display: 'flex',
-            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            color: isDark ? '#a8e3cf' : '#126355',
           }}
         >
-          <SvgIcon
-            component={isDark ? iconDark : iconLight}
-            style={{
-              height: '36px',
-              width: '36px',
-              marginTop: '-3px',
-              marginRight: '5px',
-              marginLeft: '-3px',
-            }}
-            inheritViewBox
+          <img
+            src={brandIcon}
+            alt=""
+            style={{ width: 25, height: 25, flexShrink: 0 }}
           />
-          <LogoSvg fill={isDark ? 'white' : 'black'} />
+          {!isCollapsed && (
+            <strong style={{ whiteSpace: 'nowrap' }}>Super Clash</strong>
+          )}
         </div>
-        <UpdateButton className="the-newbtn" />
       </div>
 
       {/* Edit navigation menu badge */}
@@ -178,6 +183,20 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
         <DragDropProvider sensors={SENSORS} onDragEnd={handleMenuDragEnd}>
           {navMenuItems}
         </DragDropProvider>
+        {!menuUnlocked && (
+          <ListItemButton
+            aria-expanded={advanced}
+            aria-label={t('layout.components.navigation.tabs.advanced')}
+            onClick={() => setAdvanced((expanded) => !expanded)}
+            sx={{ gap: 1.25, borderRadius: 2, mx: 1, minHeight: 42 }}
+          >
+            <ExpandMoreRoundedIcon
+              fontSize="small"
+              sx={{ transform: advanced ? 'rotate(180deg)' : undefined }}
+            />
+            {!isCollapsed && t('layout.components.navigation.tabs.advanced')}
+          </ListItemButton>
+        )}
       </List>
 
       {/* Context menu */}

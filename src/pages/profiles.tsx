@@ -24,7 +24,7 @@ import { useLockFn } from 'ahooks'
 import { throttle } from 'lodash-es'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useLocation } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { closeAllConnections } from 'tauri-plugin-mihomo-api'
 
 import {
@@ -60,6 +60,8 @@ import {
 } from '@/store/app-store-context'
 import { debugLog } from '@/utils/debug'
 import { isValidUrl } from '@/utils/network'
+
+import { navigationItems } from './_navigation-meta'
 
 // 与 src-tauri/src/main.rs 的 worker_limit 上限(8)保持一致，避免前后端更新风暴不对齐
 const PROFILE_UPDATE_WORKER_LIMIT = 8
@@ -700,6 +702,16 @@ const ProfilePage = () => {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           {!batchMode ? (
             <>
+              {profiles?.current && (
+                <Button
+                  component={Link}
+                  to={navigationItems.proxies.path}
+                  size="small"
+                  variant="outlined"
+                >
+                  {t('profiles.page.actions.selectRoute')}
+                </Button>
+              )}
               {/* Batch mode toggle button */}
               <IconButton
                 size="small"

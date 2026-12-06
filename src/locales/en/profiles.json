@@ -1,6 +1,7 @@
 {
   "page": {
     "actions": {
+      "selectRoute": "Choose a Route",
       "updateAll": "Update All Profiles",
       "viewRuntimeConfig": "View Runtime Config",
       "reactivate": "Reactivate Profiles",

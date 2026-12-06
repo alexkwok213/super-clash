@@ -18,7 +18,9 @@ import { useI18n } from '@/hooks/use-i18n'
 import { useVerge } from '@/hooks/use-verge'
 import { useWindowDecorations } from '@/hooks/use-window'
 import { useEventBus } from '@/services/bus'
+import { runningApplicationsQuery } from '@/services/network-routes'
 import { handleNoticeMessage } from '@/services/notice-handlers'
+import { useQuery } from '@/services/query-client'
 import { useThemeMode } from '@/services/states'
 import getSystem from '@/utils/get-system'
 
@@ -34,6 +36,16 @@ import 'dayjs/locale/zh-cn'
 dayjs.extend(relativeTime)
 
 const OS = getSystem()
+
+function ApplicationRunHistory() {
+  useQuery({
+    ...runningApplicationsQuery,
+    enabled: OS === 'windows',
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+  })
+  return null
+}
 
 const Layout = () => {
   const mode = useThemeMode()
@@ -106,6 +118,7 @@ const Layout = () => {
 
   return (
     <ThemeProvider theme={theme}>
+      <ApplicationRunHistory />
       {/* 左侧底部窗口控制按钮 */}
       <NoticeManager position={verge?.notice_position} />
       <ServiceMigrationDialog />

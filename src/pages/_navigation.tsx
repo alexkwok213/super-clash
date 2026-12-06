@@ -1,3 +1,4 @@
+import AppsRoundedIcon from '@mui/icons-material/AppsRounded'
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined'
 import ForkRightOutlinedIcon from '@mui/icons-material/ForkRightOutlined'
 import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined'
@@ -21,6 +22,7 @@ import { navigationItems } from './_navigation-meta'
 import ConnectionsPage from './connections'
 import HomePage from './home'
 import LogsPage from './logs'
+import ApplicationRoutes, { WebsiteRoutes } from './network-routes'
 import ProfilePage from './profiles'
 import ProxyPage from './proxies'
 import RulesPage from './rules'
@@ -41,14 +43,27 @@ export const navItems: NavigationItem[] = [
     Component: HomePage,
   },
   {
-    ...navigationItems.proxies,
-    icon: [<WifiOutlinedIcon key="mui" />, <ProxiesSvg key="svg" />],
-    Component: ProxyPage,
+    ...navigationItems.applications,
+    icon: [<AppsRoundedIcon key="mui" />, <AppsRoundedIcon key="svg" />],
+    Component: ApplicationRoutes,
+  },
+  {
+    ...navigationItems.websites,
+    icon: [
+      <LanguageOutlinedIcon key="mui" />,
+      <LanguageOutlinedIcon key="svg" />,
+    ],
+    Component: WebsiteRoutes,
   },
   {
     ...navigationItems.profiles,
     icon: [<DnsOutlinedIcon key="mui" />, <ProfilesSvg key="svg" />],
     Component: ProfilePage,
+  },
+  {
+    ...navigationItems.proxies,
+    icon: [<WifiOutlinedIcon key="mui" />, <ProxiesSvg key="svg" />],
+    Component: ProxyPage,
   },
   {
     ...navigationItems.connections,

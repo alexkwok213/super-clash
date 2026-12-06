@@ -385,6 +385,14 @@ export async function getNetworkInterfacesInfo() {
   return commands.getNetworkInterfacesInfo()
 }
 
+export const listInstalledApplications = commands.listInstalledApplications
+export const listRunningApplications = commands.listRunningApplications
+export const readProcessIcons = commands.readProcessIcons
+export const getNetworkRoutes = commands.getNetworkRoutes
+export const saveNetworkRule = commands.saveNetworkRule
+export const saveApplicationStrategy = commands.saveApplicationStrategy
+export const setNetworkManagement = commands.setNetworkManagement
+
 export async function createWebdavBackup() {
   return commands.createWebdavBackup()
 }

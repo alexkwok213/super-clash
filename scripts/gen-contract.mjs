@@ -21,7 +21,8 @@ try {
     [
       'run',
       '-p',
-      'clash-verge',
+      'super-clash',
+      '--no-default-features',
       '--example',
       'frontend-contract',
       '--locked',

@@ -7,6 +7,7 @@ mod effects;
 mod executor;
 mod icon;
 mod listener;
+pub(crate) mod network_routes;
 mod profile;
 mod proxy;
 mod tun;

@@ -1,6 +1,7 @@
 {
   "page": {
     "actions": {
+      "selectRoute": "选线路",
       "updateAll": "更新所有订阅",
       "viewRuntimeConfig": "查看运行时订阅",
       "reactivate": "重新激活订阅",

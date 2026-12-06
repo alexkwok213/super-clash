@@ -3,7 +3,7 @@
     "tooltips": {
       "lightweightMode": "轻量模式",
       "manual": "使用手册",
-      "settings": "首页设置"
+      "settings": "概况显示设置"
     },
     "cards": {
       "trafficStats": "流量统计",
@@ -22,9 +22,21 @@
         "clashInfo": "Clash 信息卡",
         "systemInfo": "系统信息卡"
       },
-      "title": "首页设置"
+      "title": "概况显示设置"
     },
-    "title": "首页"
+    "management": {
+      "title": "网络管理",
+      "description": "开启系统代理和规则模式，为经过 Super Clash 的流量分流。虚拟网卡可在设置中单独开启。",
+      "switchLabel": "网络管理总开关",
+      "enabled": "已开启",
+      "off": "已关闭",
+      "updating": "切换中…",
+      "unavailable": "状态未读取",
+      "retry": "重试",
+      "loadError": "读取网络管理状态失败。",
+      "proxyConflict": "请先关闭当前由其他客户端设置的 Windows 系统代理。"
+    },
+    "title": "运行概况"
   },
   "components": {
     "proxyTun": {

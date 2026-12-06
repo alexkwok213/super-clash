@@ -147,12 +147,28 @@ impl CoreManager {
         }
         self.set_last_update(Instant::now());
         Config::generate().await?;
-        let outcome = self.validate_and_apply_draft().await?;
+        let outcome = self.validate_and_apply_draft(false).await?;
         if outcome.is_valid() {
             Ok(())
         } else {
             Err(anyhow!("{outcome}"))
         }
+    }
+
+    pub(crate) async fn reload_network_rules(&self, _update: &ConfigUpdateGuard<'_>) -> Result<()> {
+        if handle::Handle::global().is_exiting() {
+            anyhow::bail!("application is exiting");
+        }
+        Config::generate().await?;
+        let runtime = Config::runtime().await;
+        if runtime.latest_arc().config == runtime.data_arc().config {
+            return Ok(());
+        }
+        let outcome = self.validate_and_apply_draft(true).await?;
+        if !outcome.is_valid() {
+            anyhow::bail!("{outcome}");
+        }
+        Ok(())
     }
 
     pub async fn use_default_config(&self, status: NoticeStatus, message: &str) -> Result<()> {
@@ -170,7 +186,7 @@ impl CoreManager {
             }
         });
 
-        help::save_yaml(&runtime_path, &clash_config, Some("# Clash Verge Runtime")).await?;
+        help::save_yaml(&runtime_path, &clash_config, Some("# Super Clash Runtime")).await?;
         handle::Handle::notice(status, message);
         Ok(())
     }
@@ -328,7 +344,7 @@ impl CoreManager {
     async fn validate_and_apply(&self, transaction: DraftTransaction<'_>) -> Result<ValidationOutcome> {
         let runtime = Config::runtime().await;
         let original_runtime = runtime.data_arc();
-        let outcome = match self.validate_and_apply_draft().await {
+        let outcome = match self.validate_and_apply_draft(false).await {
             Ok(outcome) => outcome,
             Err(error) => {
                 transaction.rollback();
@@ -344,7 +360,7 @@ impl CoreManager {
         Ok(outcome)
     }
 
-    async fn validate_and_apply_draft(&self) -> Result<ValidationOutcome> {
+    async fn validate_and_apply_draft(&self, preserve_connections: bool) -> Result<ValidationOutcome> {
         // One serialization feeds check and run files; the core never applies unvalidated bytes.
         let yaml = Config::runtime_config_yaml().await?;
         let outcome = CoreConfigValidator::global()
@@ -356,7 +372,11 @@ impl CoreManager {
 
         let run_path = Config::write_runtime_file(&yaml).await?;
         let previous = self.current_core_readiness_generation();
-        let result = self.apply_config(run_path).await;
+        let result = if preserve_connections {
+            self.reload_without_restart(run_path).await
+        } else {
+            self.apply_config(run_path).await
+        };
         self.retain_applied_runtime(&Config::runtime().await, previous, &result);
         result?;
         // Under the lifecycle lock, so a stop for exit waits for this write instead of outrunning it.
@@ -366,6 +386,22 @@ impl CoreManager {
             crate::utils::resolve::dns::sync_public_dns().await;
         }
         Ok(ValidationOutcome::Valid)
+    }
+
+    async fn reload_without_restart(&self, path: PathBuf) -> Result<()> {
+        let _lifecycle = self.lifecycle_lock.lock().await;
+        if matches!(*self.get_running_mode(), RunningMode::Service) {
+            let staged = match plan_config_application(&self.attempt_staging(&path).await) {
+                ConfigApplication::ReloadFrom(staged) => staged,
+                ConfigApplication::Fail(message) => return Err(anyhow!("{message}")),
+                ConfigApplication::ReplaceCore => anyhow::bail!("the running service cannot apply rules in place"),
+            };
+            self.reload_config(&staged).await?;
+            crate::core::service::request_runtime_provider_sync(timing::RUNTIME_PROVIDER_SYNC_DELAY);
+        } else {
+            self.reload_config(dirs::path_to_str(&path)?).await?;
+        }
+        Ok(())
     }
 
     fn retain_applied_runtime(

@@ -35,6 +35,20 @@ const fn proxy_apply_steps(sys_enabled: bool, auto_enabled: bool) -> [ProxyApply
     }
 }
 
+#[cfg(windows)]
+fn windows_proxy_matches(configured: &(Sysproxy, Autoproxy), actual: &(Sysproxy, Autoproxy)) -> bool {
+    let (sys, auto) = configured;
+    let (actual_sys, actual_auto) = actual;
+    if actual_auto.enable {
+        auto.enable && auto.url == actual_auto.url
+    } else {
+        sys.enable
+            && actual_sys.enable
+            && sys.host.eq_ignore_ascii_case(&actual_sys.host)
+            && sys.port == actual_sys.port
+    }
+}
+
 /// Maximum guard drain time before OS state is unknown.
 const GUARD_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -412,10 +426,25 @@ impl Sysopt {
         let _ = self.update_lock.lock().await;
     }
 
+    #[cfg(windows)]
+    pub(crate) async fn has_external_proxy(&self) -> Result<bool> {
+        let _lock = self.update_lock.lock().await;
+        let configured = self.inner_proxy.read().clone();
+        tokio::task::spawn_blocking(move || -> Result<bool> {
+            let actual = (Sysproxy::get_system_proxy()?, Autoproxy::get_auto_proxy()?);
+            Ok((actual.0.enable || actual.1.enable) && !windows_proxy_matches(&configured, &actual))
+        })
+        .await?
+    }
+
     /// init the sysproxy
     pub(super) async fn update_sysproxy(&self) -> Result<()> {
         let _lock = self.update_lock.lock().await;
         let verge = Config::verge().await.latest_arc();
+        #[cfg(windows)]
+        if !verge.enable_system_proxy.unwrap_or_default() {
+            return self.reset_sysproxy_locked().await;
+        }
         // Configured, not live: this runs while the Core is being started or restarted, and
         // asking a Core that is not up yet would only fall back here anyway.
         let port = MixedPort::desired().await;
@@ -431,7 +460,7 @@ impl Sysopt {
         );
 
         let (sys, auto, guard_type) = {
-            let (sys, auto) = &mut *self.inner_proxy.write();
+            let (mut sys, mut auto) = self.inner_proxy.read().clone();
             sys.host = proxy_host.into();
             sys.port = port;
             sys.bypass = bypass.into();
@@ -461,7 +490,7 @@ impl Sysopt {
                 }
             };
 
-            (sys.clone(), auto.clone(), guard_type)
+            (sys, auto, guard_type)
         };
 
         let _guard_operation = self.guard_operation_lock.lock().await;
@@ -476,6 +505,7 @@ impl Sysopt {
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            *self.inner_proxy.write() = (sys, auto);
             self.access_guard().write().set_guard_type(guard_type);
             return Ok(());
         }
@@ -491,6 +521,7 @@ impl Sysopt {
         };
 
         // Only a step that actually wrote is evidence the OS changed; a skipped one is not.
+        let published = (sys.clone(), auto.clone());
         let applied = tokio::task::spawn_blocking(move || {
             let mut earlier_step_reached_os = false;
             for step in apply_steps {
@@ -523,6 +554,7 @@ impl Sysopt {
         }
 
         // Never point the guard at a target that failed to reach the OS.
+        *self.inner_proxy.write() = published;
         self.access_guard().write().set_guard_type(guard_type);
         Ok(())
     }
@@ -540,22 +572,39 @@ impl Sysopt {
             self.reset_sysproxy.store(false, Ordering::SeqCst);
         }
         let _lock = self.update_lock.lock().await;
+        self.reset_sysproxy_locked().await
+    }
+
+    async fn reset_sysproxy_locked(&self) -> Result<()> {
         let _guard_operation = self.guard_operation_lock.lock().await;
         let drained = self.stop_proxy_guard_locked().await;
 
-        // 直接关闭所有代理
-        let (sys, auto) = {
-            let (sys, auto) = &mut *self.inner_proxy.write();
-            sys.enable = false;
-            auto.enable = false;
-            (sys.clone(), auto.clone())
-        };
+        let (mut sys, mut auto) = self.inner_proxy.read().clone();
+        #[cfg(windows)]
+        {
+            if !sys.enable && !auto.enable {
+                return Ok(());
+            }
+            let previous = (sys.clone(), auto.clone());
+            let still_owned = tokio::task::spawn_blocking(move || -> Result<bool> {
+                let actual = (Sysproxy::get_system_proxy()?, Autoproxy::get_auto_proxy()?);
+                Ok(windows_proxy_matches(&previous, &actual))
+            })
+            .await??;
+            if !still_owned {
+                *self.inner_proxy.write() = (Sysproxy::default(), Autoproxy::default());
+                return Ok(());
+            }
+        }
+        sys.enable = false;
+        auto.enable = false;
 
         // The match is trustworthy only after the guard drained.
         if cfg!(target_os = "macos")
             && drained
             && current_os_proxy_state(sys.clone(), auto.clone()).await == OsProxyState::AlreadyApplied
         {
+            *self.inner_proxy.write() = (sys, auto);
             return Ok(());
         }
 
@@ -564,7 +613,9 @@ impl Sysopt {
             || disable_all_proxies(sys.clone(), auto.clone()),
             || self.stop_proxy_guard_locked(),
         )
-        .await
+        .await?;
+        *self.inner_proxy.write() = (sys, auto);
+        Ok(())
     }
 }
 
@@ -579,6 +630,30 @@ mod tests {
     use parking_lot::Mutex;
     use std::collections::VecDeque;
     use sysproxy::{Autoproxy, Sysproxy};
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_proxy_ownership_checks_the_endpoint_and_kind() {
+        let ours = (
+            Sysproxy {
+                enable: true,
+                host: "127.0.0.1".into(),
+                port: 17897,
+                ..Sysproxy::default()
+            },
+            Autoproxy::default(),
+        );
+        let mut actual = ours.clone();
+        assert!(super::windows_proxy_matches(&ours, &actual));
+        actual.0.port = 7897;
+        assert!(!super::windows_proxy_matches(&ours, &actual));
+        actual = ours.clone();
+        actual.1 = Autoproxy {
+            enable: true,
+            url: "http://127.0.0.1:9090/proxy.pac".into(),
+        };
+        assert!(!super::windows_proxy_matches(&ours, &actual));
+    }
 
     #[cfg(target_os = "macos")]
     use super::skip_without_network_service;

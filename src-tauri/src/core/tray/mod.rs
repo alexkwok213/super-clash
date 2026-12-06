@@ -315,7 +315,8 @@ impl Tray {
         );
 
         let tooltip = format!(
-            "Clash Verge {}\n{}: {}\n{}: {}\n{}: {}",
+            "{} {}\n{}: {}\n{}: {}\n{}: {}",
+            app_handle.package_info().name,
             reassembled_version,
             sys_proxy_text,
             switch_str(system_proxy),

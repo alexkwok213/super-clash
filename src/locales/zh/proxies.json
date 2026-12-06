@@ -86,7 +86,7 @@
       "directMode": "直连模式"
     },
     "title": {
-      "default": "代理组",
+      "default": "线路",
       "chainMode": "链式代理模式"
     }
   },

@@ -138,6 +138,38 @@ export const commands = {
   exitApp: () => __TAURI_INVOKE<void>('exit_app'),
   getNetworkInterfacesInfo: () =>
     __TAURI_INVOKE<NetworkInterfaceView[]>('get_network_interfaces_info'),
+  listInstalledApplications: () =>
+    __TAURI_INVOKE<InstalledApplication[]>('list_installed_applications'),
+  listRunningApplications: () =>
+    __TAURI_INVOKE<RunningApplications>('list_running_applications'),
+  readProcessIcons: (paths: string[]) =>
+    __TAURI_INVOKE<{ [key in string]: string | null }>('read_process_icons', {
+      paths,
+    }),
+  getNetworkRoutes: () =>
+    __TAURI_INVOKE<NetworkRoutesView_Serialize>('get_network_routes'),
+  saveNetworkRule: (
+    selector: NetworkSelector,
+    target:
+      | { kind: 'direct' }
+      | { kind: 'subscription' }
+      | { kind: 'proxy'; value: string }
+      | { kind: 'adapter'; value: string }
+      | null,
+    fallbacks: NetworkTarget[] | null,
+  ) =>
+    __TAURI_INVOKE<NetworkRule_Serialize[]>('save_network_rule', {
+      selector,
+      target,
+      fallbacks,
+    }),
+  saveApplicationStrategy: (paths: string[], direct: boolean) =>
+    __TAURI_INVOKE<NetworkRule_Serialize[]>('save_application_strategy', {
+      paths,
+      direct,
+    }),
+  setNetworkManagement: (enabled: boolean) =>
+    __TAURI_INVOKE<null>('set_network_management', { enabled }),
   getProfiles: () => __TAURI_INVOKE<IProfiles_Serialize>('get_profiles'),
   enhanceProfiles: () => __TAURI_INVOKE<ValidationOutcome>('enhance_profiles'),
   patchProfilesConfig: (profiles: ProfileSelection) =>
@@ -378,6 +410,7 @@ export type IVerge_Deserialize = {
   sysproxy_tray_icon?: boolean | null
   tun_tray_icon?: boolean | null
   enable_tun_mode?: boolean | null
+  network_rules?: NetworkRule_Deserialize[] | null
   enable_auto_launch?: boolean | null
   enable_silent_start?: boolean | null
   enable_system_proxy?: boolean | null
@@ -468,6 +501,7 @@ export type IVerge_Serialize = {
   sysproxy_tray_icon: boolean | null
   tun_tray_icon: boolean | null
   enable_tun_mode: boolean | null
+  network_rules?: NetworkRule_Serialize[] | null
   enable_auto_launch: boolean | null
   enable_silent_start: boolean | null
   enable_system_proxy: boolean | null
@@ -536,6 +570,13 @@ export type IconInfo = {
   current_t: string
 }
 
+export type InstalledApplication = {
+  name: string
+  path: string
+  iconPng: string | null
+  system: boolean
+}
+
 export type InterfaceAddress =
   | ({ V4: IpAddress } & { V6?: never })
   | ({ V6: IpAddress } & { V4?: never })
@@ -578,6 +619,52 @@ export type NetworkInterfaceView = {
   addr: InterfaceAddress[]
   mac_addr: string | null
 }
+
+export type NetworkRoutesView =
+  | NetworkRoutesView_Serialize
+  | NetworkRoutesView_Deserialize
+
+export type NetworkRoutesView_Deserialize = {
+  active: boolean
+  system_proxy: boolean
+  application_test_url: string
+  application_timeout_ms: number
+  rules: NetworkRule_Deserialize[]
+  adapters: RouteAdapter[]
+}
+
+export type NetworkRoutesView_Serialize = {
+  active: boolean
+  system_proxy: boolean
+  application_test_url: string
+  application_timeout_ms: number
+  rules: NetworkRule_Serialize[]
+  adapters: RouteAdapter[]
+}
+
+export type NetworkRule = NetworkRule_Serialize | NetworkRule_Deserialize
+
+export type NetworkRule_Deserialize = {
+  selector: NetworkSelector
+  target: NetworkTarget
+  fallbacks?: NetworkTarget[] | null
+}
+
+export type NetworkRule_Serialize = {
+  selector: NetworkSelector
+  target: NetworkTarget
+  fallbacks?: NetworkTarget[] | null
+}
+
+export type NetworkSelector =
+  | { kind: 'application'; value: string }
+  | { kind: 'website'; value: string }
+
+export type NetworkTarget =
+  | { kind: 'direct' }
+  | { kind: 'subscription' }
+  | { kind: 'proxy'; value: string }
+  | { kind: 'adapter'; value: string }
 
 export type NoticeStatus =
   | 'info'
@@ -936,6 +1023,14 @@ export type ProxyViewV1_Serialize = {
   providers: ProxyProviderView_Serialize[]
 }
 
+export type RouteAdapter = {
+  id: string
+  name: string
+  online: boolean
+  clashTunnel: boolean
+  physical: boolean
+}
+
 export type RunStateView = {
   mode: RunningMode
   service: ServiceHealthKind
@@ -947,6 +1042,18 @@ export type RunStateView = {
   serviceUsable: boolean
   tunCapable: boolean
   serviceNeedsAttention: boolean
+}
+
+export type RunningApplication = {
+  name: string
+  path: string | null
+  background: boolean
+  startedAt: number | null
+}
+
+export type RunningApplications = {
+  windowsDirectory: string
+  entries: RunningApplication[]
 }
 
 export type RunningMode = 'Service' | 'Sidecar' | 'NotRunning'

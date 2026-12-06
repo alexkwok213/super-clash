@@ -114,7 +114,7 @@ impl ChainSupport {
         match core {
             Some(core) => matches!(
                 (self, core.as_str()),
-                (Self::ClashMeta, "verge-mihomo") | (Self::ClashMetaAlpha, "verge-mihomo-alpha")
+                (Self::ClashMeta, "super-clash-mihomo") | (Self::ClashMetaAlpha, "super-clash-mihomo-alpha")
             ),
             None => true,
         }

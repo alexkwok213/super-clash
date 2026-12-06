@@ -3,7 +3,7 @@
     "tooltips": {
       "lightweightMode": "Lightweight Mode",
       "manual": "Manual",
-      "settings": "Home Settings"
+      "settings": "Overview Settings"
     },
     "cards": {
       "trafficStats": "Traffic Stats",
@@ -22,9 +22,21 @@
         "clashInfo": "Clash Info Cards",
         "systemInfo": "System Info Cards"
       },
-      "title": "Home Settings"
+      "title": "Overview Settings"
     },
-    "title": "Home"
+    "management": {
+      "title": "Network Management",
+      "description": "Turn on the system proxy and Rule mode to route traffic through Super Clash. You can enable the virtual adapter separately in Settings.",
+      "switchLabel": "Network management",
+      "enabled": "On",
+      "off": "Off",
+      "updating": "Switching…",
+      "unavailable": "Status unavailable",
+      "retry": "Retry",
+      "loadError": "Could not read network management status.",
+      "proxyConflict": "Turn off the Windows system proxy set by the other client first."
+    },
+    "title": "Overview"
   },
   "components": {
     "proxyTun": {
