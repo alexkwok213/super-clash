@@ -1,6 +1,11 @@
 import {
+  AppsRounded,
+  ChevronRightRounded,
+  CloudOutlined,
   HelpOutlineRounded,
   HistoryEduOutlined,
+  LanguageRounded,
+  RouteOutlined,
   SettingsOutlined,
   SpeedOutlined,
 } from '@mui/icons-material'
@@ -15,15 +20,15 @@ import {
   FormControlLabel,
   FormGroup,
   Grid,
-  IconButton,
   Skeleton,
-  Tooltip,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link, useLocation } from 'react-router'
 
 import { BasePage } from '@/components/base'
+import { DetailDisclosure } from '@/components/base/detail-disclosure'
 import { CurrentProxyCard } from '@/components/home/current-proxy-card'
 import { EnhancedCard } from '@/components/home/enhanced-card'
 import { EnhancedTrafficStats } from '@/components/home/enhanced-traffic-stats'
@@ -31,10 +36,20 @@ import { HomeProfileCard } from '@/components/home/home-profile-card'
 import { NetworkManagementCard } from '@/components/home/network-management-card'
 import { useProfiles } from '@/hooks/use-profiles'
 import { useVerge } from '@/hooks/use-verge'
+import {
+  useClashConfigData,
+  useProxiesData,
+} from '@/providers/app-data-context'
 import { entry_lightweight_mode } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { openExternalUrl } from '@/utils/open-external-url'
+import parseTraffic from '@/utils/parse-traffic'
+
+import { navigationItems } from './_navigation-meta'
+import SubscriptionManager from './profiles'
+
+import './home.scss'
 
 const preloadTestCard = () =>
   import('@/components/home/test-card').then((module) => ({
@@ -208,7 +223,44 @@ const HomeSettingsDialog = ({
 const HomePage = () => {
   const { t } = useTranslation()
   const { verge } = useVerge()
-  const { current, mutateProfiles } = useProfiles()
+  const { current, profiles, error, mutateProfiles } = useProfiles()
+  const { pathname } = useLocation()
+  const [managing, setManaging] = useState(
+    pathname === navigationItems.profiles.path,
+  )
+  const { proxyView } = useProxiesData()
+  const { clashConfig } = useClashConfigData()
+  const mode = clashConfig?.mode?.toLowerCase()
+  const group =
+    mode === 'global'
+      ? proxyView?.global
+      : mode === 'rule'
+        ? proxyView?.groups.find(
+            (item) =>
+              !item.hidden &&
+              item.now &&
+              (item.type === 'Selector' || item.type === 'URLTest'),
+          )
+        : undefined
+  const hasProfiles = profiles?.items?.some(
+    (item) => item.type === 'remote' || item.type === 'local',
+  )
+  const extra = current?.extra
+  const profileSummary = error
+    ? t('home.page.daily.profileError')
+    : !profiles
+      ? t('shared.statuses.loading')
+      : extra && extra.total > 0
+        ? t('home.page.daily.remaining', {
+            amount: parseTraffic(
+              Math.max(0, extra.total - extra.upload - extra.download),
+            ).join(' '),
+          })
+        : current
+          ? t('home.page.daily.profileReady')
+          : hasProfiles
+            ? t('home.page.daily.profileChoose')
+            : t('home.page.daily.profileEmpty')
 
   // 设置弹窗的状态
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -296,44 +348,139 @@ const HomePage = () => {
   return (
     <BasePage
       title={t('home.page.title')}
-      contentStyle={{ padding: 2 }}
       header={
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          <Tooltip title={t('home.page.tooltips.lightweightMode')} arrow>
-            <IconButton
-              onClick={async () =>
-                await mutate(() => entry_lightweight_mode(), {
-                  id: 'entry-lightweight-mode',
-                  errorNotice: false,
-                })
-              }
-              size="small"
-              color="inherit"
-            >
-              <HistoryEduOutlined />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('home.page.tooltips.manual')} arrow>
-            <IconButton onClick={toGithubDoc} size="small" color="inherit">
-              <HelpOutlineRounded />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('home.page.tooltips.settings')} arrow>
-            <IconButton onClick={openSettings} size="small" color="inherit">
-              <SettingsOutlined />
-            </IconButton>
-          </Tooltip>
-        </Box>
+        <Button
+          size="small"
+          onClick={toGithubDoc}
+          startIcon={<HelpOutlineRounded />}
+        >
+          {t('home.page.tooltips.manual')}
+        </Button>
       }
     >
-      <Grid container spacing={1.5} columns={{ xs: 6, sm: 6, md: 12 }}>
-        <Grid size={{ xs: 6, md: 12 }}>
-          <NetworkManagementCard />
-        </Grid>
-        {criticalCards}
-
-        {nonCriticalCards}
-      </Grid>
+      <main className="overview">
+        <NetworkManagementCard
+          firstUse={Boolean(profiles && !error && !hasProfiles)}
+          onAdd={() => setManaging(true)}
+        />
+        <section>
+          <h2>{t('home.page.daily.connection')}</h2>
+          <div className="overview-list">
+            <button
+              type="button"
+              className="subscription-toggle"
+              aria-expanded={managing}
+              aria-controls="subscriptions"
+              onClick={() => setManaging(!managing)}
+            >
+              <span className="overview-icon">
+                <CloudOutlined />
+              </span>
+              <span className="overview-label">
+                <strong>{t('home.page.daily.profile')}</strong>
+                <small>{profileSummary}</small>
+              </span>
+              <span className="overview-action">
+                {t(
+                  managing
+                    ? 'home.page.daily.collapse'
+                    : !profiles || error || current
+                      ? 'home.page.daily.manage'
+                      : hasProfiles
+                        ? 'home.page.daily.choose'
+                        : 'home.page.daily.add',
+                )}
+              </span>
+              <ChevronRightRounded />
+            </button>
+            <div id="subscriptions" hidden={!managing}>
+              {managing && <SubscriptionManager />}
+            </div>
+            <Link to={navigationItems.proxies.path}>
+              <span className="overview-icon">
+                <RouteOutlined />
+              </span>
+              <span className="overview-label">
+                <strong>{t('home.page.daily.route')}</strong>
+                <small>
+                  {current && group?.now
+                    ? t('home.page.daily.groupSelection', {
+                        group: group.name,
+                        line: group.now.startsWith('Smart · ')
+                          ? (proxyView?.groups.find(
+                              (child) => child.name === group.now,
+                            )?.now ?? t('proxies.page.labels.auto'))
+                          : group.now,
+                      })
+                    : t('home.page.daily.routeHint')}
+                </small>
+              </span>
+              <span className="overview-action">
+                {t('home.page.daily.choose')}
+              </span>
+              <ChevronRightRounded />
+            </Link>
+          </div>
+        </section>
+        <section>
+          <h2>{t('home.page.daily.exceptions')}</h2>
+          <div className="overview-shortcuts">
+            <Link to={navigationItems.applications.path}>
+              <span className="overview-icon">
+                <AppsRounded />
+              </span>
+              <span className="overview-label">
+                <strong>
+                  {t('layout.components.navigation.tabs.applications')}
+                </strong>
+                <small>{t('home.page.daily.appsHint')}</small>
+              </span>
+              <ChevronRightRounded />
+            </Link>
+            <Link to={navigationItems.websites.path}>
+              <span className="overview-icon">
+                <LanguageRounded />
+              </span>
+              <span className="overview-label">
+                <strong>
+                  {t('layout.components.navigation.tabs.websites')}
+                </strong>
+                <small>{t('home.page.daily.sitesHint')}</small>
+              </span>
+              <ChevronRightRounded />
+            </Link>
+          </div>
+        </section>
+        <DetailDisclosure
+          title={t('home.page.daily.details')}
+          description={t('home.page.daily.detailsHint')}
+        >
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, my: 1 }}>
+            <Button
+              size="small"
+              startIcon={<SettingsOutlined />}
+              onClick={openSettings}
+            >
+              {t('home.page.tooltips.settings')}
+            </Button>
+            <Button
+              size="small"
+              startIcon={<HistoryEduOutlined />}
+              onClick={() =>
+                void mutate(() => entry_lightweight_mode(), {
+                  id: 'entry-lightweight-mode',
+                }).catch(() => {})
+              }
+            >
+              {t('home.page.tooltips.lightweightMode')}
+            </Button>
+          </Box>
+          <Grid container spacing={1.5} columns={{ xs: 6, md: 12 }}>
+            {criticalCards}
+            {nonCriticalCards}
+          </Grid>
+        </DetailDisclosure>
+      </main>
 
       {/* 首页设置弹窗 */}
       {settingsOpen && (

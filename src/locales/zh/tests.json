@@ -42,7 +42,9 @@
       "originalsOnly": "仅限原创",
       "noDisney": "不支持（IP 被 Disney+ 禁止）",
       "unsupportedRegion": "不支持的国家/地区",
-      "failedNetwork": "测试失败（网络连接问题）"
+      "failedNetwork": "测试失败（网络连接问题）",
+      "soon": "即将开放",
+      "blocked": "已拦截"
     }
   },
   "unlock": {
@@ -57,5 +59,36 @@
       },
       "title": "解锁测试"
     }
+  },
+  "dashboard": {
+    "all": "全部检测",
+    "auto": "每分钟测延迟",
+    "routes": "线路延迟",
+    "sites": "网站延迟",
+    "services": "服务测试",
+    "choose": "各组当前线路",
+    "emptyRoutes": "暂无可测线路，请先在首页添加订阅，或在「线路」中选择可用线路。",
+    "emptySites": "还没有要测的网站。点「添加网站」开始。",
+    "add": "添加网站",
+    "mean": "平均延迟",
+    "responded": "{{ok}} / {{total}} 有响应",
+    "run": "测延迟",
+    "check": "测试服务",
+    "untested": "未测",
+    "testing": "检测中",
+    "timeout": "未响应",
+    "error": "检测失败",
+    "serviceCounts": "{{supported}} 项支持 · 已测 {{done}} / {{total}}",
+    "serviceHint": "通过本机代理检测服务可用性。这里保留上次结果，换线路后请重新检测。",
+    "intro": "延迟越低，响应越快。点一行可以单独检测。自动检测只在看板打开时运行。",
+    "routeHint": "测量线路到测试地址的往返时间。",
+    "siteHint": "测量从这台电脑连到网站的时间。",
+    "loadFailed": "无法获取服务列表。",
+    "retest": "检测 {{name}}",
+    "emptyServices": "暂时没有可检测的服务。",
+    "edit": "编辑 {{name}}",
+    "scope": "选择要测的线路组",
+    "chooseRoute": "选择线路",
+    "history": "最近 {{count}} 次检测，橙色表示未测通"
   }
 }

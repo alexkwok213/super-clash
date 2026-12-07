@@ -16,9 +16,10 @@ interface Props {
   children: string
   icon: ReactNode[]
   sortable?: SortableItemRenderProps
+  parentActive?: boolean
 }
 export const LayoutItem = (props: Props) => {
-  const { to, children, icon, sortable } = props
+  const { to, children, icon, sortable, parentActive } = props
   const { verge } = useVerge()
   const { menu_icon } = verge ?? {}
   const navCollapsed = verge?.collapse_navbar ?? false
@@ -33,22 +34,24 @@ export const LayoutItem = (props: Props) => {
     <ListItem
       ref={sortable?.ref}
       style={sortable?.style}
-      sx={{ py: 0.5, maxWidth: 250, mx: 'auto', padding: '4px 0px' }}
+      sx={{ maxWidth: 250, mx: 'auto', padding: '2px 0' }}
     >
       <ListItemButton
         ref={sortable?.handleRef}
-        selected={!!match}
+        selected={!!match || parentActive}
+        aria-current={match ? 'page' : parentActive ? 'location' : undefined}
         sx={[
           {
             borderRadius: 2,
             marginLeft: 1.25,
-            paddingLeft: 1,
+            paddingLeft: 1.5,
             paddingRight: 1,
             marginRight: 1.25,
             cursor: 'pointer',
             '& .MuiListItemText-primary': {
               color: 'text.primary',
-              fontWeight: '700',
+              fontSize: '.9rem',
+              fontWeight: match ? 600 : 450,
             },
           },
           ({ palette: { mode, primary } }) => {
@@ -56,11 +59,10 @@ export const LayoutItem = (props: Props) => {
               mode === 'light'
                 ? alpha(primary.main, 0.15)
                 : alpha(primary.main, 0.35)
-            const color = mode === 'light' ? '#1f1f1f' : '#ffffff'
             return {
               '&.Mui-selected': { bgcolor },
               '&.Mui-selected:hover': { bgcolor },
-              '&.Mui-selected .MuiListItemText-primary': { color },
+              '&.Mui-selected .MuiListItemIcon-root': { color: primary.main },
             }
           },
         ]}
@@ -72,7 +74,7 @@ export const LayoutItem = (props: Props) => {
           <ListItemIcon
             sx={{
               color: 'text.primary',
-              marginLeft: '6px',
+              minWidth: 33,
               cursor: 'inherit',
             }}
           >
@@ -80,15 +82,11 @@ export const LayoutItem = (props: Props) => {
           </ListItemIcon>
         )}
         {effectiveMenuIcon === 'colorful' && (
-          <ListItemIcon sx={{ cursor: 'inherit' }}>{icon[1]}</ListItemIcon>
+          <ListItemIcon sx={{ minWidth: 33, cursor: 'inherit' }}>
+            {icon[1]}
+          </ListItemIcon>
         )}
-        <ListItemText
-          sx={{
-            textAlign: 'center',
-            marginLeft: effectiveMenuIcon === 'disable' ? '' : '-35px',
-          }}
-          primary={children}
-        />
+        <ListItemText sx={{ textAlign: 'start' }} primary={children} />
       </ListItemButton>
     </ListItem>
   )

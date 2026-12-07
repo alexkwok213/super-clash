@@ -1,11 +1,16 @@
 import type { NetworkTarget } from '@/services/bindings'
 
-import { targetKey, targetLabel, type RouteOptions } from './route-options'
+import {
+  smartRegionOptions,
+  targetKey,
+  targetLabel,
+  type RouteOptions,
+} from './route-options'
 
 export function ExitSelect({
   name,
   target,
-  options: { adapters, proxies },
+  options: { adapters, proxies, smartCandidates },
   disabled,
   onChange,
 }: {
@@ -15,6 +20,13 @@ export function ExitSelect({
   disabled?: boolean
   onChange: (target: NetworkTarget | null) => void
 }) {
+  const automatic = smartRegionOptions(smartCandidates, {
+    probe: 'website',
+    region: target?.kind === 'smart' ? target.value.region : 'any',
+  }).map(({ region, count }) => ({
+    count,
+    target: { kind: 'smart', value: { probe: 'website', region } } as const,
+  }))
   const value = target?.kind === 'subscription' ? '' : targetKey(target)
   const missing =
     target?.kind === 'adapter' ||
@@ -27,7 +39,11 @@ export function ExitSelect({
       value={value}
       onChange={(event) => {
         const next = event.target.value
-        if (!next) onChange(null)
+        const smart = automatic.find(
+          (option) => targetKey(option.target) === next,
+        )?.target
+        if (smart) onChange(smart)
+        else if (!next) onChange(null)
         else if (next === 'direct') onChange({ kind: 'direct' })
         else if (next.startsWith('proxy:'))
           onChange({ kind: 'proxy', value: next.slice(6) })
@@ -35,6 +51,17 @@ export function ExitSelect({
     >
       <option value="">跟随订阅</option>
       <option value="direct">直连</option>
+      <optgroup label="智能选线 · 按本站延迟">
+        {automatic.map(({ target: option, count }) => (
+          <option
+            key={option.value.region}
+            value={targetKey(option)}
+            disabled={!count}
+          >
+            {targetLabel(option, adapters)}（{count} 条）
+          </option>
+        ))}
+      </optgroup>
       {proxies.length > 0 && (
         <optgroup label="订阅代理">
           {proxies.map((proxy) => (

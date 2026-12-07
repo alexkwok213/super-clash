@@ -4,12 +4,12 @@ import { useLockFn } from 'ahooks'
 import { useTranslation } from 'react-i18next'
 
 import { BasePage } from '@/components/base'
+import { DetailDisclosure } from '@/components/base/detail-disclosure'
 import SettingClash from '@/components/setting/setting-clash'
 import SettingSystem from '@/components/setting/setting-system'
 import SettingVergeAdvanced from '@/components/setting/setting-verge-advanced'
 import SettingVergeBasic from '@/components/setting/setting-verge-basic'
 import { showNotice } from '@/services/notice-service'
-import { useThemeMode } from '@/services/states'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 const SettingPage = () => {
@@ -20,7 +20,9 @@ const SettingPage = () => {
   }
 
   const toGithubRepo = useLockFn(() =>
-    openExternalUrl('https://github.com/alexkwok213/super-clash').catch(onError),
+    openExternalUrl('https://github.com/alexkwok213/super-clash').catch(
+      onError,
+    ),
   )
 
   const toGithubDoc = useLockFn(() =>
@@ -28,9 +30,6 @@ const SettingPage = () => {
       onError,
     ),
   )
-
-  const mode = useThemeMode()
-  const isDark = mode === 'light' ? false : true
 
   return (
     <BasePage
@@ -59,46 +58,37 @@ const SettingPage = () => {
         </ButtonGroup>
       }
     >
-      <Grid container spacing={1.5} columns={{ xs: 6, sm: 6, md: 12 }}>
-        <Grid size={6}>
-          <Box
-            sx={{
-              borderRadius: 2,
-              marginBottom: 1.5,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
-            <SettingSystem onError={onError} />
-          </Box>
-          <Box
-            sx={{
-              borderRadius: 2,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
-            <SettingClash onError={onError} />
-          </Box>
+      <Box sx={{ maxWidth: 920, mx: 'auto', p: 1 }}>
+        <Grid container spacing={1.5} columns={{ xs: 6, md: 12 }}>
+          <Grid size={6}>
+            <Box sx={{ borderRadius: 3, bgcolor: 'var(--card-surface)' }}>
+              <SettingSystem onError={onError} />
+            </Box>
+          </Grid>
+          <Grid size={6}>
+            <Box sx={{ borderRadius: 3, bgcolor: 'var(--card-surface)' }}>
+              <SettingVergeBasic onError={onError} />
+            </Box>
+          </Grid>
         </Grid>
-        <Grid size={6}>
-          <Box
-            sx={{
-              borderRadius: 2,
-              marginBottom: 1.5,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
-            <SettingVergeBasic onError={onError} />
-          </Box>
-          <Box
-            sx={{
-              borderRadius: 2,
-              backgroundColor: isDark ? '#282a36' : '#ffffff',
-            }}
-          >
-            <SettingVergeAdvanced onError={onError} />
-          </Box>
-        </Grid>
-      </Grid>
+        <DetailDisclosure
+          title={t('settings.page.advanced')}
+          description={t('settings.page.advancedHint')}
+        >
+          <Grid container spacing={1.5} columns={{ xs: 6, md: 12 }}>
+            <Grid size={6}>
+              <Box sx={{ borderRadius: 3, bgcolor: 'var(--card-surface)' }}>
+                <SettingClash onError={onError} />
+              </Box>
+            </Grid>
+            <Grid size={6}>
+              <Box sx={{ borderRadius: 3, bgcolor: 'var(--card-surface)' }}>
+                <SettingVergeAdvanced onError={onError} />
+              </Box>
+            </Grid>
+          </Grid>
+        </DetailDisclosure>
+      </Box>
     </BasePage>
   )
 }

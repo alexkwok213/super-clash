@@ -87,6 +87,7 @@ pub fn proxy_aware_coded_error(error: &anyhow::Error, fallback: &str) -> Command
 pub fn proxy_aware_error(error: &anyhow::Error) -> CommandFailure {
     match crate::core::proxy_control::SysproxyFailure::from_chain(error) {
         Some(failure) => CommandFailure::coded(failure.code(), format_args!("{error:#}")),
+        None if error.is::<crate::config::ConfigUpdateBusy>() => CommandFailure::coded("CONFIG_UPDATE_BUSY", error),
         None => CommandFailure::plain(format_args!("{error:#}")),
     }
 }

@@ -34,6 +34,7 @@ export interface TranslationResources {
         }
       }
       page: {
+        hint: string
         title: string
       }
     }
@@ -171,15 +172,38 @@ export interface TranslationResources {
           proxyMode: string
           trafficStats: string
         }
+        daily: {
+          add: string
+          appsHint: string
+          choose: string
+          collapse: string
+          connection: string
+          details: string
+          detailsHint: string
+          exceptions: string
+          groupSelection: string
+          manage: string
+          profile: string
+          profileChoose: string
+          profileEmpty: string
+          profileError: string
+          profileReady: string
+          remaining: string
+          route: string
+          routeHint: string
+          sitesHint: string
+        }
         management: {
+          busy: string
           description: string
           enabled: string
+          failed: string
+          firstUse: string
           loadError: string
           off: string
           proxyConflict: string
-          retry: string
-          switchLabel: string
           title: string
+          tunDescription: string
           unavailable: string
           updating: string
         }
@@ -220,6 +244,7 @@ export interface TranslationResources {
             advanced: string
             applications: string
             connections: string
+            dashboard: string
             home: string
             logs: string
             profiles: string
@@ -445,6 +470,8 @@ export interface TranslationResources {
           updateAll: string
           viewRuntimeConfig: string
         }
+        advanced: string
+        advancedHint: string
         batch: {
           actions: {
             delete: string
@@ -495,6 +522,7 @@ export interface TranslationResources {
           actions: {
             paste: string
           }
+          hint: string
           placeholder: string
         }
         title: string
@@ -580,10 +608,18 @@ export interface TranslationResources {
             title: string
           }
         }
+        hint: {
+          direct: string
+          noProfile: string
+          select: string
+        }
         labels: {
+          auto: string
           delayCheckReset: string
+          manual: string
           nodeCount: string
           proxyCount: string
+          smart: string
         }
         messages: {
           directMode: string
@@ -695,6 +731,7 @@ export interface TranslationResources {
         }
       }
       page: {
+        hint: string
         provider: {
           actions: {
             update: string
@@ -1265,6 +1302,9 @@ export interface TranslationResources {
           telegram: string
         }
         actionsGroupLabel: string
+        advanced: string
+        advancedHint: string
+        morePreferences: string
         title: string
       }
       sections: {
@@ -1437,6 +1477,7 @@ export interface TranslationResources {
         enable: string
         hideDetails: string
         listView: string
+        moreOptions: string
         new: string
         next: string
         pause: string
@@ -1571,6 +1612,37 @@ export interface TranslationResources {
           }
         }
       }
+      dashboard: {
+        add: string
+        all: string
+        auto: string
+        check: string
+        choose: string
+        chooseRoute: string
+        edit: string
+        emptyRoutes: string
+        emptyServices: string
+        emptySites: string
+        error: string
+        history: string
+        intro: string
+        loadFailed: string
+        mean: string
+        responded: string
+        retest: string
+        routeHint: string
+        routes: string
+        run: string
+        scope: string
+        serviceCounts: string
+        serviceHint: string
+        services: string
+        siteHint: string
+        sites: string
+        testing: string
+        timeout: string
+        untested: string
+      }
       modals: {
         test: {
           errors: {
@@ -1597,6 +1669,7 @@ export interface TranslationResources {
       }
       statuses: {
         test: {
+          blocked: string
           completed: string
           disallowedIsp: string
           failed: string
@@ -1606,6 +1679,7 @@ export interface TranslationResources {
           originalsOnly: string
           pending: string
           risky: string
+          soon: string
           unsupportedRegion: string
           yes: string
         }

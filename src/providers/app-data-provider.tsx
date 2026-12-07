@@ -67,12 +67,15 @@ export const AppDataProvider = ({
 
   const {
     data: clashConfig,
+    error: clashConfigError,
     isPending: isClashConfigPending,
     refetch: _refetchClashConfig,
   } = useQuery({
     queryKey: ['getClashConfig'],
     queryFn: getBaseConfig,
     ...TQ_MIHOMO,
+    refetchOnWindowFocus: true,
+    refetchInterval: 5000,
   })
 
   const { data: ruleProviders, refetch: _refetchRuleProviders } = useQuery({
@@ -88,10 +91,17 @@ export const AppDataProvider = ({
     ...TQ_MIHOMO,
   })
 
-  const { data: sysproxy, refetch: _refetchSysproxy } = useQuery({
+  const {
+    data: sysproxy,
+    error: sysproxyError,
+    refetch: _refetchSysproxy,
+  } = useQuery({
     queryKey: ['getSystemProxy'],
     queryFn: getSystemProxy,
     ...TQ_DEFAULTS,
+    staleTime: 1000,
+    refetchOnWindowFocus: true,
+    refetchInterval: 3000,
   })
 
   // Store-owned run state; the event bus and the store's safety net write it.
@@ -142,8 +152,9 @@ export const AppDataProvider = ({
     () => ({
       clashConfig,
       isClashConfigPending,
+      isClashConfigError: Boolean(clashConfigError),
     }),
-    [clashConfig, isClashConfigPending],
+    [clashConfig, isClashConfigPending, clashConfigError],
   )
 
   // Resolved from local sources rather than via useDisplayedMixedPort: that hook reads the
@@ -184,11 +195,19 @@ export const AppDataProvider = ({
 
     return {
       sysproxy,
+      isSysproxyError: Boolean(sysproxyError),
       runningMode,
       isRunningModePending,
       systemProxyAddress: calculateSystemProxyAddress(),
     }
-  }, [sysproxy, runningMode, isRunningModePending, verge, displayedMixedPort])
+  }, [
+    sysproxy,
+    sysproxyError,
+    runningMode,
+    isRunningModePending,
+    verge,
+    displayedMixedPort,
+  ])
 
   const coreDataStatusValue = useMemo(
     () => ({

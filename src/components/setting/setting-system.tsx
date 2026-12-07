@@ -8,7 +8,6 @@ import { useVerge } from '@/hooks/use-verge'
 import { GuardState } from './mods/guard-state'
 import { SettingList, SettingItem } from './mods/setting-comp'
 import { SysproxyViewer } from './mods/sysproxy-viewer'
-import { TunViewer } from './mods/tun-viewer'
 
 interface Props {
   onError?: (err: Error) => void
@@ -22,7 +21,6 @@ const SettingSystem = ({ onError }: Props) => {
   const { enable_auto_launch, enable_silent_start } = verge ?? {}
 
   const sysproxyRef = useRef<DialogRef>(null)
-  const tunRef = useRef<DialogRef>(null)
 
   const onSwitchFormat = (
     _e: React.ChangeEvent<HTMLInputElement>,
@@ -35,17 +33,8 @@ const SettingSystem = ({ onError }: Props) => {
   return (
     <SettingList title={t('settings.sections.system.title')}>
       <SysproxyViewer ref={sysproxyRef} />
-      <TunViewer ref={tunRef} />
 
-      <ProxyControlSwitches
-        label={t('settings.sections.system.toggles.tunMode')}
-        onError={onError}
-      />
-
-      <ProxyControlSwitches
-        label={t('settings.sections.system.toggles.systemProxy')}
-        onError={onError}
-      />
+      <ProxyControlSwitches mode="system" onError={onError} />
 
       <SettingItem label={t('settings.sections.system.fields.autoLaunch')}>
         <GuardState

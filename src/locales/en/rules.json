@@ -8,7 +8,8 @@
         "update": "Update"
       }
     },
-    "title": "Rules"
+    "title": "Routing rules",
+    "hint": "Rules are checked in order to choose a route, go direct or block a request. Set exceptions in Apps or Websites."
   },
   "feedback": {
     "notifications": {

@@ -5,18 +5,20 @@ import type {
   RunningApplications,
 } from '@/services/bindings'
 
-export type RouteKind = NetworkSelector['kind']
+export type TrafficSelector = Exclude<NetworkSelector, { kind: 'group' }>
+export type RouteKind = TrafficSelector['kind']
 export type Connection = IConnectionsItem
 export type ApplicationCategory = 'installed' | 'system' | 'other'
 export type RouteRow = {
   key: string
   name: string
-  selector?: NetworkSelector
+  selector?: TrafficSelector
   rule?: NetworkRule
   connections: Connection[]
   installed?: InstalledApplication
   running?: boolean
   background?: boolean
+  members?: RouteRow[]
 }
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path
@@ -25,7 +27,9 @@ export const isRouteRunning = (row: RouteRow) =>
   Boolean(row.running || row.connections.length)
 
 const isApplicationUninstaller = (path: string) =>
-  /^(?:uninst(?:all(?:er)?)?|unins\d+|bcuninstaller)\.exe$/i.test(fileName(path))
+  /^(?:uninst(?:all(?:er)?)?|unins\d+|bcuninstaller)\.exe$/i.test(
+    fileName(path),
+  )
 
 const applicationKey = (path: string) =>
   path
@@ -100,7 +104,7 @@ export function isWindowsUtility(path: string, windowsDirectory?: string) {
   return windowsUtilityExecutables.has(executable)
 }
 
-export const selectorKey = ({ kind, value }: NetworkSelector) =>
+export const selectorKey = ({ kind, value }: TrafficSelector) =>
   kind === 'application'
     ? applicationRouteKey(value)
     : value.toLowerCase().replace(/\.$/, '')
@@ -220,4 +224,65 @@ export function applicationCategory(
       row.key.startsWith(applicationKey(windowsDirectory) + '\\'))
     ? 'system'
     : 'other'
+}
+
+export type ApplicationLinks = Partial<Record<string, string | null>>
+
+function relatedExecutable(key: string, main: string) {
+  const root = main.slice(0, main.lastIndexOf('\\') + 1)
+  if (!key.startsWith(root)) return false
+  const stem = main.slice(root.length, -4)
+  if (
+    !/^[a-z]:\\.+\\$/.test(root) ||
+    /\\(?:windows|system32|syswow64|program files(?: \(x86\))?|desktop|downloads|temp)\\$/.test(
+      root,
+    ) ||
+    stem.length < 4
+  )
+    return false
+  const relative = key
+    .slice(root.length)
+    .replace(/^(?:bin|x64|x86|bin64|bin32)\\/, '')
+  return (
+    relative.startsWith(stem) &&
+    /^(?:[-_. ]?(?:service|server|healthd|helper|launcher|agent|updater|daemon|renderer|worker|monitor)(?:32|64)?)?\.exe$/.test(
+      relative.slice(stem.length),
+    )
+  )
+}
+
+export function groupApplications(rows: RouteRow[], links: ApplicationLinks) {
+  const mains = rows.filter((row) => row.installed && !links[row.key])
+  const children = new Map<string, RouteRow[]>()
+  const hidden = new Set<string>()
+  for (const row of rows) {
+    if (!row.selector) continue
+    const target = links[row.key]
+    if (target === null || (target === undefined && row.installed)) continue
+    const matches = mains.filter((main) =>
+      target
+        ? main.key === target
+        : !main.installed?.system && relatedExecutable(row.key, main.key),
+    )
+    if (matches.length !== 1) continue
+    const main = matches[0]
+    const members = children.get(main.key) ?? [main]
+    members.push(row)
+    children.set(main.key, members)
+    hidden.add(row.key)
+  }
+
+  return rows
+    .filter((row) => !hidden.has(row.key))
+    .map((row) => {
+      const members = children.get(row.key)
+      if (!members) return row
+      return {
+        ...row,
+        members,
+        running: members.some(isRouteRunning),
+        connections: members.flatMap((member) => member.connections),
+      }
+    })
+    .sort((a, b) => Number(isRouteRunning(b)) - Number(isRouteRunning(a)))
 }

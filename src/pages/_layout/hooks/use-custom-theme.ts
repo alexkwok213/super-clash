@@ -201,13 +201,27 @@ export const useCustomTheme = () => {
 
     const rootEle = document.documentElement
     if (rootEle) {
-      const backgroundColor = mode === 'light' ? '#ECECEC' : dt.background_color
+      const backgroundColor = dt.background_color
       const selectColor = mode === 'light' ? '#f5f5f5' : '#3E3E3E'
       const scrollColor = mode === 'light' ? '#90939980' : '#555555'
       const dividerColor =
         mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.06)'
       rootEle.style.setProperty('--divider-color', dividerColor)
       rootEle.style.setProperty('--background-color', backgroundColor)
+      rootEle.style.setProperty(
+        '--card-surface',
+        mode === 'light' ? '#ffffff' : '#2c2c2e',
+      )
+      rootEle.style.setProperty(
+        '--secondary-text',
+        muiTheme.palette.text.secondary,
+      )
+      rootEle.style.setProperty('--status-green', muiTheme.palette.success.main)
+      rootEle.style.setProperty('--action-fill', muiTheme.palette.primary.main)
+      rootEle.style.setProperty(
+        '--action-text',
+        muiTheme.palette.primary.contrastText,
+      )
       rootEle.style.setProperty('--selection-color', selectColor)
       rootEle.style.setProperty('--scroller-color', scrollColor)
       rootEle.style.setProperty('--primary-main', muiTheme.palette.primary.main)
@@ -297,13 +311,16 @@ export const useCustomTheme = () => {
 
         /* 确保模态框和对话框也使用暗色主题 */
         .MuiDialog-paper {
-          background-color: ${mode === 'light' ? '#ffffff' : '#2E303D'} !important;
+          background-color: var(--card-surface) !important;
         }
 
         /* 移除可能的白色点或线条 */
         * {
-          outline: none !important;
           box-shadow: none !important;
+        }
+        :focus-visible {
+          outline: 2px solid var(--primary-main) !important;
+          outline-offset: -2px;
         }
       `
 

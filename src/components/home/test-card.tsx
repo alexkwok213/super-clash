@@ -6,16 +6,11 @@ import {
 import { isSortable } from '@dnd-kit/react/sortable'
 import { Add, NetworkCheck } from '@mui/icons-material'
 import { Box, IconButton, Tooltip, alpha, styled } from '@mui/material'
-import { nanoid } from 'nanoid'
 import { useEffect, useRef, useMemo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 
-// test icons
-import apple from '@/assets/image/test/apple.svg?raw'
-import github from '@/assets/image/test/github.svg?raw'
-import google from '@/assets/image/test/google.svg?raw'
-import youtube from '@/assets/image/test/youtube.svg?raw'
 import { SortableItem } from '@/components/base'
+import { DEFAULT_TEST_LIST } from '@/components/test/default-tests'
 import { TestItem } from '@/components/test/test-item'
 import { TestViewer, type TestViewerRef } from '@/components/test/test-viewer'
 import { useVerge } from '@/hooks/use-verge'
@@ -36,34 +31,6 @@ const ScrollBox = styled(Box)(({ theme }) => ({
     borderRadius: '3px',
   },
 }))
-
-// 默认测试列表，移到组件外部避免重复创建
-const DEFAULT_TEST_LIST = [
-  {
-    uid: nanoid(),
-    name: 'Apple',
-    url: 'https://www.apple.com',
-    icon: apple,
-  },
-  {
-    uid: nanoid(),
-    name: 'GitHub',
-    url: 'https://www.github.com',
-    icon: github,
-  },
-  {
-    uid: nanoid(),
-    name: 'Google',
-    url: 'https://www.google.com',
-    icon: google,
-  },
-  {
-    uid: nanoid(),
-    name: 'YouTube',
-    url: 'https://www.youtube.com',
-    icon: youtube,
-  },
-]
 
 export const TestCard = () => {
   const { t } = useTranslation()

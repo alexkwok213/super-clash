@@ -177,9 +177,13 @@ export const changeLanguage = async (language: string) => {
     i18n.language || FALLBACK_LANGUAGE,
   )
 
-  await ensureLanguageSections(
-    [...new Set([...loadedSections, ...STARTUP_LANGUAGE_SECTIONS])],
-    targetLanguage,
+  const sections = [
+    ...new Set([...loadedSections, ...STARTUP_LANGUAGE_SECTIONS]),
+  ]
+  await Promise.all(
+    [...new Set([targetLanguage, FALLBACK_LANGUAGE])].map((lang) =>
+      ensureLanguageSections(sections, lang),
+    ),
   )
 
   await i18n.changeLanguage(targetLanguage)

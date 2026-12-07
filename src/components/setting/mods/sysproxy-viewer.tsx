@@ -380,9 +380,11 @@ export const SysproxyViewer = forwardRef<DialogRef>((props, ref) => {
               {t('settings.modals.sysproxy.fields.enableStatus')}
             </Typography>
             <Typography className="value">
-              {isProxyReallyEnabled
-                ? t('shared.statuses.enabled')
-                : t('shared.statuses.disabled')}
+              {isProxyReallyEnabled === undefined
+                ? t('home.page.management.unavailable')
+                : isProxyReallyEnabled
+                  ? t('shared.statuses.enabled')
+                  : t('shared.statuses.disabled')}
             </Typography>
           </FlexBox>
           {!value.pac && (

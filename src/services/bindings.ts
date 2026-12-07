@@ -155,6 +155,7 @@ export const commands = {
       | { kind: 'subscription' }
       | { kind: 'proxy'; value: string }
       | { kind: 'adapter'; value: string }
+      | { kind: 'smart'; value: SmartRoute }
       | null,
     fallbacks: NetworkTarget[] | null,
   ) =>
@@ -631,6 +632,7 @@ export type NetworkRoutesView_Deserialize = {
   application_timeout_ms: number
   rules: NetworkRule_Deserialize[]
   adapters: RouteAdapter[]
+  smart_candidates: SmartCandidate[]
 }
 
 export type NetworkRoutesView_Serialize = {
@@ -640,6 +642,7 @@ export type NetworkRoutesView_Serialize = {
   application_timeout_ms: number
   rules: NetworkRule_Serialize[]
   adapters: RouteAdapter[]
+  smart_candidates: SmartCandidate[]
 }
 
 export type NetworkRule = NetworkRule_Serialize | NetworkRule_Deserialize
@@ -659,12 +662,20 @@ export type NetworkRule_Serialize = {
 export type NetworkSelector =
   | { kind: 'application'; value: string }
   | { kind: 'website'; value: string }
+  | {
+      kind: 'group'
+      value: {
+        profile: string
+        name: string
+      }
+    }
 
 export type NetworkTarget =
   | { kind: 'direct' }
   | { kind: 'subscription' }
   | { kind: 'proxy'; value: string }
   | { kind: 'adapter'; value: string }
+  | { kind: 'smart'; value: SmartRoute }
 
 export type NoticeStatus =
   | 'info'
@@ -1085,6 +1096,19 @@ export type ServiceInstallOutcome =
 export type SidecarFailureSnapshot = {
   revision: number
   detail: string | null
+}
+
+export type SmartCandidate = {
+  name: string
+  region: string | null
+  ai: boolean
+}
+
+export type SmartProbe = 'web' | 'chatgpt' | 'claude' | 'gemini' | 'website'
+
+export type SmartRoute = {
+  region: string
+  probe: SmartProbe
 }
 
 export type SystemInfo = {

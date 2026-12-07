@@ -17,10 +17,12 @@ export interface RulesContextType {
 export interface ClashConfigContextType {
   clashConfig: BaseConfig | undefined
   isClashConfigPending: boolean
+  isClashConfigError: boolean
 }
 
 export interface SystemContextType {
   sysproxy: any
+  isSysproxyError: boolean
   runningMode?: string
   isRunningModePending: boolean
   systemProxyAddress: string

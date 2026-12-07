@@ -6,7 +6,10 @@
       "github": "Github Repo"
     },
     "actionsGroupLabel": "Settings links",
-    "title": "Settings"
+    "title": "Settings",
+    "advanced": "Advanced settings",
+    "advancedHint": "Ports, DNS, the network engine, and maintenance tools.",
+    "morePreferences": "More preferences"
   },
   "sections": {
     "system": {
@@ -97,7 +100,7 @@
       "system": "System"
     },
     "clash": {
-      "title": "Clash Setting",
+      "title": "Network engine",
       "form": {
         "fields": {
           "allowLan": "Allow LAN",
@@ -157,7 +160,7 @@
   "components": {
     "verge": {
       "basic": {
-        "title": "Verge Basic Setting",
+        "title": "Appearance and preferences",
         "actions": {
           "browse": "Browse"
         },
@@ -180,7 +183,7 @@
         }
       },
       "advanced": {
-        "title": "Verge Advanced Setting",
+        "title": "Maintenance",
         "tooltips": {
           "backupInfo": "Support local or WebDAV backup of configuration files",
           "openConfDir": "If the software runs abnormally, BACKUP and delete all files in this folder then restart the software",

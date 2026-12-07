@@ -21,10 +21,11 @@
       "title": "批量操作"
     },
     "importForm": {
-      "placeholder": "订阅文件链接",
+      "placeholder": "粘贴服务商提供的订阅链接",
       "actions": {
         "paste": "粘贴"
-      }
+      },
+      "hint": "从服务商复制订阅链接，粘贴到下方并导入。导入后，点选要使用的订阅。"
     },
     "feedback": {
       "errors": {
@@ -59,7 +60,9 @@
         "forceRefreshStaleData": "订阅数据异常，点击强制刷新"
       }
     },
-    "title": "订阅"
+    "title": "订阅",
+    "advanced": "高级订阅设置",
+    "advancedHint": "需要修改订阅规则或脚本时展开。"
   },
   "components": {
     "card": {

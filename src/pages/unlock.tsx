@@ -1,30 +1,8 @@
-import {
-  AccessTimeOutlined,
-  CancelOutlined,
-  CheckCircleOutlined,
-  HelpOutlined,
-  PendingOutlined,
-  RefreshRounded,
-} from '@mui/icons-material'
-import {
-  Box,
-  Button,
-  Card,
-  Chip,
-  CircularProgress,
-  Divider,
-  Grid,
-  Tooltip,
-  Typography,
-  alpha,
-  useTheme,
-} from '@mui/material'
 import { Channel } from '@tauri-apps/api/core'
 import { useLockFn } from 'ahooks'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { BaseEmpty, BasePage } from '@/components/base'
 import {
   checkMediaUnlock,
   checkMediaUnlockItem,
@@ -37,6 +15,8 @@ const UNLOCK_RESULTS_STORAGE_KEY = 'clash_verge_unlock_results'
 
 const STATUS_LABEL_KEYS: Record<string, string> = {
   Pending: 'tests.statuses.test.pending',
+  Soon: 'tests.statuses.test.soon',
+  Blocked: 'tests.statuses.test.blocked',
   Yes: 'tests.statuses.test.yes',
   No: 'tests.statuses.test.no',
   Failed: 'tests.statuses.test.failed',
@@ -89,9 +69,11 @@ const dedupeUnlockItems = (items: UnlockItem[]) => {
   return Array.from(map.values())
 }
 
-const UnlockPage = () => {
+export const useServiceTests = () => {
   const { t } = useTranslation()
-  const theme = useTheme()
+  const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [revision, setRevision] = useState(0)
 
   const [unlockItems, setUnlockItems] = useState<UnlockItem[]>([])
   const unlockItemsRef = useRef<UnlockItem[]>([])
@@ -134,10 +116,13 @@ const UnlockPage = () => {
         unlockItemsRef.current = sortedItems
         setUnlockItems(sortedItems)
       } catch (err: any) {
+        setLoadFailed(true)
         console.error('Failed to get unlock items:', err)
+      } finally {
+        setLoading(false)
       }
     })()
-  }, [])
+  }, [revision])
 
   // 执行全部项目检测
   const checkAllMedia = useLockFn(async () => {
@@ -192,217 +177,21 @@ const UnlockPage = () => {
     }
   }
 
-  // 状态颜色
-  const getStatusColor = (status: string) => {
-    if (status === 'Pending') return 'default'
-    if (status === 'Yes') return 'success'
-    if (status === 'No') return 'error'
-    if (status === 'Soon' || status === 'Risky') return 'warning'
-    if (status.includes('Failed')) return 'error'
-    if (status === 'Completed') return 'info'
-    if (
-      status === 'Disallowed ISP' ||
-      status === 'Blocked' ||
-      status === 'Unsupported Country/Region'
-    ) {
-      return 'error'
-    }
-    return 'default'
+  return {
+    items: unlockItems.map((item) => ({
+      ...item,
+      label: t(STATUS_LABEL_KEYS[item.status] ?? item.status),
+      pending: loadingItems.includes(item.name),
+    })),
+    busy: isCheckingAll || loadingItems.length > 0,
+    checkAll: checkAllMedia,
+    checkOne: checkSingleMedia,
+    loading,
+    loadFailed,
+    retry: () => {
+      setLoading(true)
+      setLoadFailed(false)
+      setRevision((value) => value + 1)
+    },
   }
-
-  // 状态图标
-  const getStatusIcon = (status: string) => {
-    if (status === 'Pending') return <PendingOutlined />
-    if (status === 'Yes') return <CheckCircleOutlined />
-    if (status === 'No') return <CancelOutlined />
-    if (status === 'Soon') return <AccessTimeOutlined />
-    return <HelpOutlined />
-  }
-
-  // 边框色
-  const getStatusBorderColor = (status: string) => {
-    if (status === 'Yes') return theme.palette.success.main
-    if (status === 'No') return theme.palette.error.main
-    if (status === 'Soon' || status === 'Risky')
-      return theme.palette.warning.main
-    if (status.includes('Failed')) return theme.palette.error.main
-    if (status === 'Completed') return theme.palette.info.main
-    return theme.palette.divider
-  }
-
-  const isDark = theme.palette.mode === 'dark'
-
-  return (
-    <BasePage
-      title={t('tests.unlock.page.title')}
-      header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Button
-            variant="contained"
-            size="small"
-            disabled={
-              unlockItems.length === 0 ||
-              isCheckingAll ||
-              loadingItems.length > 0
-            }
-            onClick={checkAllMedia}
-            startIcon={
-              isCheckingAll ? (
-                <CircularProgress size={16} color="inherit" />
-              ) : (
-                <RefreshRounded />
-              )
-            }
-          >
-            {isCheckingAll
-              ? t('tests.unlock.page.actions.testing')
-              : t('tests.page.actions.testAll')}
-          </Button>
-        </Box>
-      }
-    >
-      {unlockItems.length === 0 ? (
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            height: '50%',
-          }}
-        >
-          <BaseEmpty textKey="tests.unlock.page.empty" />
-        </Box>
-      ) : (
-        <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>
-          {unlockItems.map((item) => (
-            <Grid size={1} key={item.name}>
-              <Card
-                variant="outlined"
-                sx={{
-                  height: '100%',
-                  borderRadius: 2,
-                  borderLeft: `4px solid ${getStatusBorderColor(item.status)}`,
-                  backgroundColor: isDark ? '#282a36' : '#ffffff',
-                  position: 'relative',
-                  overflow: 'hidden',
-                  '&:hover': {
-                    backgroundColor: isDark
-                      ? alpha(theme.palette.primary.dark, 0.05)
-                      : alpha(theme.palette.primary.light, 0.05),
-                  },
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
-              >
-                <Box sx={{ p: 1.3, flex: 1 }}>
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                    }}
-                  >
-                    <Typography
-                      variant="subtitle1"
-                      sx={{
-                        fontWeight: 600,
-                        fontSize: '1rem',
-                        color: 'text.primary',
-                      }}
-                    >
-                      {item.name}
-                    </Typography>
-                    <Tooltip title={t('tests.components.item.actions.test')}>
-                      <span>
-                        <Button
-                          size="small"
-                          variant="outlined"
-                          color="primary"
-                          disabled={
-                            loadingItems.includes(item.name) || isCheckingAll
-                          }
-                          sx={{
-                            minWidth: '32px',
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '50%',
-                          }}
-                          onClick={() => checkSingleMedia(item.name)}
-                        >
-                          <RefreshRounded
-                            sx={{
-                              animation: loadingItems.includes(item.name)
-                                ? 'spin 1s linear infinite'
-                                : 'none',
-                              '@keyframes spin': {
-                                '0%': { transform: 'rotate(0deg)' },
-                                '100%': { transform: 'rotate(360deg)' },
-                              },
-                            }}
-                          />
-                        </Button>
-                      </span>
-                    </Tooltip>
-                  </Box>
-
-                  <Box
-                    sx={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 1,
-                    }}
-                  >
-                    <Chip
-                      label={t(STATUS_LABEL_KEYS[item.status] ?? item.status)}
-                      color={getStatusColor(item.status)}
-                      size="small"
-                      icon={getStatusIcon(item.status)}
-                      sx={{
-                        fontWeight:
-                          item.status === 'Pending' ? 'normal' : 'bold',
-                      }}
-                    />
-
-                    {item.region && (
-                      <Chip
-                        label={item.region}
-                        size="small"
-                        variant="outlined"
-                        color="info"
-                      />
-                    )}
-                  </Box>
-                </Box>
-
-                <Divider
-                  sx={{
-                    borderStyle: 'dashed',
-                    borderColor: alpha(theme.palette.divider, 0.2),
-                    mx: 1,
-                  }}
-                />
-
-                <Box sx={{ px: 1.5, py: 0.2 }}>
-                  <Typography
-                    variant="caption"
-                    sx={{
-                      display: 'block',
-                      color: 'text.secondary',
-                      fontSize: '0.7rem',
-                      textAlign: 'right',
-                    }}
-                  >
-                    {item.check_time || '-- --'}
-                  </Typography>
-                </Box>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
-      )}
-    </BasePage>
-  )
 }
-
-export default UnlockPage

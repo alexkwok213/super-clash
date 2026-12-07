@@ -34,6 +34,17 @@ pub(crate) struct Config {
 
 static CONFIG_WRITE_LOCK: Mutex<()> = Mutex::const_new(());
 
+#[derive(Debug)]
+pub(crate) struct ConfigUpdateBusy;
+
+impl std::fmt::Display for ConfigUpdateBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("configuration update is already running")
+    }
+}
+
+impl std::error::Error for ConfigUpdateBusy {}
+
 impl Config {
     async fn global() -> &'static Self {
         static CONFIG: OnceCell<Config> = OnceCell::const_new();
@@ -71,9 +82,7 @@ impl Config {
     }
 
     pub(crate) fn try_lock_config_write() -> Result<MutexGuard<'static, ()>> {
-        CONFIG_WRITE_LOCK
-            .try_lock()
-            .map_err(|_| anyhow!("configuration update is already running"))
+        CONFIG_WRITE_LOCK.try_lock().map_err(|_| ConfigUpdateBusy.into())
     }
 
     pub async fn init_config_before_window() -> Result<()> {
@@ -239,7 +248,12 @@ impl Config {
         resolve_provider_path_conflicts(&mut config, &dirs::app_home_dir()?)?;
         sanitize_tunnels_proxy(&mut config);
         let verge = Self::verge().await.latest_arc();
-        super::network_routes::apply_network_rules(&mut config, verge.network_rules.as_deref().unwrap_or_default()).await;
+        super::network_routes::apply_network_rules(
+            &mut config,
+            verge.network_rules.as_deref().unwrap_or_default(),
+            profiles.current.as_deref(),
+        )
+        .await;
         // Apply only to generated core config so the saved choice survives the next launch.
         if let Some(port) = MixedPort::session_fallback() {
             config.insert(MIXED_PORT_KEY.into(), port.into());

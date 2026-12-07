@@ -2,17 +2,18 @@
   "components": {
     "navigation": {
       "tabs": {
-        "applications": "应用",
-        "websites": "网站",
-        "advanced": "高级工具",
-        "home": "运行概况",
+        "applications": "应用联网",
+        "websites": "网站联网",
+        "advanced": "更多工具",
+        "home": "首页",
         "proxies": "线路",
         "profiles": "订阅",
-        "connections": "连 接",
-        "rules": "规 则",
-        "logs": "日 志",
-        "unlock": "测 试",
-        "settings": "设 置"
+        "connections": "活动连接",
+        "rules": "分流规则",
+        "logs": "运行日志",
+        "unlock": "服务测试",
+        "settings": "设置",
+        "dashboard": "数据看板"
       },
       "menu": {
         "reorderMode": "菜单排序模式",

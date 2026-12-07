@@ -3,10 +3,14 @@ import { Box, Button, ButtonGroup, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router'
 
 import { BaseDialog, BasePage, TooltipIcon } from '@/components/base'
+import { MoreControls } from '@/components/base/more-controls'
+import { SmartRoutePanel } from '@/components/network/smart-route-panel'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
+import { useProfiles } from '@/hooks/use-profiles'
 import {
   useAppRefreshers,
   useClashConfigData,
@@ -20,6 +24,8 @@ import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { debugLog } from '@/utils/debug'
 
+import { navigationItems } from './_navigation-meta'
+
 const MODES = ['rule', 'global', 'direct'] as const
 type Mode = (typeof MODES)[number]
 const MODE_SET = new Set<string>(MODES)
@@ -28,6 +34,7 @@ const isMode = (value: unknown): value is Mode =>
 
 const ProxyPage = () => {
   const { t } = useTranslation()
+  const { current, profiles, error: profileError } = useProfiles()
 
   // 从 localStorage 恢复链式代理按钮状态
   const [isChainMode, setIsChainMode] = useState(() => {
@@ -146,7 +153,11 @@ const ProxyPage = () => {
   return (
     <BasePage
       full
-      contentStyle={{ height: '100%' }}
+      contentStyle={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
       title={
         isChainMode ? (
           <Box
@@ -167,7 +178,7 @@ const ProxyPage = () => {
         )
       }
       header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <MoreControls>
           <ProviderButton />
 
           <ButtonGroup size="small">
@@ -198,15 +209,51 @@ const ProxyPage = () => {
           >
             {t('proxies.page.actions.toggleChain')}
           </Button>
-        </Box>
+        </MoreControls>
       }
     >
-      <ProxyGroups
-        mode={curMode ?? 'rule'}
-        isChainMode={isChainMode}
-        chainConfigData={chainConfigData}
-        onExitChainMode={onExitChainMode}
-      />
+      {!isChainMode && (
+        <Box
+          sx={{
+            mx: 2,
+            my: 1,
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 1,
+          }}
+        >
+          <Typography color="text.secondary" variant="body2">
+            {t(
+              !current && profiles && !profileError
+                ? 'proxies.page.hint.noProfile'
+                : curMode === 'direct'
+                  ? 'proxies.page.hint.direct'
+                  : 'proxies.page.hint.select',
+            )}
+          </Typography>
+          {!current && profiles && !profileError && (
+            <Button
+              size="small"
+              component={Link}
+              to={navigationItems.profiles.path}
+            >
+              {t('home.page.daily.profile')}
+            </Button>
+          )}
+        </Box>
+      )}
+      {!isChainMode && current?.uid && curMode === 'rule' && (
+        <SmartRoutePanel key={current.uid} profile={current.uid} />
+      )}
+      <Box sx={{ flex: 1, minHeight: 0 }}>
+        <ProxyGroups
+          mode={curMode ?? 'rule'}
+          isChainMode={isChainMode}
+          chainConfigData={chainConfigData}
+          onExitChainMode={onExitChainMode}
+        />
+      </Box>
       <BaseDialog
         open={chainConfirmOpen}
         title={t('proxies.page.actions.toggleChain')}

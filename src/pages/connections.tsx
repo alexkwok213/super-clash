@@ -219,6 +219,9 @@ const ConnectionsPage = () => {
         </Box>
       }
     >
+      <Box sx={{ mx: 2, mt: 1.5, color: 'text.secondary', fontSize: '0.85rem' }}>
+        {t('connections.page.hint')}
+      </Box>
       <Box
         sx={{
           pt: 1,

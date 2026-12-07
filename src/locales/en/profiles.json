@@ -21,10 +21,11 @@
       "title": "Batch Operations"
     },
     "importForm": {
-      "placeholder": "Profile URL",
+      "placeholder": "Paste the link from your provider",
       "actions": {
         "paste": "Paste"
-      }
+      },
+      "hint": "Copy the subscription link from your provider, paste it below, and import it. Then select the subscription you want to use."
     },
     "feedback": {
       "errors": {
@@ -59,7 +60,9 @@
         "forceRefreshStaleData": "Profile data is unavailable; click to force a refresh"
       }
     },
-    "title": "Profiles"
+    "title": "Profiles",
+    "advanced": "Advanced subscription settings",
+    "advancedHint": "Edit subscription overrides or scripts."
   },
   "components": {
     "card": {

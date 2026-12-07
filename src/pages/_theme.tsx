@@ -3,16 +3,16 @@ const OS = getSystem()
 
 // default theme setting
 export const defaultTheme = {
-  primary_color: '#007AFF',
+  primary_color: '#0066cc',
   secondary_color: '#FC9B76',
-  primary_text: '#000000',
-  secondary_text: '#3C3C4399',
+  primary_text: '#1d1d1f',
+  secondary_text: '#63636a',
   info_color: '#007AFF',
   error_color: '#FF3B30',
   warning_color: '#FF9500',
   success_color: '#06943D',
-  background_color: '#F5F5F5',
-  font_family: `-apple-system, BlinkMacSystemFont,"Microsoft YaHei UI", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji"${
+  background_color: '#f5f5f7',
+  font_family: `-apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif, "Apple Color Emoji"${
     OS === 'windows' ? ', twemoji mozilla' : ''
   }`,
 }
@@ -23,8 +23,8 @@ export const defaultDarkTheme = {
   primary_color: '#0A84FF',
   secondary_color: '#FF9F0A',
   primary_text: '#FFFFFF',
-  background_color: '#2E303D',
-  secondary_text: '#EBEBF599',
+  background_color: '#202023',
+  secondary_text: '#b5b5bc',
   info_color: '#0A84FF',
   error_color: '#FF453A',
   warning_color: '#FF9F0A',

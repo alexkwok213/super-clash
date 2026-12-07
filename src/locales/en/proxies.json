@@ -1,9 +1,9 @@
 {
   "page": {
     "modes": {
-      "rule": "Rule",
-      "global": "Global",
-      "direct": "Direct"
+      "rule": "Use rules",
+      "global": "Proxy all",
+      "direct": "Direct all"
     },
     "actions": {
       "toggleChain": "Chain Proxy",
@@ -24,6 +24,9 @@
       "select": "Select Rules"
     },
     "labels": {
+      "smart": "Smart routing",
+      "manual": "Manual",
+      "auto": "Auto test",
       "proxyCount": "Proxy Count",
       "delayCheckReset": "Delay check to cancel fixed",
       "nodeCount": "{{count}} nodes"
@@ -86,8 +89,13 @@
       "directMode": "Direct Mode"
     },
     "title": {
-      "default": "Proxy Groups",
+      "default": "Choose a route",
       "chainMode": "Proxy Chain Mode"
+    },
+    "hint": {
+      "noProfile": "Add or select a subscription to see its routes.",
+      "direct": "All connections are set to direct. Choose rule or global mode in More options to use a proxy route.",
+      "select": "Pick a route in manual groups. Automatic groups compare latency. Only traffic sent to a group uses its selection."
     }
   },
   "feedback": {

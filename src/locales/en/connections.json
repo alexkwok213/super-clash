@@ -1,6 +1,7 @@
 {
   "page": {
-    "title": "Connections"
+    "title": "Active connections",
+    "hint": "See which apps are online and where they connect. Open a connection to see its route and matching rule."
   },
   "components": {
     "fields": {

@@ -46,6 +46,14 @@ const resolveMenuOrder = <T extends { path: string }>(
     }
   }
 
+  if (
+    Array.isArray(order) &&
+    !order.includes('/dashboard') &&
+    seen.has('/dashboard')
+  ) {
+    resolved.splice(resolved.indexOf('/dashboard'), 1)
+    resolved.splice(resolved.indexOf('/overview') + 1, 0, '/dashboard')
+  }
   return resolved
 }
 

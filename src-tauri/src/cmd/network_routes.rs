@@ -24,6 +24,7 @@ pub(crate) struct NetworkRoutesView {
     pub application_timeout_ms: u16,
     pub rules: Vec<NetworkRule>,
     pub adapters: Vec<RouteAdapter>,
+    pub smart_candidates: Vec<crate::config::smart_routes::SmartCandidate>,
 }
 
 #[derive(Default, serde::Serialize, specta::Type)]
@@ -236,7 +237,14 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
     let verge = Config::verge().await.data_arc();
     let rules = verge.network_rules.to_owned().unwrap_or_default();
     let active = is_rule_mode(&Config::clash().await.data_arc().0);
+    let runtime = Config::runtime().await.data_arc();
+    let smart_candidates = runtime
+        .config
+        .as_ref()
+        .map(crate::config::smart_routes::candidates)
+        .unwrap_or_default();
     Ok(NetworkRoutesView {
+        smart_candidates,
         active,
         system_proxy: verge.enable_system_proxy.unwrap_or_default(),
         application_test_url: APPLICATION_ROUTE_TEST_URL,
@@ -275,22 +283,17 @@ pub(crate) async fn save_application_strategy(paths: Vec<String>, direct: bool) 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn set_network_management(enabled: bool) -> CmdResult<()> {
-    if enabled {
-        #[cfg(windows)]
-        if crate::core::sysopt::Sysopt::global()
+    #[cfg(windows)]
+    if enabled
+        && crate::core::sysopt::Sysopt::global()
             .has_external_proxy()
             .await
             .map_err(CommandFailure::plain)?
-        {
-            return Err(CommandFailure::coded(
-                "networkRouteProxyConflict",
-                "Turn off the system proxy managed by the other client first.",
-            ));
-        }
-        if !is_rule_mode(&Config::clash().await.data_arc().0) {
-            let mode = serde_yaml_ng::Mapping::from_iter([("mode".into(), "rule".into())]);
-            feat::patch_clash(&mode).await.map_err(CommandFailure::plain)?;
-        }
+    {
+        return Err(CommandFailure::coded(
+            "networkRouteProxyConflict",
+            "Turn off the system proxy managed by the other client first.",
+        ));
     }
     super::verge::patch_verge_config(IVerge {
         enable_system_proxy: Some(enabled),

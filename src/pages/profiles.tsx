@@ -16,7 +16,7 @@ import {
   RefreshRounded,
   TextSnippetOutlined,
 } from '@mui/icons-material'
-import { Box, Button, Divider, Grid, IconButton, Stack } from '@mui/material'
+import { Box, Button, Grid, IconButton, Stack, Typography } from '@mui/material'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { readText } from '@tauri-apps/plugin-clipboard-manager'
 import { readTextFile } from '@tauri-apps/plugin-fs'
@@ -24,14 +24,12 @@ import { useLockFn } from 'ahooks'
 import { throttle } from 'lodash-es'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation } from 'react-router'
+import { useLocation } from 'react-router'
 import { closeAllConnections } from 'tauri-plugin-mihomo-api'
 
-import {
-  BasePage,
-  BaseStyledTextField,
-  type DialogRef,
-} from '@/components/base'
+import { BaseStyledTextField, type DialogRef } from '@/components/base'
+import { DetailDisclosure } from '@/components/base/detail-disclosure'
+import { MoreControls } from '@/components/base/more-controls'
 import { ProfileItem } from '@/components/profile/profile-item'
 import { ProfileMore } from '@/components/profile/profile-more'
 import {
@@ -52,7 +50,6 @@ import {
 import { mutate } from '@/services/mutate'
 import { errorDetail, showNotice } from '@/services/notice-service'
 import { revalidateQuery, useQuery } from '@/services/query-client'
-import { useThemeMode } from '@/services/states'
 import {
   useProfileLoadingCache,
   useProfileUpdates,
@@ -60,8 +57,6 @@ import {
 } from '@/store/app-store-context'
 import { debugLog } from '@/utils/debug'
 import { isValidUrl } from '@/utils/network'
-
-import { navigationItems } from './_navigation-meta'
 
 // 与 src-tauri/src/main.rs 的 worker_limit 上限(8)保持一致，避免前后端更新风暴不对齐
 const PROFILE_UPDATE_WORKER_LIMIT = 8
@@ -81,7 +76,7 @@ const debugProfileSwitch = (action: string, profile: string, extra?: any) => {
   debugLog(`[Profile-Debug][${timestamp}] ${action}: ${profile}`, extra || '')
 }
 
-const ProfilePage = () => {
+const SubscriptionManager = () => {
   const { t } = useTranslation()
   const location = useLocation()
   const [url, setUrl] = useState('')
@@ -673,12 +668,6 @@ const ProfilePage = () => {
     }
   })
 
-  const mode = useThemeMode()
-  const isLight = mode === 'light'
-  const dividercolor = isLight
-    ? 'rgba(0, 0, 0, 0.06)'
-    : 'rgba(255, 255, 255, 0.06)'
-
   // 卸载后不再执行尚未发送的切换意图。
   useEffect(() => {
     profilePageMountedRef.current = true
@@ -694,142 +683,136 @@ const ProfilePage = () => {
   }, [])
 
   return (
-    <BasePage
-      full
-      title={t('profiles.page.title')}
-      contentStyle={{ height: '100%' }}
-      header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          {!batchMode ? (
-            <>
-              {profiles?.current && (
-                <Button
-                  component={Link}
-                  to={navigationItems.proxies.path}
-                  size="small"
-                  variant="outlined"
-                >
-                  {t('profiles.page.actions.selectRoute')}
-                </Button>
-              )}
-              {/* Batch mode toggle button */}
-              <IconButton
+    <div className="subscription-manager">
+      <Box
+        sx={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 1,
+          mb: 1,
+          mx: '10px',
+        }}
+      >
+        <Typography
+          variant="body2"
+          color="text.secondary"
+          sx={{ flex: '1 1 210px' }}
+        >
+          {t('profiles.page.importForm.hint')}
+        </Typography>
+        {!batchMode ? (
+          <>
+            <MoreControls>
+              <Button
                 size="small"
-                color="inherit"
-                title={t('profiles.page.batch.title')}
+                startIcon={<CheckBoxOutlineBlankRounded />}
                 onClick={toggleBatchMode}
               >
-                <CheckBoxOutlineBlankRounded />
-              </IconButton>
+                {t('profiles.page.batch.title')}
+              </Button>
 
-              <IconButton
+              <Button
                 size="small"
-                color="inherit"
-                title={t('profiles.page.actions.updateAll')}
+                startIcon={<RefreshRounded />}
                 onClick={onUpdateAll}
               >
-                <RefreshRounded />
-              </IconButton>
+                {t('profiles.page.actions.updateAll')}
+              </Button>
 
-              <IconButton
+              <Button
                 size="small"
-                color="inherit"
-                title={t('profiles.page.actions.viewRuntimeConfig')}
+                startIcon={<TextSnippetOutlined />}
                 onClick={() => configRef.current?.open()}
               >
-                <TextSnippetOutlined />
-              </IconButton>
+                {t('profiles.page.actions.viewRuntimeConfig')}
+              </Button>
 
-              <IconButton
+              <Button
                 size="small"
-                color="primary"
-                title={t('profiles.page.actions.reactivate')}
+                startIcon={<LocalFireDepartmentRounded />}
                 onClick={() => onEnhance(true)}
               >
-                <LocalFireDepartmentRounded />
-              </IconButton>
-
-              {/* 故障检测和紧急恢复按钮 */}
-              {(error || isStale) && (
-                <IconButton
-                  size="small"
-                  color="warning"
-                  title={t(
-                    'profiles.page.feedback.tooltips.forceRefreshStaleData',
-                  )}
-                  onClick={onEmergencyRefresh}
-                  sx={{
-                    animation: 'pulse 2s infinite',
-                    '@keyframes pulse': {
-                      '0%': { opacity: 1 },
-                      '50%': { opacity: 0.5 },
-                      '100%': { opacity: 1 },
-                    },
-                  }}
-                >
-                  <ClearRounded />
-                </IconButton>
-              )}
-            </>
-          ) : (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <IconButton
-                size="small"
-                color="inherit"
-                title={
-                  isAllSelected()
-                    ? t('profiles.page.batch.actions.deselectAll')
-                    : t('profiles.page.batch.actions.selectAll')
-                }
-                onClick={
-                  isAllSelected() ? clearAllSelections : selectAllProfiles
-                }
-              >
-                {getSelectionState() === 'all' ? (
-                  <CheckBoxRounded />
-                ) : getSelectionState() === 'partial' ? (
-                  <IndeterminateCheckBoxRounded />
-                ) : (
-                  <CheckBoxOutlineBlankRounded />
-                )}
-              </IconButton>
-              <IconButton
-                size="small"
-                color="error"
-                title={t('profiles.page.batch.actions.delete')}
-                onClick={deleteSelectedProfiles}
-                disabled={selectedProfiles.size === 0}
-              >
-                <DeleteRounded />
-              </IconButton>
-              <Button size="small" variant="outlined" onClick={toggleBatchMode}>
-                {t('profiles.page.batch.actions.done')}
+                {t('profiles.page.actions.reactivate')}
               </Button>
-              <Box
-                sx={{ flex: 1, textAlign: 'right', color: 'text.secondary' }}
+            </MoreControls>
+
+            {/* 故障检测和紧急恢复按钮 */}
+            {(error || isStale) && (
+              <IconButton
+                size="small"
+                color="warning"
+                title={t(
+                  'profiles.page.feedback.tooltips.forceRefreshStaleData',
+                )}
+                onClick={onEmergencyRefresh}
+                sx={{
+                  animation: 'pulse 2s infinite',
+                  '@keyframes pulse': {
+                    '0%': { opacity: 1 },
+                    '50%': { opacity: 0.5 },
+                    '100%': { opacity: 1 },
+                  },
+                }}
               >
-                {t('profiles.page.batch.summary.selected')}{' '}
-                {selectedProfiles.size} {t('profiles.page.batch.summary.items')}
-              </Box>
+                <ClearRounded />
+              </IconButton>
+            )}
+          </>
+        ) : (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <IconButton
+              size="small"
+              color="inherit"
+              title={
+                isAllSelected()
+                  ? t('profiles.page.batch.actions.deselectAll')
+                  : t('profiles.page.batch.actions.selectAll')
+              }
+              onClick={isAllSelected() ? clearAllSelections : selectAllProfiles}
+            >
+              {getSelectionState() === 'all' ? (
+                <CheckBoxRounded />
+              ) : getSelectionState() === 'partial' ? (
+                <IndeterminateCheckBoxRounded />
+              ) : (
+                <CheckBoxOutlineBlankRounded />
+              )}
+            </IconButton>
+            <IconButton
+              size="small"
+              color="error"
+              title={t('profiles.page.batch.actions.delete')}
+              onClick={deleteSelectedProfiles}
+              disabled={selectedProfiles.size === 0}
+            >
+              <DeleteRounded />
+            </IconButton>
+            <Button size="small" variant="outlined" onClick={toggleBatchMode}>
+              {t('profiles.page.batch.actions.done')}
+            </Button>
+            <Box sx={{ flex: 1, textAlign: 'right', color: 'text.secondary' }}>
+              {t('profiles.page.batch.summary.selected')}{' '}
+              {selectedProfiles.size} {t('profiles.page.batch.summary.items')}
             </Box>
-          )}
-        </Box>
-      }
-    >
+          </Box>
+        )}
+      </Box>
       <Stack
         direction="row"
         spacing={1}
         sx={{
-          pt: 1,
-          mb: 0.5,
+          mb: 1.5,
           mx: '10px',
-          height: '36px',
+          minHeight: '36px',
           display: 'flex',
           alignItems: 'center',
         }}
       >
         <BaseStyledTextField
           value={url}
+          autoFocus={!profileItems.length}
+          sx={{ minWidth: 0, flex: 1 }}
           variant="outlined"
           onChange={(e) => setUrl(e.target.value)}
           onKeyDown={(event) => {
@@ -879,7 +862,7 @@ const ProfilePage = () => {
           {t('profiles.page.actions.import')}
         </Button>
         <Button
-          variant="contained"
+          variant="outlined"
           size="small"
           sx={{ borderRadius: '6px' }}
           onClick={() => viewerRef.current?.create()}
@@ -892,8 +875,7 @@ const ProfilePage = () => {
         sx={{
           pl: '10px',
           pr: '10px',
-          height: 'calc(100% - 48px)',
-          overflowY: 'auto',
+          minWidth: 0,
         }}
       >
         <DragDropProvider
@@ -906,9 +888,8 @@ const ProfilePage = () => {
               mb: 1.5,
               display: 'grid',
               overflow: 'hidden',
-              // Up to 4 columns until a column would pass 480px, then more; 24px is the 3 gaps from `gap: 1`.
               gridTemplateColumns:
-                'repeat(auto-fill, minmax(clamp(260px, calc((100% - 24px) / 4), 480px), 1fr))',
+                'repeat(auto-fit, minmax(min(100%, 255px), 1fr))',
               gap: 1,
               px: 0.5,
             }}
@@ -950,12 +931,10 @@ const ProfilePage = () => {
             ))}
           </Box>
         </DragDropProvider>
-        <Divider
-          variant="middle"
-          flexItem
-          sx={{ width: `calc(100% - 32px)`, borderColor: dividercolor }}
-        ></Divider>
-        <Box sx={{ mt: 1.5, mb: '10px' }}>
+        <DetailDisclosure
+          title={t('profiles.page.advanced')}
+          description={t('profiles.page.advancedHint')}
+        >
           <Grid container spacing={{ xs: 1, lg: 1 }}>
             <Grid size={{ xs: 12, sm: 6, md: 6, lg: 6 }}>
               <ProfileMore
@@ -979,7 +958,7 @@ const ProfilePage = () => {
               />
             </Grid>
           </Grid>
-        </Box>
+        </DetailDisclosure>
       </Box>
 
       <ProfileViewer
@@ -992,8 +971,8 @@ const ProfilePage = () => {
         }}
       />
       <ConfigViewer ref={configRef} />
-    </BasePage>
+    </div>
   )
 }
 
-export default ProfilePage
+export default SubscriptionManager

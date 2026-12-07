@@ -12,10 +12,10 @@
     overflow: hidden;
 
     &__left {
-      flex: 1 0 200px;
+      flex: 0 0 clamp(144px, 19vw, 204px);
       display: flex;
       height: 100%;
-      width: 100%;
+      min-width: 0;
       padding: 0 0 8px;
       flex-direction: column;
       align-self: stretch;
@@ -29,7 +29,7 @@
 
       .the-logo {
         position: relative;
-        flex: 1 0 58px;
+        flex: 0 0 58px;
         display: flex;
         height: 100%;
         padding: 0 20px;
@@ -81,7 +81,8 @@
 
     &__right {
       position: relative;
-      flex: 1 1 100%;
+      flex: 1 1 0;
+      min-width: 0;
       height: 100%;
 
       .the-bar {
@@ -214,7 +215,7 @@
     }
 
     .layout-content__left .the-logo {
-      flex: 1 0 58px;
+      flex: 0 0 58px;
       margin-top: 10px;
       margin-left: 10px;
       padding-top: 5px;

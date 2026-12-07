@@ -187,7 +187,14 @@ mod tests {
         let write = write_lock.lock().await;
         let manager = CoreManager::default();
         let first = manager.claim_config_update(&write)?;
-        assert!(manager.claim_config_update(&write).is_err());
+        let busy = manager
+            .claim_config_update(&write)
+            .err()
+            .ok_or_else(|| anyhow::anyhow!("the first claim is still held"))?;
+        assert_eq!(
+            crate::cmd::proxy_aware_error(&busy).code.as_deref(),
+            Some("CONFIG_UPDATE_BUSY")
+        );
         drop(first);
         assert!(manager.claim_config_update(&write).is_ok());
         drop(write);

@@ -2,7 +2,7 @@ use super::{CoreManager, PROFILE_SELECTIONS_PENDING_COMMIT, RunningMode};
 use crate::core::notify::NoticeStatus;
 use crate::core::service::StageRequest;
 use crate::{
-    config::{Config, IProfiles, runtime::IRuntime},
+    config::{Config, ConfigUpdateBusy, IProfiles, runtime::IRuntime},
     constants::timing,
     core::{
         handle,
@@ -136,7 +136,7 @@ impl CoreManager {
         _config_write: &tokio::sync::MutexGuard<'_, ()>,
     ) -> Result<ConfigUpdateGuard<'_>> {
         if !self.try_start_config_update() {
-            anyhow::bail!("configuration update is already running");
+            return Err(ConfigUpdateBusy.into());
         }
         Ok(ConfigUpdateGuard(self))
     }

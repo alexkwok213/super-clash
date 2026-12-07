@@ -139,9 +139,19 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
                   textOverflow: 'ellipsis',
                 }}
               >
-                <StyledTypeBox>{group.type}</StyledTypeBox>
+                <StyledTypeBox>
+                  {group.type === 'Selector'
+                    ? group.now?.startsWith('Smart · ')
+                      ? t('proxies.page.labels.auto')
+                      : t('proxies.page.labels.manual')
+                    : group.type === 'URLTest'
+                      ? t('proxies.page.labels.auto')
+                      : group.type}
+                </StyledTypeBox>
                 <StyledSubtitle sx={{ color: 'text.secondary' }}>
-                  {group.now}
+                  {group.now?.startsWith('Smart · ')
+                    ? t('proxies.page.labels.smart')
+                    : group.now}
                 </StyledSubtitle>
               </Box>
             </Box>

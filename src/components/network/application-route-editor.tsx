@@ -14,19 +14,25 @@ import {
 } from '@mui/material'
 import { useRef, useState } from 'react'
 
-import type { NetworkRule, NetworkTarget } from '@/services/bindings'
+import type {
+  NetworkRule,
+  NetworkTarget,
+  SmartRoute,
+} from '@/services/bindings'
 
 import { ApplicationExitSelect } from './application-exit-select'
 import { LineLatency } from './route-line'
 import {
   applicationPolicies,
   applicationPolicy,
+  matchingCandidates,
   targetKey,
   targetLineName,
   type ApplicationPolicy,
   type RouteMeasurements,
   type RouteOptions,
 } from './route-options'
+import { SmartRouteFields } from './smart-route-fields'
 
 type Slot = { id: number; target: NetworkTarget | null }
 
@@ -61,8 +67,20 @@ export function ApplicationRouteEditor({
   const [policy, setPolicy] = useState(() =>
     applicationPolicy(rule, defaultDirect),
   )
+  const [smart, setSmart] = useState<SmartRoute>(() => {
+    if (rule?.target.kind === 'smart') return rule.target.value
+    const app = name + ' ' + path.split(/[\\/]/).pop()
+    const probe = /chatgpt|codex|openai/i.test(app)
+      ? 'chatgpt'
+      : /claude/i.test(app)
+        ? 'claude'
+        : /gemini/i.test(app)
+          ? 'gemini'
+          : 'web'
+    return { probe, region: 'any' }
+  })
   const [slots, setSlots] = useState<Slot[]>(() =>
-    (rule && rule.target.kind !== 'subscription'
+    (rule && rule.target.kind !== 'smart' && rule.target.kind !== 'subscription'
       ? [rule.target, ...(rule.fallbacks ?? [])]
       : [null]
     ).map((target, id) => ({ id, target })),
@@ -71,8 +89,10 @@ export function ApplicationRouteEditor({
   const targets = slots.flatMap(({ target }) => (target ? [target] : []))
   const chosen = new Set(targets.map(targetKey))
   const canSave =
-    policy !== 'custom' ||
-    (slots.length === targets.length && targets.length > 0)
+    policy === 'smart'
+      ? matchingCandidates(options.smartCandidates, smart).length > 0
+      : policy !== 'custom' ||
+        (slots.length === targets.length && targets.length > 0)
   const canAdd =
     slots.length === targets.length &&
     (!chosen.has('direct') ||
@@ -94,6 +114,8 @@ export function ApplicationRouteEditor({
           event.preventDefault()
           if (!canSave || saving) return
           if (policy === 'direct') onSave({ kind: 'direct' }, null)
+          else if (policy === 'smart')
+            onSave({ kind: 'smart', value: smart }, null)
           else if (policy === 'subscription')
             onSave(defaultDirect ? { kind: 'subscription' } : null, null)
           else {
@@ -104,9 +126,6 @@ export function ApplicationRouteEditor({
       >
         <DialogTitle>设置线路 · {name}</DialogTitle>
         <DialogContent className="network-route-form">
-          <p className="network-route-editor-path" title={path}>
-            {path}
-          </p>
           <RadioGroup
             row
             aria-label="线路策略"
@@ -123,6 +142,27 @@ export function ApplicationRouteEditor({
               />
             ))}
           </RadioGroup>
+          <p>
+            {policy === 'subscription'
+              ? '由订阅决定哪些连接需要代理。'
+              : policy === 'direct'
+                ? '这个应用直接上网，不经过代理服务器。'
+                : policy === 'smart'
+                  ? '只为这个应用自动选线，其他应用保持原样。'
+                  : '为这个应用指定线路，也可以添加备用线路。'}
+          </p>
+          <details className="network-route-editor-path">
+            <summary>应用文件位置</summary>
+            {path}
+          </details>
+          {policy === 'smart' && (
+            <SmartRouteFields
+              route={smart}
+              onChange={setSmart}
+              candidates={options.smartCandidates}
+              disabled={saving}
+            />
+          )}
           {policy === 'custom' && (
             <>
               <ol className="network-route-priority">

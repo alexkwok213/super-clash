@@ -48,3 +48,33 @@
     }
   }
 }
+
+.detail-disclosure {
+  > button {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 2px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    small {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.81rem;
+      font-weight: 400;
+      color: var(--secondary-text);
+    }
+    svg { color: var(--secondary-text); }
+    &[aria-expanded='true'] svg { transform: rotate(90deg); }
+  }
+}

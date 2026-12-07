@@ -1,11 +1,13 @@
 import {
   DeleteForeverRounded,
+  LanguageRounded,
+  LanOutlined,
   PauseCircleOutlineRounded,
   PlayCircleOutlineRounded,
   SettingsRounded,
   WarningRounded,
 } from '@mui/icons-material'
-import { Box, Typography, alpha, useTheme } from '@mui/material'
+import { Alert, Box, Button, Typography, alpha, useTheme } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -17,126 +19,193 @@ import { useServiceUninstaller } from '@/hooks/use-service-uninstaller'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
 import { useSystemState } from '@/hooks/use-system-state'
 import { useVerge } from '@/hooks/use-verge'
+import {
+  useAppRefreshers,
+  useClashConfigData,
+} from '@/providers/app-data-context'
+import {
+  isConfigUpdateBusy,
+  networkRouteError,
+} from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
 import { requestService } from '@/services/service-request'
 
 interface ProxySwitchProps {
-  label?: string
+  mode: 'home' | 'system' | 'tun'
   onError?: (err: Error) => void
-  noRightPadding?: boolean
 }
 
 interface SwitchRowProps {
   label: string
-  active: boolean
-  disabled?: boolean
+  active: boolean | undefined
+  readError: boolean
+  refresh: () => Promise<unknown>
   infoTitle: string
-  onInfoClick?: () => void
+  onInfoClick: () => void
   extraIcons?: React.ReactNode
-  /** Return false to roll back without reporting an error. */
-  onToggle: (value: boolean) => Promise<boolean | void>
+  onToggle: (value: boolean) => Promise<void>
   onError?: (err: Error) => void
-  highlight?: boolean
+  description?: string
+  icon?: React.ReactNode
 }
 
-/**
- * 抽取的子组件：统一的开关 UI
- * active = 真实状态OS/配置 乐观更新
- */
 const SwitchRow = ({
   label,
   active,
-  disabled,
+  readError,
+  refresh,
   infoTitle,
   onInfoClick,
   extraIcons,
   onToggle,
   onError,
-  highlight,
+  description,
+  icon,
 }: SwitchRowProps) => {
   const theme = useTheme()
-  const [checked, setChecked] = useState(active)
-  const pendingRef = useRef(false)
+  const { t } = useTranslation()
+  const [pending, setPending] = useState(false)
+  const [failure, setFailure] = useState<{ reason: unknown; target: boolean }>()
+  const failed = failure && active !== undefined && active !== failure.target
+  const busy = failed && isConfigUpdateBusy(failure.reason)
+  const conflict =
+    failed &&
+    typeof failure.reason === 'object' &&
+    failure.reason !== null &&
+    'code' in failure.reason &&
+    failure.reason.code === 'networkRouteProxyConflict'
 
-  if (pendingRef.current) {
-    if (active === checked) pendingRef.current = false
-  } else if (checked !== active) {
-    setChecked(active)
-  }
+  const toggle = useLockFn(async (value: boolean) => {
+    setPending(true)
+    setFailure(undefined)
+    try {
+      await onToggle(value)
+    } catch (reason) {
+      if (onError) onError(reason as Error)
+      else setFailure({ reason, target: value })
+    } finally {
+      setPending(false)
+    }
+  })
 
-  const handleChange = (_: React.ChangeEvent, value: boolean) => {
-    pendingRef.current = true
-    setChecked(value)
-    onToggle(value)
-      .then((applied) => {
-        if (applied === false) setChecked(active)
-      })
-      .catch((err: any) => {
-        setChecked(active)
-        onError?.(err)
-      })
-      .finally(() => {
-        pendingRef.current = false
-      })
-  }
-
+  const control = (
+    <Switch
+      slotProps={{ input: { role: 'switch', 'aria-label': label } }}
+      disabled={pending || active === undefined}
+      checked={active === true}
+      onChange={(_, value) => void toggle(value)}
+    />
+  )
+  const status = pending
+    ? t('home.page.management.updating')
+    : readError
+      ? t('home.page.management.unavailable')
+      : active === undefined
+        ? t('shared.statuses.loading')
+        : active
+          ? t('home.page.management.enabled')
+          : t('home.page.management.off')
   return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        p: 1,
-        pr: 2,
-        borderRadius: 1.5,
-        bgcolor: highlight
-          ? alpha(theme.palette.success.main, 0.07)
-          : 'transparent',
-        opacity: disabled ? 0.6 : 1,
-        transition: 'background-color 0.3s',
-      }}
-    >
-      <Box sx={{ display: 'flex', alignItems: 'center' }}>
-        {active ? (
-          <PlayCircleOutlineRounded sx={{ color: 'success.main', mr: 1 }} />
-        ) : (
-          <PauseCircleOutlineRounded sx={{ color: 'text.disabled', mr: 1 }} />
-        )}
-        <Typography
-          variant="subtitle1"
-          sx={{ fontWeight: 500, fontSize: '15px' }}
+    <>
+      {description ? (
+        <div className="connection-mode" data-enabled={active === true}>
+          <span className="overview-icon">{icon}</span>
+          <span className="overview-label">
+            <strong>{label}</strong>
+            <small>{description}</small>
+          </span>
+          <span className="mode-state" aria-live="polite">
+            {status}
+          </span>
+          {control}
+        </div>
+      ) : (
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            p: 1,
+            borderRadius: 1.5,
+            bgcolor: active
+              ? alpha(theme.palette.success.main, 0.07)
+              : 'transparent',
+          }}
         >
-          {label}
-        </Typography>
-        <TooltipIcon
-          title={infoTitle}
-          icon={SettingsRounded}
-          onClick={onInfoClick}
-          sx={{ ml: 1 }}
-        />
-        {extraIcons}
-      </Box>
-
-      <Switch
-        edge="end"
-        disabled={disabled}
-        checked={checked}
-        onChange={handleChange}
-      />
-    </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            {active ? (
+              <PlayCircleOutlineRounded sx={{ color: 'success.main', mr: 1 }} />
+            ) : (
+              <PauseCircleOutlineRounded
+                sx={{ color: 'text.disabled', mr: 1 }}
+              />
+            )}
+            <Typography
+              variant="subtitle1"
+              sx={{ fontWeight: 500, fontSize: '15px' }}
+            >
+              {label}
+            </Typography>
+            <TooltipIcon
+              title={infoTitle}
+              icon={SettingsRounded}
+              onClick={onInfoClick}
+              sx={{ ml: 1 }}
+            />
+            {extraIcons}
+          </Box>
+          {control}
+        </Box>
+      )}
+      {(readError || failed) && (
+        <Alert
+          severity={busy ? 'info' : 'error'}
+          action={
+            <Button
+              color="inherit"
+              onClick={() => {
+                if (readError) void refresh().catch(() => {})
+                else if (failure) void toggle(failure.target)
+              }}
+            >
+              {t('shared.actions.retry')}
+            </Button>
+          }
+        >
+          {t(
+            readError
+              ? 'home.page.management.loadError'
+              : busy
+                ? 'home.page.management.busy'
+                : conflict
+                  ? 'home.page.management.proxyConflict'
+                  : 'home.page.management.failed',
+          )}
+          {failed && !busy && !conflict && (
+            <details>
+              <summary>{t('shared.actions.showDetails')}</summary>
+              {networkRouteError(failure.reason)}
+            </details>
+          )}
+        </Alert>
+      )}
+    </>
   )
 }
 
-const ProxyControlSwitches = ({
-  label,
-  onError,
-  noRightPadding = false,
-}: ProxySwitchProps) => {
+const ProxyControlSwitches = ({ mode, onError }: ProxySwitchProps) => {
   const { t } = useTranslation()
-  const { verge, mutateVerge, patchVerge } = useVerge()
+  const { patchVerge } = useVerge()
+  const { clashConfig, isClashConfigError } = useClashConfigData()
+  const { refreshClashConfig } = useAppRefreshers()
+  const home = mode === 'home'
   const { uninstallServiceAndStartSidecar } = useServiceUninstaller()
-  const { indicator: systemProxyIndicator, toggleSystemProxy } =
-    useSystemProxyState()
+  const {
+    indicator: systemProxyIndicator,
+    readError,
+    invalidateProxyState,
+    toggleSystemProxy,
+  } = useSystemProxyState()
   const { runState, isTunModeAvailable, isLoading } = useSystemState()
   // Offer to uninstall only a service that is actually there and working.
   const isServiceInstallReady = runState.serviceUsable
@@ -144,13 +213,19 @@ const ProxyControlSwitches = ({
   const sysproxyRef = useRef<DialogRef>(null)
   const tunRef = useRef<DialogRef>(null)
 
-  const { enable_tun_mode } = verge ?? {}
+  const stopped = !isLoading && runState.mode === 'NotRunning'
+  const tunError = !stopped && isClashConfigError
+  const tunEnabled = stopped
+    ? false
+    : isLoading || tunError
+      ? undefined
+      : clashConfig?.tun?.enable
 
   // Enabling needs a running core; disabling only writes OS state and must stay available.
   const handleSystemProxyToggle = async (value: boolean) => {
-    if (value && !isLoading && runState.mode === 'NotRunning') {
+    if (value && stopped) {
       showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
-      return false
+      return
     }
     await toggleSystemProxy(value)
   }
@@ -161,10 +236,13 @@ const ProxyControlSwitches = ({
         reason: 'tunNeedsService',
         restore: { enable_tun_mode: value },
       })
-      return false
+      return
     }
-    mutateVerge({ ...verge, enable_tun_mode: value }, false)
-    await patchVerge({ enable_tun_mode: value })
+    try {
+      await patchVerge({ enable_tun_mode: value })
+    } finally {
+      await refreshClashConfig().catch(() => {})
+    }
   }
 
   const onUninstallService = useLockFn(async () => {
@@ -175,13 +253,9 @@ const ProxyControlSwitches = ({
     }
   })
 
-  const isSystemProxyMode =
-    label === t('settings.sections.system.toggles.systemProxy') || !label
-  const isTunMode = label === t('settings.sections.system.toggles.tunMode')
-
   return (
-    <Box sx={{ width: '100%', pr: noRightPadding ? 1 : 2 }}>
-      {isSystemProxyMode && (
+    <Box sx={{ width: '100%', pr: home ? 0 : 2 }}>
+      {mode !== 'tun' && (
         <SwitchRow
           label={t('settings.sections.proxyControl.fields.systemProxy')}
           active={systemProxyIndicator}
@@ -189,19 +263,27 @@ const ProxyControlSwitches = ({
           onInfoClick={() => sysproxyRef.current?.open()}
           onToggle={handleSystemProxyToggle}
           onError={onError}
-          highlight={systemProxyIndicator}
+          readError={readError}
+          refresh={invalidateProxyState}
+          icon={<LanguageRounded />}
+          description={home ? t('home.page.management.description') : undefined}
         />
       )}
 
-      {isTunMode && (
+      {mode !== 'system' && (
         <SwitchRow
           label={t('settings.sections.proxyControl.fields.tunMode')}
-          active={(enable_tun_mode && isTunModeAvailable) || false}
+          active={tunEnabled}
+          readError={tunError}
+          refresh={refreshClashConfig}
+          icon={<LanOutlined />}
+          description={
+            home ? t('home.page.management.tunDescription') : undefined
+          }
           infoTitle={t('settings.sections.proxyControl.tooltips.tunMode')}
           onInfoClick={() => tunRef.current?.open()}
           onToggle={handleTunToggle}
           onError={onError}
-          highlight={(enable_tun_mode && isTunModeAvailable) || false}
           extraIcons={
             <>
               {!isTunModeAvailable && (
@@ -229,8 +311,8 @@ const ProxyControlSwitches = ({
         />
       )}
 
-      <SysproxyViewer ref={sysproxyRef} />
-      <TunViewer ref={tunRef} />
+      {mode === 'system' && <SysproxyViewer ref={sysproxyRef} />}
+      {mode === 'tun' && <TunViewer ref={tunRef} />}
     </Box>
   )
 }

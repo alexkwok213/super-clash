@@ -94,11 +94,33 @@ export const saveApplicationStrategy = (paths: string[], direct: boolean) =>
   })
 
 export const changeNetworkManagement = (enabled: boolean) =>
-  mutate(() => setNetworkManagement(enabled), {
-    id: 'network-routes',
-    revalidate: [networkRoutesKey, ['getVergeConfig']],
-    errorNotice: false,
-  })
+  mutate(
+    async () => {
+      for (const delay of [350, 800]) {
+        try {
+          return await setNetworkManagement(enabled)
+        } catch (error) {
+          if (!isConfigUpdateBusy(error)) throw error
+          await new Promise((resolve) => setTimeout(resolve, delay))
+        }
+      }
+      return setNetworkManagement(enabled)
+    },
+    {
+      id: 'network-routes',
+      revalidate: [networkRoutesKey, ['getVergeConfig'], ['getClashConfig']],
+      errorNotice: false,
+    },
+  )
+
+export function isConfigUpdateBusy(error: unknown) {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'CONFIG_UPDATE_BUSY'
+  )
+}
 
 export function networkRouteError(error: unknown) {
   if (error instanceof Error) return error.message

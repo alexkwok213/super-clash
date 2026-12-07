@@ -22,7 +22,7 @@
 }
 
 .network-routes[data-theme='dark'] {
-  --route-panel: #1e1f27;
+  --route-panel: var(--card-surface);
   --route-background: var(--background-color, #191a21);
   --route-running-bg: #20382d;
   --route-running-line: #6ab991;
@@ -31,6 +31,13 @@
   --route-policy-direct: #f3cb73;
   --route-policy-subscription: #9bc3ff;
   --route-policy-custom: #d1b3fb;
+}
+
+.network-route-intro {
+  margin: 2px 4px 12px;
+  color: var(--route-muted);
+  font-size: .88rem;
+  line-height: 1.5;
 }
 
 .network-route-results {
@@ -67,7 +74,7 @@
   margin-bottom: 12px;
   padding: 8px 12px;
   border: 1px solid var(--route-line);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--route-tint);
   color: var(--route-muted);
   font-size: 12px;
@@ -86,7 +93,7 @@
   overflow: hidden;
   background: var(--route-panel);
   border: 1px solid var(--route-line);
-  border-radius: 8px;
+  border-radius: 14px;
 }
 
 .network-route-toolbar {
@@ -334,6 +341,7 @@
   --route-policy-color: var(--route-policy-subscription);
 }
 
+.network-route-priority-open[data-policy='smart'],
 .network-route-priority-open[data-policy='custom'] {
   --route-policy-color: var(--route-policy-custom);
 }
@@ -646,7 +654,11 @@
   grid-row: 1;
 }
 
-.network-route-results[data-view='grid'] .network-route-open small {
+.network-route-open .network-route-members {
+  color: var(--route-accent);
+}
+
+.network-route-results[data-view='grid'] .network-route-open small:not(.network-route-members) {
   display: none;
 }
 

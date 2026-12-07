@@ -37,6 +37,35 @@ pub(crate) async fn set_network_rules(
                 .all(|selector| matches!(selector, NetworkSelector::Application(_))),
         "Only applications support ordered fallback routes"
     );
+    if selectors
+        .iter()
+        .any(|selector| matches!(selector, NetworkSelector::Group { .. }))
+    {
+        ensure!(
+            matches!(target, None | Some(NetworkTarget::Smart(_))),
+            "Groups only accept automatic routing"
+        );
+    }
+    if let Some(NetworkTarget::Smart(policy)) = target.as_ref() {
+        ensure!(fallbacks.is_none(), "Automatic routes cannot have fallback routes");
+        ensure!(
+            matches!(policy.region.as_str(), "any" | "noHk")
+                || (policy.region.len() == 2 && policy.region.bytes().all(|b| b.is_ascii_lowercase())),
+            "Select a valid region"
+        );
+        if policy.probe == crate::config::smart_routes::SmartProbe::Website {
+            ensure!(
+                selectors
+                    .iter()
+                    .all(|selector| matches!(selector, NetworkSelector::Website(domain) if domain.contains('.'))),
+                "Select a website domain to test"
+            );
+        }
+    }
+    ensure!(
+        !fallbacks.iter().flatten().any(|t| matches!(t, NetworkTarget::Smart(_))),
+        "Automatic routes cannot be used as fallbacks"
+    );
     let write = Config::lock_config_write().await;
     let manager = CoreManager::global();
     let update = manager.claim_config_update(&write)?;

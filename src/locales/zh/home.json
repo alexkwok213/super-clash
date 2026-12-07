@@ -3,7 +3,7 @@
     "tooltips": {
       "lightweightMode": "轻量模式",
       "manual": "使用手册",
-      "settings": "概况显示设置"
+      "settings": "选择显示的信息"
     },
     "cards": {
       "trafficStats": "流量统计",
@@ -25,18 +25,41 @@
       "title": "概况显示设置"
     },
     "management": {
-      "title": "网络管理",
-      "description": "开启系统代理和规则模式，为经过 Super Clash 的流量分流。虚拟网卡可在设置中单独开启。",
-      "switchLabel": "网络管理总开关",
+      "title": "联网方式",
+      "description": "日常上网用这个。适用于浏览器和支持系统代理的应用。",
       "enabled": "已开启",
       "off": "已关闭",
-      "updating": "切换中…",
-      "unavailable": "状态未读取",
-      "retry": "重试",
-      "loadError": "读取网络管理状态失败。",
-      "proxyConflict": "请先关闭当前由其他客户端设置的 Windows 系统代理。"
+      "updating": "正在应用…",
+      "unavailable": "状态未知",
+      "loadError": "暂时读不到联网状态，请重试。",
+      "proxyConflict": "另一个应用正在管理 Windows 系统代理。请先在那个应用中关闭系统代理，再重试。",
+      "busy": "另一项设置还在保存。请稍等片刻，再点“重试”。",
+      "failed": "没有完成这次切换。你可以重试，或查看具体原因。",
+      "firstUse": "第一次使用？先添加服务商提供的订阅链接。",
+      "tunDescription": "游戏或其他应用不走系统代理时用这个。通常只需开启一种。"
     },
-    "title": "运行概况"
+    "title": "首页",
+    "daily": {
+      "connection": "连接设置",
+      "profile": "我的订阅",
+      "profileReady": "已选好订阅，可以查看或更新。",
+      "profileEmpty": "粘贴服务商给你的订阅链接，获取可用线路。",
+      "profileChoose": "已有订阅，请选择要使用的那一个。",
+      "profileError": "暂时读不到订阅信息。",
+      "remaining": "剩余流量 {{amount}}",
+      "manage": "管理",
+      "add": "添加订阅",
+      "choose": "选择",
+      "route": "选择线路",
+      "routeHint": "想换地区或服务器时，从这里选择。",
+      "exceptions": "按需设置",
+      "appsHint": "单独决定某个应用怎么上网。",
+      "sitesHint": "为指定的网站选择线路。",
+      "details": "连接详情与诊断",
+      "detailsHint": "查看流量、线路延迟和系统信息。",
+      "groupSelection": "{{group}} 当前选择 {{line}}",
+      "collapse": "收起"
+    }
   },
   "components": {
     "proxyTun": {

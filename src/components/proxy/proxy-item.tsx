@@ -57,6 +57,16 @@ export const ProxyItem = (props: Props) => {
   const type = unresolved ? member.ref.reason : (details?.type ?? '')
   const now = member.kind === 'group' ? member.group.now : undefined
 
+  const automatic =
+    member.kind === 'group' &&
+    member.group.hidden &&
+    name.startsWith('Smart · ')
+  const label = automatic
+    ? t('proxies.page.labels.smart') +
+      ' · ' +
+      t('proxies.page.labels.nodeCount', { count: member.group.members.length })
+    : name
+
   // -1/<=0 为不显示，-2 为 loading
   const { delayValue, isPreset, timeout, onDelay } = useProxyDelayState(
     member,
@@ -98,7 +108,7 @@ export const ProxyItem = (props: Props) => {
         ]}
       >
         <ListItemText
-          title={name}
+          title={label}
           secondary={
             <>
               <Box
@@ -109,10 +119,14 @@ export const ProxyItem = (props: Props) => {
                   color: 'text.primary',
                 }}
               >
-                {name}
+                {label}
                 {showType && now && ` - ${now}`}
               </Box>
-              {showType && <TypeBox>{type}</TypeBox>}
+              {showType && (
+                <TypeBox>
+                  {automatic ? t('proxies.page.labels.auto') : type}
+                </TypeBox>
+              )}
               {!unresolved && showType && details?.udp && (
                 <TypeBox>UDP</TypeBox>
               )}

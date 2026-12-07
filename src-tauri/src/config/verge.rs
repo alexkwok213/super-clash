@@ -340,7 +340,7 @@ impl IVerge {
                     if let Some(start_page) = config.start_page.clone()
                         && start_page == "/home"
                     {
-                        config.start_page = Some(String::from("/"));
+                        config.start_page = Some(String::from("/overview"));
                     }
                     config
                 }
@@ -367,7 +367,7 @@ impl IVerge {
             env_type: Some("bash".into()),
             #[cfg(target_os = "windows")]
             env_type: Some("powershell".into()),
-            start_page: Some("/".into()),
+            start_page: Some("/overview".into()),
             traffic_graph: Some(true),
             enable_memory_usage: Some(true),
             enable_group_icon: Some(true),

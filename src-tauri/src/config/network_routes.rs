@@ -25,11 +25,18 @@ pub(crate) const APPLICATION_ROUTE_TIMEOUT: u16 = 2_000;
 pub(crate) enum NetworkSelector {
     Application(String),
     Website(String),
+    Group { profile: String, name: String },
 }
 
 impl NetworkSelector {
     pub(crate) fn normalized(self) -> Result<Self> {
         match self {
+            Self::Group { profile, name } => {
+                if profile.is_empty() || name.is_empty() {
+                    bail!("Select a profile and group");
+                }
+                Ok(Self::Group { profile, name })
+            }
             Self::Application(path) => {
                 let path = path.trim().replace('/', "\\");
                 if !Path::new(&path).is_absolute() || !path.to_ascii_lowercase().ends_with(".exe") {
@@ -84,13 +91,14 @@ impl NetworkSelector {
             }
             Self::Application(path) => format!("PROCESS-PATH,{path}"),
             Self::Website(domain) => format!("DOMAIN-SUFFIX,{domain}"),
+            Self::Group { .. } => unreachable!("group policies are resolved before network rules"),
         }
     }
 
     fn website_depth(&self) -> u32 {
         match self {
             Self::Website(domain) => 1 + domain.as_bytes().iter().filter(|&&byte| byte == b'.').count() as u32,
-            Self::Application(_) => 0,
+            Self::Application(_) | Self::Group { .. } => 0,
         }
     }
 }
@@ -102,6 +110,7 @@ pub(crate) enum NetworkTarget {
     Subscription,
     Proxy(String),
     Adapter(String),
+    Smart(super::smart_routes::SmartRoute),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
@@ -135,7 +144,7 @@ pub(crate) fn is_rule_mode(config: &Mapping) -> bool {
         .is_some_and(|mode| mode.eq_ignore_ascii_case("rule"))
 }
 
-pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRule]) {
+pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRule], profile: Option<&str>) {
     #[cfg(windows)]
     if let Some(tun) = config.get_mut("tun").and_then(Value::as_mapping_mut) {
         tun.insert("device".into(), TUN_DEVICE.into());
@@ -181,6 +190,13 @@ pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRu
     } else {
         None
     };
+    let expanded;
+    let rules = if rules.iter().any(|r| matches!(r.target, NetworkTarget::Smart(_))) {
+        expanded = super::smart_routes::expand(config, rules, profile);
+        &expanded[..]
+    } else {
+        rules
+    };
     compile_rules(config, rules, &adapters, installed.as_deref());
 }
 
@@ -216,7 +232,7 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
     ordered.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
 
     for rule in ordered {
-        if rule.target == NetworkTarget::Subscription {
+        if rule.target == NetworkTarget::Subscription || matches!(rule.selector, NetworkSelector::Group { .. }) {
             continue;
         }
         let selector = rule.selector.mihomo_matcher();
@@ -224,7 +240,7 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
             NetworkTarget::Direct => Some("DIRECT".to_owned()),
             NetworkTarget::Subscription => None,
             NetworkTarget::Proxy(name) if !name.contains(',') && proxy_names.contains(name) => Some(name.clone()),
-            NetworkTarget::Proxy(_) => None,
+            NetworkTarget::Proxy(_) | NetworkTarget::Smart(_) => None,
             NetworkTarget::Adapter(id) => {
                 let adapter = adapters
                     .iter()
@@ -313,7 +329,7 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
             .iter()
             .chain(rules.iter().filter_map(|rule| match &rule.selector {
                 NetworkSelector::Application(path) => Some(path),
-                NetworkSelector::Website(_) => None,
+                NetworkSelector::Website(_) | NetworkSelector::Group { .. } => None,
             }));
         let exceptions = exceptions
             .map(|path| {
@@ -342,7 +358,7 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
     config.insert("rules".into(), Value::Sequence(generated_rules));
 }
 
-fn reserve_proxy_name(names: &mut HashSet<String>, base: String) -> String {
+pub(super) fn reserve_proxy_name(names: &mut HashSet<String>, base: String) -> String {
     let mut name = base.clone();
     let mut suffix = 1;
     while !names.insert(name.clone()) {
@@ -451,7 +467,7 @@ mod tests {
                 fallbacks: None,
             },
         ];
-        apply_network_rules(&mut config, &rules).await;
+        apply_network_rules(&mut config, &rules, None).await;
         assert!(is_rule_mode(&config));
         assert_eq!(config["tun"]["enable"], false);
         assert_eq!(config["find-process-mode"], "always");

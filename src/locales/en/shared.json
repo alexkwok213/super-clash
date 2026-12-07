@@ -24,7 +24,8 @@
     "clear": "Clear",
     "previous": "Previous",
     "next": "Next",
-    "check": "Check"
+    "check": "Check",
+    "moreOptions": "More options"
   },
   "labels": {
     "updateAt": "Update At",

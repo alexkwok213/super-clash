@@ -31,7 +31,9 @@ export function InstalledApplicationPicker({
   onSelect,
   onBrowse,
   windowsDirectory,
+  association,
 }: {
+  association?: { name: string; choices: InstalledApplication[] }
   busy: boolean
   browseError: string
   onClose: () => void
@@ -44,10 +46,13 @@ export function InstalledApplicationPicker({
     installedApplicationsQuery,
   )
   const searchText = search.trim().toLowerCase()
-  const apps = (data ?? [])
-    .filter(
-      ({ path, system }) => !system && !isWindowsUtility(path, windowsDirectory),
+  const apps = (
+    association?.choices ??
+    (data ?? []).filter(
+      ({ path, system }) =>
+        !system && !isWindowsUtility(path, windowsDirectory),
     )
+  )
     .map((app) => ({ ...app, executable: app.path.split(/[\\/]/).pop() }))
     .filter(({ name, executable }) =>
       [name, executable].some((value) =>
@@ -57,8 +62,18 @@ export function InstalledApplicationPicker({
 
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
-      <DialogTitle>选择应用</DialogTitle>
+      <DialogTitle>{association ? '关联到哪个应用？' : '选择应用'}</DialogTitle>
       <DialogContent sx={{ px: 3, pb: 0 }}>
+        {association && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{ mb: 2, overflowWrap: 'anywhere' }}
+          >
+            将 {association.name}{' '}
+            放进所选应用的卡片。每个程序保留自己的线路，随时可以拆分。
+          </Typography>
+        )}
         <TextField
           autoFocus
           fullWidth
@@ -102,7 +117,11 @@ export function InstalledApplicationPicker({
                   iconPng={app.iconPng}
                   fallbackName={app.name}
                 />
-                <ListItemText primary={app.name} secondary={app.executable} />
+                <ListItemText
+                  primary={app.name}
+                  secondary={association ? app.path : app.executable}
+                  sx={{ overflowWrap: 'anywhere' }}
+                />
                 <ChevronRightRounded color="action" fontSize="small" />
               </ListItemButton>
             ))}
@@ -133,9 +152,11 @@ export function InstalledApplicationPicker({
         )}
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 1.5, justifyContent: 'space-between' }}>
-        <Button onClick={onBrowse} disabled={busy}>
-          手动选择程序
-        </Button>
+        {!association && (
+          <Button onClick={onBrowse} disabled={busy}>
+            手动选择程序
+          </Button>
+        )}
         <Button onClick={onClose} disabled={busy}>
           取消
         </Button>

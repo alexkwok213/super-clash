@@ -5,6 +5,7 @@ import { useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { DialogRef, TooltipIcon } from '@/components/base'
+import { DetailDisclosure } from '@/components/base/detail-disclosure'
 import { useVerge } from '@/hooks/use-verge'
 import { navigationItems } from '@/pages/_navigation-meta'
 import { copyClashEnv } from '@/services/cmds'
@@ -131,157 +132,183 @@ const SettingVergeBasic = ({ onError }: Props) => {
         </GuardState>
       </SettingItem>
 
-      {OS !== 'linux' && (
-        <SettingItem
-          label={t('settings.components.verge.basic.fields.trayClickEvent')}
-        >
-          <GuardState
-            value={tray_event ?? 'main_window'}
-            onCatch={onError}
-            onFormat={(e: any) => e.target.value}
-            onChange={(e) => onChangeData({ tray_event: e })}
-            onGuard={(e) => patchVerge({ tray_event: e })}
-          >
-            <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
-              <MenuItem value="main_window">
-                {t(
-                  'settings.components.verge.basic.trayOptions.showMainWindow',
+      <li style={{ padding: '0 16px' }}>
+        <DetailDisclosure title={t('settings.page.morePreferences')}>
+          <ul style={{ listStyle: 'none', padding: 0 }}>
+            {OS !== 'linux' && (
+              <SettingItem
+                label={t(
+                  'settings.components.verge.basic.fields.trayClickEvent',
                 )}
-              </MenuItem>
-              <MenuItem value="tray_menu">
-                {t('settings.components.verge.basic.trayOptions.showTrayMenu')}
-              </MenuItem>
-              <MenuItem value="system_proxy">
-                {t('settings.sections.system.toggles.systemProxy')}
-              </MenuItem>
-              <MenuItem value="tun_mode">
-                {t('settings.sections.system.toggles.tunMode')}
-              </MenuItem>
-              <MenuItem value="disable">
-                {t('settings.components.verge.basic.trayOptions.disable')}
-              </MenuItem>
-            </Select>
-          </GuardState>
-        </SettingItem>
-      )}
-
-      <SettingItem
-        label={t('settings.components.verge.basic.fields.copyEnvType')}
-        extra={
-          <TooltipIcon icon={ContentCopyRounded} onClick={onCopyClashEnv} />
-        }
-      >
-        <GuardState
-          value={env_type ?? (OS === 'windows' ? 'powershell' : 'bash')}
-          onCatch={onError}
-          onFormat={(e: any) => e.target.value}
-          onChange={(e) => onChangeData({ env_type: e })}
-          onGuard={(e) => patchVerge({ env_type: e })}
-        >
-          <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
-            <MenuItem value="bash">Bash</MenuItem>
-            <MenuItem value="fish">Fish</MenuItem>
-            <MenuItem value="nushell">Nushell</MenuItem>
-            <MenuItem value="cmd">CMD</MenuItem>
-            <MenuItem value="powershell">PowerShell</MenuItem>
-          </Select>
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem
-        label={t('settings.components.verge.basic.fields.startPage')}
-      >
-        <GuardState
-          value={start_page ?? '/'}
-          onCatch={onError}
-          onFormat={(e: any) => e.target.value}
-          onChange={(e) => onChangeData({ start_page: e })}
-          onGuard={(e) => patchVerge({ start_page: e })}
-        >
-          <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
-            {Object.values(navigationItems).map((page) => {
-              return (
-                <MenuItem key={page.path} value={page.path}>
-                  {t(page.label)}
-                </MenuItem>
-              )
-            })}
-          </Select>
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem
-        label={t('settings.components.verge.basic.fields.startupScript')}
-      >
-        <GuardState
-          value={startup_script ?? ''}
-          onCatch={onError}
-          onFormat={(e: any) => e.target.value}
-          onChange={(e) => onChangeData({ startup_script: e })}
-          onGuard={(e) => patchVerge({ startup_script: e })}
-        >
-          <Input
-            value={startup_script}
-            disabled
-            disableUnderline
-            sx={{ width: 230 }}
-            endAdornment={
-              <>
-                <Button
-                  onClick={async () => {
-                    const selected = await open({
-                      directory: false,
-                      multiple: false,
-                      filters: [
-                        {
-                          name: 'Shell Script',
-                          extensions: ['sh', 'bat', 'ps1'],
-                        },
-                      ],
-                    })
-                    if (selected) {
-                      onChangeData({ startup_script: `${selected}` })
-                      patchVerge({ startup_script: `${selected}` })
-                    }
-                  }}
+              >
+                <GuardState
+                  value={tray_event ?? 'main_window'}
+                  onCatch={onError}
+                  onFormat={(e: any) => e.target.value}
+                  onChange={(e) => onChangeData({ tray_event: e })}
+                  onGuard={(e) => patchVerge({ tray_event: e })}
                 >
-                  {t('settings.components.verge.basic.actions.browse')}
-                </Button>
-                {startup_script && (
-                  <Button
-                    onClick={async () => {
-                      onChangeData({ startup_script: '' })
-                      patchVerge({ startup_script: '' })
-                    }}
+                  <Select
+                    size="small"
+                    sx={{ width: 140, '> div': { py: '7.5px' } }}
                   >
-                    {t('shared.actions.clear')}
-                  </Button>
-                )}
-              </>
-            }
-          ></Input>
-        </GuardState>
-      </SettingItem>
+                    <MenuItem value="main_window">
+                      {t(
+                        'settings.components.verge.basic.trayOptions.showMainWindow',
+                      )}
+                    </MenuItem>
+                    <MenuItem value="tray_menu">
+                      {t(
+                        'settings.components.verge.basic.trayOptions.showTrayMenu',
+                      )}
+                    </MenuItem>
+                    <MenuItem value="system_proxy">
+                      {t('settings.sections.system.toggles.systemProxy')}
+                    </MenuItem>
+                    <MenuItem value="tun_mode">
+                      {t('settings.sections.system.toggles.tunMode')}
+                    </MenuItem>
+                    <MenuItem value="disable">
+                      {t('settings.components.verge.basic.trayOptions.disable')}
+                    </MenuItem>
+                  </Select>
+                </GuardState>
+              </SettingItem>
+            )}
 
-      <SettingItem
-        onClick={() => themeRef.current?.open()}
-        label={t('settings.components.verge.basic.fields.themeSetting')}
-      />
+            <SettingItem
+              label={t('settings.components.verge.basic.fields.copyEnvType')}
+              extra={
+                <TooltipIcon
+                  icon={ContentCopyRounded}
+                  onClick={onCopyClashEnv}
+                />
+              }
+            >
+              <GuardState
+                value={env_type ?? (OS === 'windows' ? 'powershell' : 'bash')}
+                onCatch={onError}
+                onFormat={(e: any) => e.target.value}
+                onChange={(e) => onChangeData({ env_type: e })}
+                onGuard={(e) => patchVerge({ env_type: e })}
+              >
+                <Select
+                  size="small"
+                  sx={{ width: 140, '> div': { py: '7.5px' } }}
+                >
+                  <MenuItem value="bash">Bash</MenuItem>
+                  <MenuItem value="fish">Fish</MenuItem>
+                  <MenuItem value="nushell">Nushell</MenuItem>
+                  <MenuItem value="cmd">CMD</MenuItem>
+                  <MenuItem value="powershell">PowerShell</MenuItem>
+                </Select>
+              </GuardState>
+            </SettingItem>
 
-      <SettingItem
-        onClick={() => layoutRef.current?.open()}
-        label={t('settings.components.verge.basic.fields.layoutSetting')}
-      />
+            <SettingItem
+              label={t('settings.components.verge.basic.fields.startPage')}
+            >
+              <GuardState
+                value={
+                  start_page === '/unlock'
+                    ? navigationItems.dashboard.path
+                    : (start_page ?? navigationItems.home.path)
+                }
+                onCatch={onError}
+                onFormat={(e: any) => e.target.value}
+                onChange={(e) => onChangeData({ start_page: e })}
+                onGuard={(e) => patchVerge({ start_page: e })}
+              >
+                <Select
+                  size="small"
+                  sx={{ width: 140, '> div': { py: '7.5px' } }}
+                >
+                  {Object.values(navigationItems).map((page) => {
+                    return (
+                      <MenuItem key={page.path} value={page.path}>
+                        {t(page.label)}
+                      </MenuItem>
+                    )
+                  })}
+                </Select>
+              </GuardState>
+            </SettingItem>
 
-      <SettingItem
-        onClick={() => miscRef.current?.open()}
-        label={t('settings.components.verge.basic.fields.misc')}
-      />
+            <SettingItem
+              label={t('settings.components.verge.basic.fields.startupScript')}
+            >
+              <GuardState
+                value={startup_script ?? ''}
+                onCatch={onError}
+                onFormat={(e: any) => e.target.value}
+                onChange={(e) => onChangeData({ startup_script: e })}
+                onGuard={(e) => patchVerge({ startup_script: e })}
+              >
+                <Input
+                  value={startup_script}
+                  disabled
+                  disableUnderline
+                  sx={{ width: 230 }}
+                  endAdornment={
+                    <>
+                      <Button
+                        onClick={async () => {
+                          const selected = await open({
+                            directory: false,
+                            multiple: false,
+                            filters: [
+                              {
+                                name: 'Shell Script',
+                                extensions: ['sh', 'bat', 'ps1'],
+                              },
+                            ],
+                          })
+                          if (selected) {
+                            onChangeData({ startup_script: `${selected}` })
+                            patchVerge({ startup_script: `${selected}` })
+                          }
+                        }}
+                      >
+                        {t('settings.components.verge.basic.actions.browse')}
+                      </Button>
+                      {startup_script && (
+                        <Button
+                          onClick={async () => {
+                            onChangeData({ startup_script: '' })
+                            patchVerge({ startup_script: '' })
+                          }}
+                        >
+                          {t('shared.actions.clear')}
+                        </Button>
+                      )}
+                    </>
+                  }
+                ></Input>
+              </GuardState>
+            </SettingItem>
 
-      <SettingItem
-        onClick={() => hotkeyRef.current?.open()}
-        label={t('settings.components.verge.basic.fields.hotkeySetting')}
-      />
+            <SettingItem
+              onClick={() => themeRef.current?.open()}
+              label={t('settings.components.verge.basic.fields.themeSetting')}
+            />
+
+            <SettingItem
+              onClick={() => layoutRef.current?.open()}
+              label={t('settings.components.verge.basic.fields.layoutSetting')}
+            />
+
+            <SettingItem
+              onClick={() => miscRef.current?.open()}
+              label={t('settings.components.verge.basic.fields.misc')}
+            />
+
+            <SettingItem
+              onClick={() => hotkeyRef.current?.open()}
+              label={t('settings.components.verge.basic.fields.hotkeySetting')}
+            />
+          </ul>
+        </DetailDisclosure>
+      </li>
     </SettingList>
   )
 }

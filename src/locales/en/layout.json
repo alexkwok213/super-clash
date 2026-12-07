@@ -2,17 +2,18 @@
   "components": {
     "navigation": {
       "tabs": {
-        "applications": "Applications",
+        "applications": "Apps",
         "websites": "Websites",
-        "advanced": "Advanced tools",
-        "home": "Overview",
-        "proxies": "Proxies",
-        "profiles": "Profiles",
+        "advanced": "More tools",
+        "home": "Home",
+        "proxies": "Routes",
+        "profiles": "Subscriptions",
         "connections": "Connections",
         "rules": "Rules",
         "logs": "Logs",
-        "unlock": "Test",
-        "settings": "Settings"
+        "unlock": "Service tests",
+        "settings": "Settings",
+        "dashboard": "Dashboard"
       },
       "menu": {
         "reorderMode": "Menu reorder mode",

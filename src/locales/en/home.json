@@ -3,7 +3,7 @@
     "tooltips": {
       "lightweightMode": "Lightweight Mode",
       "manual": "Manual",
-      "settings": "Overview Settings"
+      "settings": "Customize details"
     },
     "cards": {
       "trafficStats": "Traffic Stats",
@@ -25,18 +25,41 @@
       "title": "Overview Settings"
     },
     "management": {
-      "title": "Network Management",
-      "description": "Turn on the system proxy and Rule mode to route traffic through Super Clash. You can enable the virtual adapter separately in Settings.",
-      "switchLabel": "Network management",
+      "title": "Connection methods",
+      "description": "Use this for browsers and apps that follow system proxy settings.",
       "enabled": "On",
       "off": "Off",
-      "updating": "Switching…",
-      "unavailable": "Status unavailable",
-      "retry": "Retry",
-      "loadError": "Could not read network management status.",
-      "proxyConflict": "Turn off the Windows system proxy set by the other client first."
+      "updating": "Applying…",
+      "unavailable": "Unavailable",
+      "loadError": "Cannot read the connection status. Try again.",
+      "proxyConflict": "Another app manages the Windows system proxy. Turn it off in that app, then try again.",
+      "busy": "Another setting is still being saved. Wait a moment and try again.",
+      "failed": "The change did not finish. Try again or view the details.",
+      "firstUse": "First time here? Add the subscription link from your provider.",
+      "tunDescription": "Use this for games and apps that ignore the system proxy. Usually one method is enough."
     },
-    "title": "Overview"
+    "title": "Home",
+    "daily": {
+      "connection": "Connection settings",
+      "profile": "My subscription",
+      "profileReady": "View or update your selected subscription.",
+      "profileEmpty": "Add the subscription link from your provider to get routes.",
+      "profileChoose": "Choose which of your subscriptions to use.",
+      "profileError": "Subscription information is unavailable.",
+      "remaining": "{{amount}} remaining",
+      "manage": "Manage",
+      "add": "Add subscription",
+      "choose": "Choose",
+      "route": "Choose a route",
+      "routeHint": "Choose which region or server to use.",
+      "exceptions": "Individual settings",
+      "appsHint": "Choose how one app connects.",
+      "sitesHint": "Select a route for a specific website.",
+      "details": "Connection details and diagnostics",
+      "detailsHint": "View traffic, route latency, and system information.",
+      "groupSelection": "{{group}} is set to {{line}}",
+      "collapse": "Collapse"
+    }
   },
   "components": {
     "proxyTun": {

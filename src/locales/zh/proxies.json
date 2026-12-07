@@ -1,9 +1,9 @@
 {
   "page": {
     "modes": {
-      "rule": "规则",
-      "global": "全局",
-      "direct": "直连"
+      "rule": "按规则",
+      "global": "全部代理",
+      "direct": "全部直连"
     },
     "actions": {
       "toggleChain": "链式代理",
@@ -24,6 +24,9 @@
       "select": "选择规则"
     },
     "labels": {
+      "smart": "智能选线",
+      "manual": "手动选择",
+      "auto": "自动测速",
       "proxyCount": "节点数量",
       "delayCheckReset": "进行延迟测试，以取消固定",
       "nodeCount": "{{count}} 个节点"
@@ -86,8 +89,13 @@
       "directMode": "直连模式"
     },
     "title": {
-      "default": "线路",
+      "default": "选择线路",
       "chainMode": "链式代理模式"
+    },
+    "hint": {
+      "noProfile": "先添加或选择一个订阅，就能看到它提供的线路。",
+      "direct": "当前设置为全部直连。想更换代理线路，请在“更多选项”中选择按规则或全部代理。",
+      "select": "手动组由你选线路，自动组在组内比延迟。只有流量经过该组时，选择才会生效。"
     }
   },
   "feedback": {

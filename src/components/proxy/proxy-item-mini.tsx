@@ -30,6 +30,16 @@ export const ProxyItemMini = (props: Props) => {
 
   const { t } = useTranslation()
 
+  const automatic =
+    member.kind === 'group' &&
+    member.group.hidden &&
+    name.startsWith('Smart · ')
+  const label = automatic
+    ? t('proxies.page.labels.smart') +
+      ' · ' +
+      t('proxies.page.labels.nodeCount', { count: member.group.members.length })
+    : name
+
   // -1/<=0 为不显示，-2 为 loading
   const { delayValue, isPreset, timeout, onDelay } = useProxyDelayState(
     member,
@@ -81,7 +91,7 @@ export const ProxyItemMini = (props: Props) => {
         },
       ]}
     >
-      <Box title={`${name}\n${now ?? ''}`} sx={{ overflow: 'hidden' }}>
+      <Box title={`${label}\n${now ?? ''}`} sx={{ overflow: 'hidden' }}>
         <Typography
           variant="body2"
           component="div"
@@ -94,7 +104,7 @@ export const ProxyItemMini = (props: Props) => {
             whiteSpace: 'nowrap',
           }}
         >
-          {name}
+          {label}
         </Typography>
 
         {showType && (
@@ -124,7 +134,7 @@ export const ProxyItemMini = (props: Props) => {
               </Typography>
             )}
             <TypeBox color="text.secondary" component="span">
-              {type}
+              {automatic ? t('proxies.page.labels.auto') : type}
             </TypeBox>
             {!unresolved && details?.udp && (
               <TypeBox color="text.secondary" component="span">

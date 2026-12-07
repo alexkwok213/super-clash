@@ -42,7 +42,9 @@
       "originalsOnly": "Originals Only",
       "noDisney": "No (IP Banned By Disney+)",
       "unsupportedRegion": "Unsupported Country/Region",
-      "failedNetwork": "Failed (Network Connection)"
+      "failedNetwork": "Failed (Network Connection)",
+      "soon": "Soon",
+      "blocked": "Blocked"
     }
   },
   "unlock": {
@@ -57,5 +59,36 @@
       },
       "title": "Unlock Test"
     }
+  },
+  "dashboard": {
+    "all": "Check all",
+    "auto": "Test latency every minute",
+    "routes": "Route latency",
+    "sites": "Website latency",
+    "services": "Service access",
+    "choose": "Active routes by group",
+    "emptyRoutes": "No routes to test. Add a subscription on Home or select a route.",
+    "emptySites": "Add a website to measure its connection time.",
+    "add": "Add site",
+    "mean": "Average latency",
+    "responded": "{{ok}} of {{total}} responded",
+    "run": "Test latency",
+    "check": "Check services",
+    "untested": "Not tested",
+    "testing": "Testing",
+    "timeout": "No response",
+    "error": "Test failed",
+    "serviceCounts": "{{supported}} supported · {{done}} of {{total}} checked",
+    "serviceHint": "Check access through the local proxy. Results are saved. Test again after switching routes.",
+    "intro": "Lower latency means a faster response. Click a row to test it. Automatic checks run only while this view is visible.",
+    "routeHint": "Round trip to the test address via each route.",
+    "siteHint": "Time to connect from this device to each site.",
+    "loadFailed": "Could not load the list of services.",
+    "retest": "Test {{name}}",
+    "emptyServices": "No services available to test.",
+    "edit": "Edit {{name}}",
+    "scope": "Choose a route group to test",
+    "chooseRoute": "Choose a route",
+    "history": "Last {{count}} checks. Orange marks a failed check."
   }
 }

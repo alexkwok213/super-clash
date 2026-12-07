@@ -9,10 +9,11 @@ mod port;
 mod prfitem;
 pub mod profiles;
 pub mod runtime;
+pub(crate) mod smart_routes;
 pub(crate) mod snapshot;
 mod verge;
 
-pub(crate) use self::config::Config;
+pub(crate) use self::config::{Config, ConfigUpdateBusy};
 pub use self::{clash::*, encrypt::*, mixed_port::*, prfitem::*, profiles::*, verge::*};
 
 pub const DEFAULT_PAC: &str = r#"function FindProxyForURL(url, host) {

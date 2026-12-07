@@ -6,7 +6,10 @@
       "github": "GitHub 项目地址"
     },
     "actionsGroupLabel": "设置相关链接",
-    "title": "设置"
+    "title": "设置",
+    "advanced": "高级设置",
+    "advancedHint": "端口、DNS、内核与维护工具。日常使用可以保留原设置。",
+    "morePreferences": "更多偏好设置"
   },
   "sections": {
     "system": {
@@ -97,7 +100,7 @@
       "system": "系统"
     },
     "clash": {
-      "title": "Clash 设置",
+      "title": "网络内核",
       "form": {
         "fields": {
           "allowLan": "局域网连接",
@@ -157,7 +160,7 @@
   "components": {
     "verge": {
       "basic": {
-        "title": "Verge 基础设置",
+        "title": "外观与偏好",
         "actions": {
           "browse": "浏览"
         },
@@ -180,7 +183,7 @@
         }
       },
       "advanced": {
-        "title": "Verge 高级设置",
+        "title": "维护工具",
         "tooltips": {
           "backupInfo": "支持本地或 WebDAV 方式备份配置文件",
           "openConfDir": "如果软件运行异常，!备份!并删除此文件夹下的所有文件，重启软件",

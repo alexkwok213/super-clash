@@ -32,7 +32,6 @@ export const DEFAULT_STATE: HeadState = {
 }
 
 type HeadStateAction =
-  | { type: 'reset' }
   | { type: 'replace'; payload: Record<string, HeadState> }
   | { type: 'update'; groupName: string; patch: Partial<HeadState> }
 
@@ -41,8 +40,6 @@ function headStateReducer(
   action: HeadStateAction,
 ): Record<string, HeadState> {
   switch (action.type) {
-    case 'reset':
-      return {}
     case 'replace':
       return action.payload
     case 'update': {
@@ -54,6 +51,18 @@ function headStateReducer(
   }
 }
 
+export function readHeadState(current: string): Record<string, HeadState> {
+  try {
+    const data = JSON.parse(
+      localStorage.getItem(HEAD_STATE_KEY) || '{}',
+    ) as HeadStateStorage
+    const value = data[current]
+    return value && typeof value === 'object' ? value : {}
+  } catch {
+    return {}
+  }
+}
+
 export function useHeadStateNew() {
   const { profiles } = useProfiles()
   const current = profiles?.current || ''
@@ -61,21 +70,7 @@ export function useHeadStateNew() {
   const [state, dispatch] = useReducer(headStateReducer, {})
 
   useEffect(() => {
-    try {
-      const data = JSON.parse(
-        localStorage.getItem(HEAD_STATE_KEY)!,
-      ) as HeadStateStorage
-
-      const value = data[current] || {}
-
-      if (value && typeof value === 'object') {
-        dispatch({ type: 'replace', payload: value })
-      } else {
-        dispatch({ type: 'reset' })
-      }
-    } catch {
-      dispatch({ type: 'reset' })
-    }
+    dispatch({ type: 'replace', payload: readHeadState(current) })
   }, [current])
 
   useEffect(() => {

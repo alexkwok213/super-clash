@@ -3,10 +3,12 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 import { Box, List, ListItemButton, Menu, MenuItem } from '@mui/material'
 import { useCallback, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 
 import { useVerge } from '@/hooks/use-verge'
 import { useNavMenuOrder } from '@/pages/_layout/hooks'
 import { navItems } from '@/pages/_navigation'
+import { navigationItems } from '@/pages/_navigation-meta'
 
 import brandIcon from '../../../src-tauri/icons/super-clash.svg?url'
 import { SortableItem } from '../base'
@@ -17,26 +19,26 @@ import { LayoutTraffic } from './layout-traffic'
 type MenuContextPosition = { top: number; left: number }
 
 interface LayoutSidebarProps {
-  isDark: boolean
   isCollapsed: boolean
 }
 
 const SENSORS = [PointerSensor, KeyboardSensor]
-const mainPages = new Set([
-  '/overview',
-  '/',
-  '/websites',
-  '/profile',
-  '/proxies',
-  '/settings',
-])
+const mainPages = new Set(['/overview', '/dashboard', '/', '/websites', '/settings'])
 
 export const LayoutSidebar = (props: LayoutSidebarProps) => {
-  const { isDark, isCollapsed } = props
+  const { isCollapsed } = props
+  const { pathname } = useLocation()
   const { t } = useTranslation()
   const { verge, mutateVerge, patchVerge } = useVerge()
   const [menuUnlocked, setMenuUnlocked] = useState(false)
-  const [advanced, setAdvanced] = useState(false)
+  const [disclosure, setDisclosure] = useState({ path: '', open: false })
+  const homeChild =
+    pathname === navigationItems.profiles.path ||
+    pathname === navigationItems.proxies.path
+  const advanced =
+    disclosure.path === pathname
+      ? disclosure.open
+      : !mainPages.has(pathname) && !homeChild
   const [menuContextPosition, setMenuContextPosition] =
     useState<MenuContextPosition | null>(null)
 
@@ -103,16 +105,22 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
   }, [isCollapsed, patchVerge])
 
   // Navigation menu items
-  const navMenuItems = menuOrder.map((path, index) => {
+  const navMenuItem = (path: string, index: number) => {
     const item = navItemMap.get(path)
     if (!item) return null
-    if (!advanced && !menuUnlocked && !mainPages.has(path)) return null
 
     // A registered sortable, even a disabled one, gets the drag-and-drop ARIA
     // attributes, so screen readers announce every item as a disabled draggable.
     if (!menuUnlocked) {
       return (
-        <LayoutItem key={item.path} to={item.path} icon={item.icon}>
+        <LayoutItem
+          key={item.path}
+          to={item.path}
+          icon={item.icon}
+          parentActive={
+            item.path === navigationItems.home.path && homeChild && !advanced
+          }
+        >
           {t(item.label)}
         </LayoutItem>
       )
@@ -127,7 +135,7 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
         )}
       </SortableItem>
     )
-  })
+  }
 
   return (
     <div className="layout-content__left">
@@ -140,7 +148,6 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
             display: 'flex',
             alignItems: 'center',
             gap: 8,
-            color: isDark ? '#a8e3cf' : '#126355',
           }}
         >
           <img
@@ -181,14 +188,30 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
       {/* Navigation menu */}
       <List className="the-menu" onContextMenu={handleMenuContextMenu}>
         <DragDropProvider sensors={SENSORS} onDragEnd={handleMenuDragEnd}>
-          {navMenuItems}
+          {(menuUnlocked
+            ? menuOrder
+            : menuOrder.filter((path) => mainPages.has(path))
+          ).map(navMenuItem)}
         </DragDropProvider>
         {!menuUnlocked && (
           <ListItemButton
             aria-expanded={advanced}
             aria-label={t('layout.components.navigation.tabs.advanced')}
-            onClick={() => setAdvanced((expanded) => !expanded)}
-            sx={{ gap: 1.25, borderRadius: 2, mx: 1, minHeight: 42 }}
+            onClick={() => setDisclosure({ path: pathname, open: !advanced })}
+            title={
+              isCollapsed
+                ? t('layout.components.navigation.tabs.advanced')
+                : undefined
+            }
+            sx={{
+              gap: 1,
+              borderRadius: 2,
+              mx: 1.25,
+              mt: 1,
+              minHeight: 40,
+              color: 'text.secondary',
+              fontSize: '0.82rem',
+            }}
           >
             <ExpandMoreRoundedIcon
               fontSize="small"
@@ -197,6 +220,9 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
             {!isCollapsed && t('layout.components.navigation.tabs.advanced')}
           </ListItemButton>
         )}
+        {!menuUnlocked &&
+          advanced &&
+          menuOrder.filter((path) => !mainPages.has(path)).map(navMenuItem)}
       </List>
 
       {/* Context menu */}
@@ -242,9 +268,11 @@ export const LayoutSidebar = (props: LayoutSidebarProps) => {
       </Menu>
 
       {/* Traffic */}
-      <div className="the-traffic">
-        <LayoutTraffic />
-      </div>
+      {advanced && !isCollapsed && (
+        <div className="the-traffic">
+          <LayoutTraffic />
+        </div>
+      )}
     </div>
   )
 }
