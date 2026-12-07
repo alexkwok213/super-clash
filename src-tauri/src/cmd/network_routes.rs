@@ -1,6 +1,8 @@
-use crate::utils::application_inventory::InstalledApplication;
 #[cfg(windows)]
 use crate::utils::application_inventory::run_application_script;
+use crate::utils::application_inventory::{
+    ApplicationLinks, InstalledApplication, RunningApplications, application_catalog, running_applications,
+};
 use crate::{
     cmd::{CmdResult, CommandFailure},
     config::{
@@ -23,135 +25,21 @@ pub(crate) struct NetworkRoutesView {
     pub application_test_url: &'static str,
     pub application_timeout_ms: u16,
     pub rules: Vec<NetworkRule>,
+    pub application_links: ApplicationLinks,
     pub adapters: Vec<RouteAdapter>,
     pub smart_candidates: Vec<crate::config::smart_routes::SmartCandidate>,
-}
-
-#[derive(Default, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RunningApplications {
-    windows_directory: String,
-    entries: Vec<RunningApplication>,
-}
-
-#[derive(serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct RunningApplication {
-    name: String,
-    path: Option<String>,
-    background: bool,
-    started_at: Option<u64>,
 }
 
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn list_running_applications() -> CmdResult<RunningApplications> {
-    #[cfg(windows)]
-    {
-        tokio::task::spawn_blocking(windows_running_applications)
-            .await
-            .map_err(CommandFailure::plain)?
-            .map_err(CommandFailure::plain)
+    let mut snapshot = running_applications().await.map_err(CommandFailure::plain)?;
+    if let Ok(catalog) = application_catalog().await {
+        snapshot.members = catalog.members(&snapshot);
+        snapshot.applications = catalog.applications.clone();
+        snapshot.path_aliases = catalog.path_aliases.clone();
     }
-    #[cfg(not(windows))]
-    {
-        Ok(RunningApplications::default())
-    }
-}
-
-#[cfg(windows)]
-fn windows_running_applications() -> std::io::Result<RunningApplications> {
-    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
-    use windows_sys::Win32::{
-        Foundation::{ERROR_NO_MORE_FILES, FILETIME, INVALID_HANDLE_VALUE},
-        System::{
-            Diagnostics::ToolHelp::{
-                CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-            },
-            RemoteDesktop::ProcessIdToSessionId,
-            SystemInformation::GetWindowsDirectoryW,
-            Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
-        },
-    };
-
-    let mut path = vec![0u16; 32_768];
-    // These APIs write at most the supplied buffer length.
-    let len = unsafe { GetWindowsDirectoryW(path.as_mut_ptr(), path.len() as u32) } as usize;
-    let windows_directory = if len > 0 && len < path.len() {
-        String::from_utf16_lossy(&path[..len])
-    } else {
-        String::new()
-    };
-    // A successful snapshot and OpenProcess return handles owned by the caller.
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
-        return Err(std::io::Error::last_os_error());
-    }
-    let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
-    let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
-        ..Default::default()
-    };
-    if unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) } == 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-
-    let mut entries = Vec::new();
-    loop {
-        let end = entry
-            .szExeFile
-            .iter()
-            .position(|&unit| unit == 0)
-            .unwrap_or(entry.szExeFile.len());
-        let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-        if name
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("exe"))
-        {
-            let pid = entry.th32ProcessID;
-            let mut session = 0;
-            let background = unsafe { ProcessIdToSessionId(pid, &mut session) } != 0 && session == 0;
-            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-            let (path, started_at) = if handle.is_null() {
-                (None, None)
-            } else {
-                let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-                let mut len = path.len() as u32;
-                let image_path =
-                    (unsafe { QueryFullProcessImageNameW(handle.as_raw_handle(), 0, path.as_mut_ptr(), &mut len) }
-                        != 0)
-                        .then(|| String::from_utf16_lossy(&path[..len as usize]));
-                let [mut creation, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
-                let started_at = if unsafe {
-                    GetProcessTimes(handle.as_raw_handle(), &mut creation, &mut exit, &mut kernel, &mut user)
-                } != 0
-                {
-                    let ticks = (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime);
-                    ticks.checked_sub(116_444_736_000_000_000).map(|ticks| ticks / 10_000)
-                } else {
-                    None
-                };
-                (image_path, started_at)
-            };
-            entries.push(RunningApplication {
-                name,
-                path,
-                background,
-                started_at,
-            });
-        }
-        if unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) } == 0 {
-            let error = std::io::Error::last_os_error();
-            if error.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
-                return Err(error);
-            }
-            break;
-        }
-    }
-    Ok(RunningApplications {
-        windows_directory,
-        entries,
-    })
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -250,6 +138,7 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
         application_test_url: APPLICATION_ROUTE_TEST_URL,
         application_timeout_ms: APPLICATION_ROUTE_TIMEOUT,
         rules,
+        application_links: verge.application_links.clone(),
         adapters: list_route_adapters().map_err(CommandFailure::plain)?,
     })
 }
@@ -268,14 +157,24 @@ pub(crate) async fn save_network_rule(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn save_application_strategy(paths: Vec<String>, direct: bool) -> CmdResult<Vec<NetworkRule>> {
+pub(crate) async fn update_application_links(
+    links: ApplicationLinks,
+    reset: Option<String>,
+) -> CmdResult<ApplicationLinks> {
+    feat::network_routes::update_application_links(links, reset)
+        .await
+        .map_err(CommandFailure::plain)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_application_strategy(
+    paths: Vec<String>,
+    target: NetworkTarget,
+    fallbacks: Option<Vec<NetworkTarget>>,
+) -> CmdResult<Vec<NetworkRule>> {
     let selectors = paths.into_iter().map(NetworkSelector::Application).collect();
-    let target = if direct {
-        NetworkTarget::Direct
-    } else {
-        NetworkTarget::Subscription
-    };
-    feat::network_routes::set_network_rules(selectors, Some(target), None)
+    feat::network_routes::set_network_rules(selectors, Some(target), fallbacks)
         .await
         .map_err(CommandFailure::plain)
 }

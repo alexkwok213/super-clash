@@ -377,6 +377,7 @@ export const readProcessIcons = commands.readProcessIcons
 export const getNetworkRoutes = commands.getNetworkRoutes
 export const saveNetworkRule = commands.saveNetworkRule
 export const saveApplicationStrategy = commands.saveApplicationStrategy
+export const updateApplicationLinks = commands.updateApplicationLinks
 export const setNetworkManagement = commands.setNetworkManagement
 
 export async function createWebdavBackup() {

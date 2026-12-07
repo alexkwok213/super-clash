@@ -81,6 +81,8 @@ pub struct IVerge {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) network_rules: Option<Vec<super::network_routes::NetworkRule>>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) application_links: crate::utils::application_inventory::ApplicationLinks,
 
     pub enable_auto_launch: Option<bool>,
 

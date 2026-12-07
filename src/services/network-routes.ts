@@ -9,13 +9,41 @@ import {
   saveApplicationStrategy as saveStrategy,
   saveNetworkRule as saveRule,
   setNetworkManagement,
+  updateApplicationLinks as updateLinks,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
 
 export const networkRoutesKey = ['networkRoutes'] as const
+async function readNetworkRoutes() {
+  const view = await getNetworkRoutes()
+  const key = 'application-links'
+  try {
+    const legacy = JSON.parse(localStorage.getItem(key) ?? '{}')
+    const links = Object.fromEntries(
+      Object.entries(legacy).filter(
+        ([path, target]) =>
+          (target === null || typeof target === 'string') &&
+          !(path in view.application_links),
+      ),
+    ) as Record<string, string | null>
+    if (Object.keys(links).length) {
+      const { value: application_links } = await mutate(
+        () => updateLinks(links, null),
+        { id: 'application-links-migration', errorNotice: false },
+      )
+      localStorage.removeItem(key)
+      return { ...view, application_links }
+    }
+    localStorage.removeItem(key)
+  } catch {
+    // Retry migration on the next refresh if the settings are busy.
+  }
+  return view
+}
+
 export const networkRoutesQuery = {
   queryKey: networkRoutesKey,
-  queryFn: getNetworkRoutes,
+  queryFn: readNetworkRoutes,
   refetchInterval: 2000,
 }
 
@@ -86,8 +114,22 @@ export const saveNetworkRule = (
     errorNotice: false,
   })
 
-export const saveApplicationStrategy = (paths: string[], direct: boolean) =>
-  mutate(() => saveStrategy(paths, direct), {
+export const saveApplicationStrategy = (
+  paths: string[],
+  target: NetworkTarget,
+  fallbacks: NetworkTarget[] | null = null,
+) =>
+  mutate(() => saveStrategy(paths, target, fallbacks), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
+    errorNotice: false,
+  })
+
+export const updateApplicationLinks = (
+  links: Record<string, string | null>,
+  reset: string | null = null,
+) =>
+  mutate(() => updateLinks(links, reset), {
     id: 'network-routes',
     revalidate: [networkRoutesKey],
     errorNotice: false,

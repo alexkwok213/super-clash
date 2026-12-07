@@ -43,6 +43,7 @@ import {
   groupApplications,
   isRouteRunning,
   makeRouteRows,
+  remapApplicationLinks,
   selectorKey,
   type ApplicationCategory,
   type ApplicationLinks,
@@ -59,6 +60,7 @@ import {
   isApplicationRouteGroup,
   lineLabel,
   routeMembers,
+  targetKey,
   targetLabel,
 } from '@/components/network/route-options'
 import { useConnectionData } from '@/hooks/use-connection-data'
@@ -80,6 +82,7 @@ import {
   runningApplicationsQuery,
   saveApplicationStrategy,
   saveNetworkRule,
+  updateApplicationLinks,
 } from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
 import { useQuery } from '@/services/query-client'
@@ -91,20 +94,29 @@ import { navigationItems } from './_navigation-meta'
 import './network-routes.scss'
 
 type RouteDraft = {
-  selector: TrafficSelector
+  selector: TrafficSelector | { kind: 'applicationGroup'; value: string }
   name?: string
 }
 
 const noConnections: Connection[] = []
 const noRules: NetworkRule[] = []
+const noApplicationLinks: ApplicationLinks = {}
 const noProcessIcons: Record<string, string | null> = {}
 const policyFilters = { all: '全部策略', ...applicationPolicies } as const
 const usesDefaultDirect = (row: RouteRow) =>
   OS_PLATFORM === 'win32' &&
   row.selector?.kind === 'application' &&
-  (!row.installed || row.installed.system)
+  (!row.installed || row.installed.system || row.installed.backgroundService)
 const rowPolicy = (row: RouteRow) =>
-  applicationPolicy(row.rule, usesDefaultDirect(row))
+  applicationPolicy(row.rule ?? row.inheritedRule, usesDefaultDirect(row))
+const routeKey = (row: RouteRow) => {
+  const rule = row.rule ?? row.inheritedRule
+  return JSON.stringify([
+    rowPolicy(row),
+    targetKey(rule?.target) || rowPolicy(row),
+    ...(rule?.fallbacks ?? []).map(targetKey),
+  ])
+}
 function programRole(member: RouteRow, main: RouteRow) {
   if (member.key === main.key) return '安装入口'
   if (fileName(member.key) === fileName(main.key)) return '主程序'
@@ -117,15 +129,14 @@ function programRole(member: RouteRow, main: RouteRow) {
 
 function routeLabel(row: RouteRow, adapters: RouteAdapter[]) {
   const policy = rowPolicy(row)
-  if ((policy === 'custom' || policy === 'smart') && row.rule) {
+  const rule = row.rule ?? row.inheritedRule
+  if ((policy === 'custom' || policy === 'smart') && rule) {
     return (
-      targetLabel(row.rule.target, adapters) +
-      (row.rule.target.kind === 'direct' ? '优先' : '')
+      targetLabel(rule.target, adapters) +
+      (rule.target.kind === 'direct' ? '优先' : '')
     )
   }
-  return !row.rule && policy === 'direct'
-    ? '默认直连'
-    : applicationPolicies[policy]
+  return !rule && policy === 'direct' ? '默认直连' : applicationPolicies[policy]
 }
 
 type PolicyFilter = keyof typeof policyFilters
@@ -219,24 +230,30 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     smartCandidates: data?.smart_candidates ?? [],
   }
   const rules = data?.rules ?? noRules
+  const links = useMemo(
+    () =>
+      remapApplicationLinks(
+        data?.application_links ?? noApplicationLinks,
+        processes?.pathAliases,
+      ),
+    [data?.application_links, processes?.pathAliases],
+  )
   const rows = useMemo(
-    () => makeRouteRows(kind, rules, connections, installedApps, processes),
-    [kind, rules, connections, installedApps, processes],
+    () =>
+      makeRouteRows(kind, rules, connections, installedApps, processes, links),
+    [kind, rules, connections, installedApps, processes, links],
   )
   const [filter, setFilter] = useState('')
   const [category, setCategory] = useState<ApplicationCategory>('installed')
   const [manualCategories, setManualCategories] = useLocalStorage<
     Partial<Record<string, ApplicationCategory>>
   >('application-category-overrides', {})
-  const [links, setLinks] = useLocalStorage<ApplicationLinks>(
-    'application-links',
-    {},
-  )
   const [linkSource, setLinkSource] = useState<RouteRow | null>(null)
   const cards = useMemo(
-    () => (isApp ? groupApplications(rows, links) : rows),
-    [isApp, rows, links],
+    () => (isApp ? groupApplications(rows, links, processes) : rows),
+    [isApp, rows, links, processes],
   )
+  const [expandedCard, setExpandedCard] = useState<string | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<CategoryMenu | null>(null)
   const [policy, setPolicy] = useState<PolicyFilter>('all')
   const [view, setView] = useLocalStorage<'list' | 'grid'>(
@@ -339,8 +356,18 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     retry: false,
   })
   const currentApp =
-    newRule?.selector.kind === 'application'
-      ? rows.find(({ key }) => key === selectorKey(newRule.selector))
+    newRule && newRule.selector.kind !== 'website'
+      ? (newRule.selector.kind === 'applicationGroup'
+          ? cards
+          : cards.flatMap((card) => card.members ?? [card])
+        ).find(
+          ({ key }) =>
+            key ===
+            selectorKey(
+              { kind: 'application', value: newRule.selector.value },
+              processes?.pathAliases,
+            ),
+        )
       : undefined
 
   async function run(action: () => Promise<unknown>) {
@@ -356,14 +383,16 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   }
 
   function associate(source: RouteRow, main: RouteRow | null) {
-    setLinks({ ...links, [source.key]: main?.key ?? null })
-    setLinkSource(null)
-    setSelected(null)
-    showNotice.success(
-      main
-        ? source.name + ' 已关联到「' + main.name + '」'
-        : source.name + ' 已拆分为单独的卡片',
-    )
+    void run(async () => {
+      await updateApplicationLinks({ [source.key]: main?.key ?? null })
+      setLinkSource(null)
+      setSelected(null)
+      showNotice.success(
+        main
+          ? source.name + ' 已关联到「' + main.name + '」'
+          : source.name + ' 已拆分为单独的卡片',
+      )
+    })
   }
 
   function changeCategory(target?: ApplicationCategory) {
@@ -393,7 +422,9 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   function applyBatchStrategy(direct: boolean) {
     const paths = [...batchPaths.values()]
     void run(async () => {
-      await saveApplicationStrategy(paths, direct)
+      await saveApplicationStrategy(paths, {
+        kind: direct ? 'direct' : 'subscription',
+      })
       setBatchResult(
         '已将 ' + paths.length + ' 个程序设为' + (direct ? '直连' : '跟随订阅'),
       )
@@ -421,7 +452,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
 
   function saveNewRule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (newRule?.selector.value.trim()) {
+    if (newRule?.selector.kind === 'website' && newRule.selector.value.trim()) {
       void run(async () => {
         await saveNetworkRule(
           newRule.selector,
@@ -512,7 +543,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     >
       <p className="network-route-intro">
         {isApp
-          ? '右键应用可更改分类或关联到其他应用。点击应用名称可查看详情和单独设置线路。'
+          ? '点击组合卡片可展开程序列表。右键应用可更改分类或手动关联。'
           : '选「本站最快」会通过候选线路测试该域名的 HTTPS 首页，优先使用响应最快的线路。网站设置优先于应用设置。'}
       </p>
       {data && !data.active && (
@@ -723,6 +754,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               ),
             ]
             const { selector, rule } = row
+            const expanded = expandedCard === row.key
+            const membersId = row.members
+              ? 'network-route-members-' + encodeURIComponent(row.key)
+              : undefined
+            const openRow = () => {
+              if (row.members) setExpandedCard(expanded ? null : row.key)
+              else setSelected(row)
+            }
             const activeCount = row.connections.length
             const running = isRouteRunning(row)
             const unknown =
@@ -747,15 +786,15 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                 ? '有活动连接'
                 : '无活动连接'
             const strategy = rowPolicy(row)
-            const primary = row.members
-              ? row.members.every((member) => rowPolicy(member) === 'direct')
-                ? '直连'
-                : row.members.every(
-                      (member) => rowPolicy(member) === 'subscription',
-                    )
-                  ? '跟随订阅'
-                  : '分别设置线路'
-              : routeLabel(row, adapters)
+            const group = Boolean(row.members || row.groupRule)
+            const mixedRoutes = row.members?.some(
+              (member) => routeKey(member) !== routeKey(row),
+            )
+            const primary = row.groupRule
+              ? '组默认 · ' + targetLabel(row.groupRule.target, adapters)
+              : mixedRoutes
+                ? '成员线路不同'
+                : routeLabel(row, adapters)
             return (
               <div
                 className="network-route-grid network-route-row"
@@ -795,7 +834,9 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   <button
                     className="network-route-open"
                     type="button"
-                    onClick={() => setSelected(row)}
+                    aria-expanded={row.members ? expanded : undefined}
+                    aria-controls={membersId}
+                    onClick={openRow}
                   >
                     {isApp ? (
                       <ApplicationIcon
@@ -857,26 +898,34 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   <button
                     type="button"
                     className="network-route-select network-route-priority-open"
-                    data-policy={
-                      row.members && primary === '分别设置线路'
-                        ? undefined
-                        : strategy
+                    data-policy={mixedRoutes ? undefined : strategy}
+                    aria-label={
+                      (group ? '统一设置 ' : '设置 ') + row.name + ' 的线路'
                     }
-                    aria-label={'设置 ' + row.name + ' 的线路'}
                     title={primary}
                     disabled={saving || !data}
-                    onClick={() =>
-                      row.members
-                        ? setSelected(row)
-                        : selectApplication({
-                            name: row.name,
-                            path: selector.value,
-                          })
-                    }
+                    onClick={() => {
+                      if (group) {
+                        setError('')
+                        setNewRule({
+                          selector: {
+                            kind: 'applicationGroup',
+                            value: selector.value,
+                          },
+                          name: row.name,
+                        })
+                      } else {
+                        selectApplication({
+                          name: row.name,
+                          path: selector.value,
+                        })
+                      }
+                    }}
                   >
                     <span>
-                      {primary}
-                      {!row.members &&
+                      {group ? '统一设置线路' : primary}
+                      {group && <small>{primary}</small>}
+                      {!group &&
                         rule?.fallbacks &&
                         rule.fallbacks.length > 0 && (
                           <small>{rule.fallbacks.length} 条备用</small>
@@ -908,12 +957,50 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   className="network-route-arrow"
                   type="button"
                   aria-label={
-                    '查看 ' + row.name + (isApp ? ' 的分类和连接' : ' 的连接')
+                    row.members
+                      ? (expanded ? '收起 ' : '展开 ') + row.name + ' 的程序'
+                      : '查看 ' +
+                        row.name +
+                        (isApp ? ' 的分类和连接' : ' 的连接')
                   }
-                  onClick={() => setSelected(row)}
+                  aria-expanded={row.members ? expanded : undefined}
+                  aria-controls={membersId}
+                  onClick={openRow}
                 >
-                  <ChevronRightRounded />
+                  {expanded && row.members ? (
+                    <ExpandMoreRounded />
+                  ) : (
+                    <ChevronRightRounded />
+                  )}
                 </button>
+                {row.members && (
+                  <div
+                    className="network-route-programs"
+                    id={membersId}
+                    hidden={!expanded}
+                  >
+                    <ul aria-label={row.name + ' 的程序'}>
+                      {row.members.map((member) => {
+                        const path = member.selector?.value ?? member.name
+                        const memberRunning = isRouteRunning(member)
+                        return (
+                          <li key={member.key}>
+                            <strong title={path}>{fileName(path)}</strong>
+                            <span data-running={memberRunning}>
+                              {memberRunning ? '运行中' : '未运行'}
+                            </span>
+                            <code>
+                              {member.selector?.value ?? '无法读取程序路径'}
+                            </code>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                    <Button size="small" onClick={() => setSelected(row)}>
+                      管理关联程序
+                    </Button>
+                  </div>
+                )}
               </div>
             )
           })}
@@ -979,24 +1066,47 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           }
         />
       )}
-      {newRule?.selector.kind === 'application' && data && (
+      {newRule && newRule.selector.kind !== 'website' && data && (
         <ApplicationRouteEditor
           name={newRule.name ?? fileName(newRule.selector.value)}
           path={newRule.selector.value}
-          rule={currentApp?.rule}
+          group={newRule.selector.kind === 'applicationGroup'}
+          rule={
+            newRule.selector.kind === 'applicationGroup'
+              ? currentApp?.groupRule
+              : (currentApp?.rule ?? currentApp?.inheritedRule)
+          }
           defaultDirect={
             OS_PLATFORM === 'win32' &&
-            (!currentApp?.installed || currentApp.installed.system)
+            (!currentApp?.installed ||
+              currentApp.installed.system ||
+              Boolean(currentApp.installed.backgroundService))
           }
+          explicitSubscription={Boolean(currentApp?.inheritedRule)}
           options={options}
           measurements={measurements}
           timeout={data.application_timeout_ms}
           saving={saving}
           error={error}
           onClose={() => setNewRule(null)}
+          onClear={
+            (
+              newRule.selector.kind === 'applicationGroup'
+                ? currentApp?.groupRule
+                : currentApp?.rule && currentApp.inheritedRule
+            )
+              ? () =>
+                  void run(async () => {
+                    await saveNetworkRule(newRule.selector, null)
+                    setNewRule(null)
+                  })
+              : undefined
+          }
           onSave={(primary, fallbacks) =>
             void run(async () => {
               await saveNetworkRule(newRule.selector, primary, fallbacks)
+              if (newRule.selector.kind === 'applicationGroup')
+                showNotice.success('已保存应用组默认线路')
               setNewRule(null)
             })
           }
@@ -1069,6 +1179,12 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               <h2>{detail.name}</h2>
               <Button onClick={() => setSelected(null)}>关闭</Button>
             </header>
+            {isApp && !detail.members && (
+              <p className="network-route-program-path">
+                启动路径 ·{' '}
+                <code>{detail.selector?.value ?? '无法读取程序路径'}</code>
+              </p>
+            )}
             {isApp && detail.key !== '\u0000' && (
               <Box sx={{ mt: 2, mb: 2.5 }}>
                 <Button
@@ -1104,7 +1220,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   component="p"
                   sx={{ color: 'text.secondary', fontSize: 13, mt: 0.5 }}
                 >
-                  按安装目录和程序名自动识别。每个程序可单独选线路，拆分后保留原设置。
+                  自动识别同一应用自带的后台程序。每个程序可单独选线路，拆分后保留原设置。
                 </Box>
                 {detail.members.map((member, index) => {
                   const path = member.selector?.value
@@ -1119,6 +1235,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                           (links[member.key] ? '手动关联 · ' : '自动关联 · ')}
                         {isRouteRunning(member) ? '运行中' : '未运行'} ·{' '}
                         {member.connections.length} 条连接
+                        {member.inheritedRule &&
+                          (member.rule ? ' · 单独设置' : ' · 继承组线路')}
                       </span>
                       <Box sx={{ color: 'text.secondary', fontSize: 12 }}>
                         {path}
@@ -1288,12 +1406,13 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           {categoryMenu.row && links[categoryMenu.row.key] !== undefined && (
             <MenuItem
               onClick={() => {
-                const next = { ...links }
-                delete next[categoryMenu.row!.key]
-                setLinks(next)
-                setCategoryMenu(null)
-                setSelected(null)
-                showNotice.success('已恢复自动关联')
+                const path = categoryMenu.row!.key
+                void run(async () => {
+                  await updateApplicationLinks({}, path)
+                  setCategoryMenu(null)
+                  setSelected(null)
+                  showNotice.success('已恢复自动关联')
+                })
               }}
             >
               恢复自动关联

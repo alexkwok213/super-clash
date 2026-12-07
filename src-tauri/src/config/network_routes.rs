@@ -1,8 +1,11 @@
+use crate::utils::application_inventory::{
+    ApplicationLinks, application_catalog, application_key, replace_directory, running_applications,
+};
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
     sync::LazyLock,
 };
@@ -11,7 +14,7 @@ const CHATGPT_PROCESS_PATHS: &str = r"(?:\\\\\?\\)?[a-z]:\\(?:[^\\]+\\)*windowsa
 static CHATGPT_PROCESS: LazyLock<Option<regex::Regex>> =
     LazyLock::new(|| regex::Regex::new(&format!("(?i)^{CHATGPT_PROCESS_PATHS}$")).ok());
 
-fn is_chatgpt_process(path: &str) -> bool {
+pub(crate) fn is_chatgpt_process(path: &str) -> bool {
     CHATGPT_PROCESS.as_ref().is_some_and(|pattern| pattern.is_match(path))
 }
 
@@ -24,6 +27,7 @@ pub(crate) const APPLICATION_ROUTE_TIMEOUT: u16 = 2_000;
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub(crate) enum NetworkSelector {
     Application(String),
+    ApplicationGroup(String),
     Website(String),
     Group { profile: String, name: String },
 }
@@ -37,12 +41,16 @@ impl NetworkSelector {
                 }
                 Ok(Self::Group { profile, name })
             }
-            Self::Application(path) => {
+            Self::Application(ref path) | Self::ApplicationGroup(ref path) => {
                 let path = path.trim().replace('/', "\\");
                 if !Path::new(&path).is_absolute() || !path.to_ascii_lowercase().ends_with(".exe") {
                     bail!("Select a Windows executable with an absolute path");
                 }
-                Ok(Self::Application(path))
+                Ok(if matches!(self, Self::ApplicationGroup(_)) {
+                    Self::ApplicationGroup(path)
+                } else {
+                    Self::Application(path)
+                })
             }
             Self::Website(input) => {
                 let input = input.trim();
@@ -72,9 +80,9 @@ impl NetworkSelector {
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Application(first), Self::Application(second)) => {
-                first.to_lowercase() == second.to_lowercase()
-                    || (is_chatgpt_process(first) && is_chatgpt_process(second))
+            (Self::Application(first), Self::Application(second))
+            | (Self::ApplicationGroup(first), Self::ApplicationGroup(second)) => {
+                application_key(first) == application_key(second)
             }
             _ => self == other,
         }
@@ -91,14 +99,16 @@ impl NetworkSelector {
             }
             Self::Application(path) => format!("PROCESS-PATH,{path}"),
             Self::Website(domain) => format!("DOMAIN-SUFFIX,{domain}"),
-            Self::Group { .. } => unreachable!("group policies are resolved before network rules"),
+            Self::Group { .. } | Self::ApplicationGroup(_) => {
+                unreachable!("group policies are resolved before network rules")
+            }
         }
     }
 
     fn website_depth(&self) -> u32 {
         match self {
             Self::Website(domain) => 1 + domain.as_bytes().iter().filter(|&&byte| byte == b'.').count() as u32,
-            Self::Application(_) | Self::Group { .. } => 0,
+            _ => 0,
         }
     }
 }
@@ -144,7 +154,12 @@ pub(crate) fn is_rule_mode(config: &Mapping) -> bool {
         .is_some_and(|mode| mode.eq_ignore_ascii_case("rule"))
 }
 
-pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRule], profile: Option<&str>) {
+pub(crate) async fn apply_network_rules(
+    config: &mut Mapping,
+    rules: &[NetworkRule],
+    profile: Option<&str>,
+    links: &ApplicationLinks,
+) {
     #[cfg(windows)]
     if let Some(tun) = config.get_mut("tun").and_then(Value::as_mapping_mut) {
         tun.insert("device".into(), TUN_DEVICE.into());
@@ -174,14 +189,9 @@ pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRu
     } else {
         Vec::new()
     };
-    let installed = if cfg!(windows) {
-        match crate::utils::application_inventory::installed_applications(false).await {
-            Ok(apps) => Some(
-                apps.into_iter()
-                    .filter(|app| !app.system)
-                    .map(|app| app.path)
-                    .collect::<Vec<_>>(),
-            ),
+    let catalog = if cfg!(windows) {
+        match application_catalog().await {
+            Ok(catalog) => Some(catalog),
             Err(error) => {
                 tracing::warn!(%error, "Could not read installed applications for default routing");
                 None
@@ -190,6 +200,38 @@ pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRu
     } else {
         None
     };
+    let mut effective: Vec<_> = rules
+        .iter()
+        .filter(|rule| !matches!(rule.selector, NetworkSelector::ApplicationGroup(_)))
+        .cloned()
+        .collect();
+    if rules
+        .iter()
+        .any(|rule| matches!(rule.selector, NetworkSelector::ApplicationGroup(_)))
+    {
+        let members = if let Some(catalog) = &catalog {
+            catalog.members(&running_applications().await.unwrap_or_default())
+        } else {
+            Default::default()
+        };
+        let empty = BTreeMap::new();
+        let aliases = catalog.as_ref().map_or(&empty, |catalog| &catalog.path_aliases);
+        effective.extend(inherited_rules(rules, &members, links, aliases));
+    }
+    let installed = catalog.as_ref().map(|catalog| {
+        expand_rule_aliases(&mut effective, &catalog.path_aliases);
+        let reverse = catalog
+            .path_aliases
+            .iter()
+            .map(|(physical, logical)| (logical.clone(), physical.clone()))
+            .collect();
+        catalog
+            .desktop_paths
+            .iter()
+            .flat_map(|path| [path.clone(), replace_directory(path, &reverse)])
+            .collect::<Vec<_>>()
+    });
+    let rules = &effective[..];
     let expanded;
     let rules = if rules.iter().any(|r| matches!(r.target, NetworkTarget::Smart(_))) {
         expanded = super::smart_routes::expand(config, rules, profile);
@@ -198,6 +240,85 @@ pub(crate) async fn apply_network_rules(config: &mut Mapping, rules: &[NetworkRu
         rules
     };
     compile_rules(config, rules, &adapters, installed.as_deref());
+}
+
+fn expand_rule_aliases(rules: &mut Vec<NetworkRule>, aliases: &BTreeMap<String, String>) {
+    if aliases.is_empty() {
+        return;
+    }
+    let reverse = aliases
+        .iter()
+        .map(|(physical, logical)| (logical.clone(), physical.clone()))
+        .collect();
+    let mut paired = BTreeMap::new();
+    rules.retain(|rule| {
+        let NetworkSelector::Application(path) = &rule.selector else {
+            return true;
+        };
+        let logical = replace_directory(path, aliases);
+        let physical = replace_directory(&logical, &reverse);
+        if logical == physical {
+            return true;
+        }
+        paired.insert(logical, (physical, rule.clone()));
+        false
+    });
+    for (logical, (physical, rule)) in paired {
+        rules.push(NetworkRule {
+            selector: NetworkSelector::Application(logical),
+            ..rule.clone()
+        });
+        rules.push(NetworkRule {
+            selector: NetworkSelector::Application(physical),
+            ..rule
+        });
+    }
+}
+
+pub(crate) fn inherited_rules(
+    rules: &[NetworkRule],
+    members: &std::collections::BTreeMap<String, String>,
+    links: &ApplicationLinks,
+    aliases: &BTreeMap<String, String>,
+) -> Vec<NetworkRule> {
+    let identity = |path: &str| application_key(&replace_directory(path, aliases));
+    let normalized_links: ApplicationLinks = links
+        .iter()
+        .map(|(source, target)| (identity(source), target.as_deref().map(identity)))
+        .collect();
+    let mut assigned: HashSet<_> = rules
+        .iter()
+        .filter_map(|rule| match &rule.selector {
+            NetworkSelector::Application(path) => Some(identity(path)),
+            _ => None,
+        })
+        .collect();
+    let mut inherited = Vec::new();
+    for rule in rules {
+        let NetworkSelector::ApplicationGroup(main) = &rule.selector else {
+            continue;
+        };
+        let owner = identity(main);
+        if normalized_links.get(&owner).is_some_and(Option::is_some) {
+            continue;
+        }
+        let automatic = members.iter().filter_map(|(path, group)| {
+            (identity(group) == owner && !normalized_links.contains_key(&identity(path))).then_some(path)
+        });
+        let manual = links
+            .iter()
+            .filter_map(|(path, target)| (target.as_deref().map(identity).as_ref() == Some(&owner)).then_some(path));
+        for path in std::iter::once(main).chain(automatic).chain(manual) {
+            if assigned.insert(identity(path)) {
+                inherited.push(NetworkRule {
+                    selector: NetworkSelector::Application(path.clone()),
+                    target: rule.target.clone(),
+                    fallbacks: rule.fallbacks.clone(),
+                });
+            }
+        }
+    }
+    inherited
 }
 
 fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteAdapter], installed: Option<&[String]>) {
@@ -329,7 +450,7 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
             .iter()
             .chain(rules.iter().filter_map(|rule| match &rule.selector {
                 NetworkSelector::Application(path) => Some(path),
-                NetworkSelector::Website(_) | NetworkSelector::Group { .. } => None,
+                _ => None,
             }));
         let exceptions = exceptions
             .map(|path| {
@@ -450,6 +571,101 @@ pub(crate) fn list_route_adapters() -> Result<Vec<RouteAdapter>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn relocated_application_uses_the_same_explicit_rule_for_both_paths() {
+        let logical = r"c:\apps\viewer\";
+        let physical = r"d:\moved\viewer\";
+        let aliases = BTreeMap::from([(physical.into(), logical.into())]);
+        let main = format!("{logical}viewer.exe");
+        let relocated = format!("{physical}viewer.exe");
+        let mut rules = vec![
+            NetworkRule {
+                selector: NetworkSelector::ApplicationGroup(main.clone()),
+                target: NetworkTarget::Direct,
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::Application(relocated.clone()),
+                target: NetworkTarget::Subscription,
+                fallbacks: None,
+            },
+        ];
+        assert!(inherited_rules(&rules, &BTreeMap::new(), &ApplicationLinks::new(), &aliases).is_empty());
+        rules.remove(0);
+        expand_rule_aliases(&mut rules, &aliases);
+        assert_eq!(
+            rules
+                .iter()
+                .map(|rule| (&rule.selector, &rule.target))
+                .collect::<Vec<_>>(),
+            vec![
+                (&NetworkSelector::Application(main), &NetworkTarget::Subscription),
+                (&NetworkSelector::Application(relocated), &NetworkTarget::Subscription),
+            ]
+        );
+    }
+
+    #[test]
+    fn application_group_defaults_cover_new_members_and_preserve_overrides() -> Result<()> {
+        use std::collections::BTreeMap;
+        let main = r"C:\Apps\Viewer\Viewer.exe";
+        let server = r"C:\Apps\Viewer\bin\ViewerServer.exe";
+        let explicit = r"C:\Apps\Viewer\bin\Worker.exe";
+        let split = r"C:\Apps\Viewer\bin\Standalone.exe";
+        let custom = r"C:\Extras\ViewerHelper.exe";
+        let new = r"C:\Apps\Viewer\bin\NewHelper.exe";
+        let owner = application_key(main);
+        let raw = vec![
+            NetworkRule {
+                selector: NetworkSelector::Application(explicit.into()),
+                target: NetworkTarget::Subscription,
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::ApplicationGroup(main.into()),
+                target: NetworkTarget::Direct,
+                fallbacks: None,
+            },
+        ];
+        let mut members: BTreeMap<String, String> = [server, explicit, split]
+            .into_iter()
+            .map(|path| (path.into(), owner.clone()))
+            .collect();
+        let links = ApplicationLinks::from([(application_key(split), None), (custom.into(), Some(owner.clone()))]);
+        let mut expected = vec![main, server, custom];
+        let selectors = |members: &BTreeMap<String, String>| {
+            inherited_rules(&raw, members, &links, &BTreeMap::new())
+                .into_iter()
+                .map(|rule| rule.selector)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            selectors(&members),
+            expected
+                .iter()
+                .map(|path| NetworkSelector::Application((*path).into()))
+                .collect::<Vec<_>>()
+        );
+        members.insert(new.into(), owner);
+        expected.insert(1, new);
+        let mut effective = vec![raw[0].clone()];
+        effective.extend(inherited_rules(&raw, &members, &links, &BTreeMap::new()));
+        assert_eq!(effective.len(), expected.len() + 1);
+        let mut config = Mapping::new();
+        compile_rules(&mut config, &effective, &[], Some(&[main.into()]));
+        let yaml = serde_yaml_ng::to_string(&config)?;
+        for path in expected {
+            assert!(yaml.contains(&format!("PROCESS-PATH,{path},DIRECT")));
+        }
+        assert!(!yaml.contains(&format!("PROCESS-PATH,{explicit},DIRECT")));
+        assert!(!yaml.contains(&format!("PROCESS-PATH,{split},DIRECT")));
+        assert!(config.get("rules").unwrap().as_sequence().unwrap().iter().any(|rule| {
+            rule.as_str()
+                .is_some_and(|rule| rule.contains(r"worker\.exe") && rule.ends_with(",DIRECT"))
+        }));
+        Ok(())
+    }
+
     #[tokio::test]
     async fn mixed_port_rules_are_loaded_with_tun_disabled() -> Result<()> {
         let mut config = serde_yaml_ng::from_str::<Mapping>(
@@ -467,7 +683,7 @@ mod tests {
                 fallbacks: None,
             },
         ];
-        apply_network_rules(&mut config, &rules, None).await;
+        apply_network_rules(&mut config, &rules, None, &ApplicationLinks::new()).await;
         assert!(is_rule_mode(&config));
         assert_eq!(config["tun"]["enable"], false);
         assert_eq!(config["find-process-mode"], "always");

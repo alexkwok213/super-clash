@@ -252,6 +252,7 @@ impl Config {
             &mut config,
             verge.network_rules.as_deref().unwrap_or_default(),
             profiles.current.as_deref(),
+            &verge.application_links,
         )
         .await;
         // Apply only to generated core config so the saved choice survives the next launch.

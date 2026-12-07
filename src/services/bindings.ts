@@ -139,9 +139,11 @@ export const commands = {
   getNetworkInterfacesInfo: () =>
     __TAURI_INVOKE<NetworkInterfaceView[]>('get_network_interfaces_info'),
   listInstalledApplications: () =>
-    __TAURI_INVOKE<InstalledApplication[]>('list_installed_applications'),
+    __TAURI_INVOKE<InstalledApplication_Serialize[]>(
+      'list_installed_applications',
+    ),
   listRunningApplications: () =>
-    __TAURI_INVOKE<RunningApplications>('list_running_applications'),
+    __TAURI_INVOKE<RunningApplications_Serialize>('list_running_applications'),
   readProcessIcons: (paths: string[]) =>
     __TAURI_INVOKE<{ [key in string]: string | null }>('read_process_icons', {
       paths,
@@ -164,11 +166,24 @@ export const commands = {
       target,
       fallbacks,
     }),
-  saveApplicationStrategy: (paths: string[], direct: boolean) =>
+  saveApplicationStrategy: (
+    paths: string[],
+    target: NetworkTarget,
+    fallbacks: NetworkTarget[] | null,
+  ) =>
     __TAURI_INVOKE<NetworkRule_Serialize[]>('save_application_strategy', {
       paths,
-      direct,
+      target,
+      fallbacks,
     }),
+  updateApplicationLinks: (
+    links: { [key in string]: string | null },
+    reset: string | null,
+  ) =>
+    __TAURI_INVOKE<{ [key in string]: string | null }>(
+      'update_application_links',
+      { links, reset },
+    ),
   setNetworkManagement: (enabled: boolean) =>
     __TAURI_INVOKE<null>('set_network_management', { enabled }),
   getProfiles: () => __TAURI_INVOKE<IProfiles_Serialize>('get_profiles'),
@@ -412,6 +427,7 @@ export type IVerge_Deserialize = {
   tun_tray_icon?: boolean | null
   enable_tun_mode?: boolean | null
   network_rules?: NetworkRule_Deserialize[] | null
+  application_links?: { [key in string]: string | null }
   enable_auto_launch?: boolean | null
   enable_silent_start?: boolean | null
   enable_system_proxy?: boolean | null
@@ -503,6 +519,7 @@ export type IVerge_Serialize = {
   tun_tray_icon: boolean | null
   enable_tun_mode: boolean | null
   network_rules?: NetworkRule_Serialize[] | null
+  application_links?: { [key in string]: string | null }
   enable_auto_launch: boolean | null
   enable_silent_start: boolean | null
   enable_system_proxy: boolean | null
@@ -571,11 +588,28 @@ export type IconInfo = {
   current_t: string
 }
 
-export type InstalledApplication = {
+export type InstalledApplication =
+  | InstalledApplication_Serialize
+  | InstalledApplication_Deserialize
+
+export type InstalledApplication_Deserialize = {
   name: string
   path: string
   iconPng: string | null
   system: boolean
+  backgroundService?: boolean
+  installRoot?: string | null
+  serviceRoots?: string[]
+}
+
+export type InstalledApplication_Serialize = {
+  name: string
+  path: string
+  iconPng: string | null
+  system: boolean
+  backgroundService?: boolean
+  installRoot?: string | null
+  serviceRoots?: string[]
 }
 
 export type InterfaceAddress =
@@ -631,6 +665,7 @@ export type NetworkRoutesView_Deserialize = {
   application_test_url: string
   application_timeout_ms: number
   rules: NetworkRule_Deserialize[]
+  application_links: { [key in string]: string | null }
   adapters: RouteAdapter[]
   smart_candidates: SmartCandidate[]
 }
@@ -641,6 +676,7 @@ export type NetworkRoutesView_Serialize = {
   application_test_url: string
   application_timeout_ms: number
   rules: NetworkRule_Serialize[]
+  application_links: { [key in string]: string | null }
   adapters: RouteAdapter[]
   smart_candidates: SmartCandidate[]
 }
@@ -661,6 +697,7 @@ export type NetworkRule_Serialize = {
 
 export type NetworkSelector =
   | { kind: 'application'; value: string }
+  | { kind: 'applicationGroup'; value: string }
   | { kind: 'website'; value: string }
   | {
       kind: 'group'
@@ -1060,11 +1097,28 @@ export type RunningApplication = {
   path: string | null
   background: boolean
   startedAt: number | null
+  pid: number
+  parentPid: number
 }
 
-export type RunningApplications = {
+export type RunningApplications =
+  | RunningApplications_Serialize
+  | RunningApplications_Deserialize
+
+export type RunningApplications_Deserialize = {
   windowsDirectory: string
   entries: RunningApplication[]
+  members: { [key in string]: string }
+  applications: InstalledApplication_Deserialize[]
+  pathAliases: { [key in string]: string }
+}
+
+export type RunningApplications_Serialize = {
+  windowsDirectory: string
+  entries: RunningApplication[]
+  members: { [key in string]: string }
+  applications?: InstalledApplication_Serialize[]
+  pathAliases?: { [key in string]: string }
 }
 
 export type RunningMode = 'Service' | 'Sidecar' | 'NotRunning'

@@ -41,6 +41,9 @@ export function ApplicationRouteEditor({
   path,
   rule,
   defaultDirect,
+  group,
+  explicitSubscription,
+  onClear,
   options,
   measurements,
   timeout,
@@ -53,6 +56,9 @@ export function ApplicationRouteEditor({
   path: string
   rule?: NetworkRule
   defaultDirect: boolean
+  group?: boolean
+  explicitSubscription?: boolean
+  onClear?: () => void
   options: RouteOptions
   measurements: RouteMeasurements
   timeout: number
@@ -64,8 +70,8 @@ export function ApplicationRouteEditor({
     fallbacks: NetworkTarget[] | null,
   ) => void
 }) {
-  const [policy, setPolicy] = useState(() =>
-    applicationPolicy(rule, defaultDirect),
+  const [policy, setPolicy] = useState<ApplicationPolicy | ''>(() =>
+    group && !rule ? '' : applicationPolicy(rule, defaultDirect),
   )
   const [smart, setSmart] = useState<SmartRoute>(() => {
     if (rule?.target.kind === 'smart') return rule.target.value
@@ -89,10 +95,11 @@ export function ApplicationRouteEditor({
   const targets = slots.flatMap(({ target }) => (target ? [target] : []))
   const chosen = new Set(targets.map(targetKey))
   const canSave =
-    policy === 'smart'
+    policy &&
+    (policy === 'smart'
       ? matchingCandidates(options.smartCandidates, smart).length > 0
       : policy !== 'custom' ||
-        (slots.length === targets.length && targets.length > 0)
+        (slots.length === targets.length && targets.length > 0))
   const canAdd =
     slots.length === targets.length &&
     (!chosen.has('direct') ||
@@ -117,15 +124,27 @@ export function ApplicationRouteEditor({
           else if (policy === 'smart')
             onSave({ kind: 'smart', value: smart }, null)
           else if (policy === 'subscription')
-            onSave(defaultDirect ? { kind: 'subscription' } : null, null)
+            onSave(
+              defaultDirect || group || explicitSubscription
+                ? { kind: 'subscription' }
+                : null,
+              null,
+            )
           else {
             const [primary, ...fallbacks] = targets
             onSave(primary, fallbacks)
           }
         }}
       >
-        <DialogTitle>设置线路 · {name}</DialogTitle>
+        <DialogTitle>
+          {group ? '统一设置线路' : '设置线路'} · {name}
+        </DialogTitle>
         <DialogContent className="network-route-form">
+          {group && (
+            <p>
+              当前及以后关联的程序会继承此线路。单独设置过线路的程序优先使用自己的设置。
+            </p>
+          )}
           <RadioGroup
             row
             aria-label="线路策略"
@@ -142,19 +161,23 @@ export function ApplicationRouteEditor({
               />
             ))}
           </RadioGroup>
-          <p>
-            {policy === 'subscription'
-              ? '由订阅决定哪些连接需要代理。'
-              : policy === 'direct'
-                ? '这个应用直接上网，不经过代理服务器。'
-                : policy === 'smart'
-                  ? '只为这个应用自动选线，其他应用保持原样。'
-                  : '为这个应用指定线路，也可以添加备用线路。'}
-          </p>
-          <details className="network-route-editor-path">
-            <summary>应用文件位置</summary>
-            {path}
-          </details>
+          {!group && (
+            <p>
+              {policy === 'subscription'
+                ? '由订阅决定哪些连接需要代理。'
+                : policy === 'direct'
+                  ? '这个应用直接上网，不经过代理服务器。'
+                  : policy === 'smart'
+                    ? '只为这个应用自动选线，其他应用保持原样。'
+                    : '为这个应用指定线路，也可以添加备用线路。'}
+            </p>
+          )}
+          {!group && (
+            <details className="network-route-editor-path">
+              <summary>应用文件位置</summary>
+              {path}
+            </details>
+          )}
           {policy === 'smart' && (
             <SmartRouteFields
               route={smart}
@@ -260,6 +283,11 @@ export function ApplicationRouteEditor({
           )}
         </DialogContent>
         <DialogActions>
+          {onClear && (
+            <Button onClick={onClear} disabled={saving}>
+              {group ? '清除整组默认线路' : '恢复继承'}
+            </Button>
+          )}
           <Button onClick={onClose} disabled={saving}>
             取消
           </Button>

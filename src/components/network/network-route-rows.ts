@@ -5,7 +5,10 @@ import type {
   RunningApplications,
 } from '@/services/bindings'
 
-export type TrafficSelector = Exclude<NetworkSelector, { kind: 'group' }>
+export type TrafficSelector = Extract<
+  NetworkSelector,
+  { kind: 'application' | 'website' }
+>
 export type RouteKind = TrafficSelector['kind']
 export type Connection = IConnectionsItem
 export type ApplicationCategory = 'installed' | 'system' | 'other'
@@ -14,6 +17,8 @@ export type RouteRow = {
   name: string
   selector?: TrafficSelector
   rule?: NetworkRule
+  groupRule?: NetworkRule
+  inheritedRule?: NetworkRule
   connections: Connection[]
   installed?: InstalledApplication
   running?: boolean
@@ -104,9 +109,28 @@ export function isWindowsUtility(path: string, windowsDirectory?: string) {
   return windowsUtilityExecutables.has(executable)
 }
 
-export const selectorKey = ({ kind, value }: TrafficSelector) =>
+type PathAliases = RunningApplications['pathAliases']
+
+function applicationIdentity(path: string, aliases?: PathAliases) {
+  const normalized = applicationKey(path)
+  let best = ''
+  for (const source of Object.keys(aliases ?? {})) {
+    if (source.length > best.length && normalized.startsWith(source))
+      best = source
+  }
+  return applicationRouteKey(
+    best && aliases
+      ? aliases[best] + normalized.slice(best.length)
+      : normalized,
+  )
+}
+
+export const selectorKey = (
+  { kind, value }: TrafficSelector,
+  aliases?: PathAliases,
+) =>
   kind === 'application'
-    ? applicationRouteKey(value)
+    ? applicationIdentity(value, aliases)
     : value.toLowerCase().replace(/\.$/, '')
 
 export function makeRouteRows(
@@ -117,13 +141,14 @@ export function makeRouteRows(
   processes:
     | (RunningApplications & { lastStarts?: Record<string, number> })
     | undefined,
+  links: ApplicationLinks = {},
 ) {
   const rows = new Map<string, RouteRow>()
 
   function getRow(value?: string | null, processName?: string | null) {
     const selector = value ? { kind, value } : undefined
     const key = selector
-      ? selectorKey(selector)
+      ? selectorKey(selector, processes?.pathAliases)
       : '\u0000' + (processName ?? '').toLowerCase()
     let row = rows.get(key)
     if (!row) {
@@ -146,6 +171,9 @@ export function makeRouteRows(
   }
 
   for (const rule of rules) {
+    if (kind === 'application' && rule.selector.kind === 'applicationGroup') {
+      getRow(rule.selector.value).groupRule = rule
+    }
     if (
       rule.selector.kind === kind &&
       (kind !== 'application' || !isApplicationUninstaller(rule.selector.value))
@@ -164,7 +192,10 @@ export function makeRouteRows(
     row.connections.push(connection)
   }
   if (kind === 'application') {
-    for (const app of installed ?? []) {
+    for (const app of [
+      ...(installed ?? []),
+      ...(processes?.applications ?? []),
+    ]) {
       if (
         !rows.has(applicationRouteKey(app.path)) &&
         isWindowsUtility(app.path, processes?.windowsDirectory)
@@ -174,6 +205,10 @@ export function makeRouteRows(
       row.installed ??= app
       row.selector = { kind, value: row.installed.path }
       row.name = row.installed.name
+    }
+    for (const path of Object.keys(processes?.members ?? {})) getRow(path)
+    for (const [path, owner] of Object.entries(links)) {
+      if (owner && /^[a-z]:[\\/].+\.exe$/i.test(path)) getRow(path)
     }
     const entries = processes?.entries ?? []
     const knownProcessNames = new Set(
@@ -198,7 +233,7 @@ export function makeRouteRows(
     for (const [path, startedAt] of Object.entries(
       processes?.lastStarts ?? {},
     )) {
-      const key = applicationRouteKey(path)
+      const key = applicationIdentity(path, processes?.pathAliases)
       lastStarts.set(key, Math.max(lastStarts.get(key) ?? 0, startedAt))
     }
   }
@@ -218,7 +253,10 @@ export function applicationCategory(
   row: RouteRow,
   windowsDirectory?: string,
 ): ApplicationCategory {
-  if (row.installed) return row.installed.system ? 'system' : 'installed'
+  if (row.installed)
+    return row.installed.system || row.installed.backgroundService
+      ? 'system'
+      : 'installed'
   return row.background ||
     (windowsDirectory &&
       row.key.startsWith(applicationKey(windowsDirectory) + '\\'))
@@ -228,44 +266,54 @@ export function applicationCategory(
 
 export type ApplicationLinks = Partial<Record<string, string | null>>
 
-function relatedExecutable(key: string, main: string) {
-  const root = main.slice(0, main.lastIndexOf('\\') + 1)
-  if (!key.startsWith(root)) return false
-  const stem = main.slice(root.length, -4)
-  if (
-    !/^[a-z]:\\.+\\$/.test(root) ||
-    /\\(?:windows|system32|syswow64|program files(?: \(x86\))?|desktop|downloads|temp)\\$/.test(
-      root,
-    ) ||
-    stem.length < 4
-  )
-    return false
-  const relative = key
-    .slice(root.length)
-    .replace(/^(?:bin|x64|x86|bin64|bin32)\\/, '')
-  return (
-    relative.startsWith(stem) &&
-    /^(?:[-_. ]?(?:service|server|healthd|helper|launcher|agent|updater|daemon|renderer|worker|monitor)(?:32|64)?)?\.exe$/.test(
-      relative.slice(stem.length),
-    )
+export function remapApplicationLinks(
+  links: ApplicationLinks,
+  aliases?: PathAliases,
+): ApplicationLinks {
+  if (!aliases) return links
+  return Object.fromEntries(
+    Object.entries(links).map(([source, target]) => [
+      applicationIdentity(source, aliases),
+      target ? applicationIdentity(target, aliases) : target,
+    ]),
   )
 }
 
-export function groupApplications(rows: RouteRow[], links: ApplicationLinks) {
-  const mains = rows.filter((row) => row.installed && !links[row.key])
+export function groupApplications(
+  rows: RouteRow[],
+  links: ApplicationLinks,
+  processes?: RunningApplications,
+) {
+  const mains = new Map(
+    rows
+      .filter((row) => row.installed && !links[row.key])
+      .map((row) => [row.key, row]),
+  )
+  const owners = new Map(
+    Object.entries(processes?.members ?? {}).map(([path, owner]) => [
+      applicationIdentity(path, processes?.pathAliases),
+      owner,
+    ]),
+  )
+  const windowsRoot =
+    processes?.windowsDirectory &&
+    applicationKey(processes.windowsDirectory) + '\\'
   const children = new Map<string, RouteRow[]>()
   const hidden = new Set<string>()
   for (const row of rows) {
     if (!row.selector) continue
     const target = links[row.key]
     if (target === null || (target === undefined && row.installed)) continue
-    const matches = mains.filter((main) =>
-      target
-        ? main.key === target
-        : !main.installed?.system && relatedExecutable(row.key, main.key),
+    const path = applicationKey(row.selector.value)
+    const owner =
+      target ?? owners.get(applicationIdentity(path, processes?.pathAliases))
+    const main = owner ? mains.get(owner) : undefined
+    if (!main) continue
+    if (
+      !target &&
+      (main.installed?.system || (windowsRoot && path.startsWith(windowsRoot)))
     )
-    if (matches.length !== 1) continue
-    const main = matches[0]
+      continue
     const members = children.get(main.key) ?? [main]
     members.push(row)
     children.set(main.key, members)
@@ -276,10 +324,15 @@ export function groupApplications(rows: RouteRow[], links: ApplicationLinks) {
     .filter((row) => !hidden.has(row.key))
     .map((row) => {
       const members = children.get(row.key)
-      if (!members) return row
+      if (!members)
+        return row.groupRule ? { ...row, inheritedRule: row.groupRule } : row
       return {
         ...row,
-        members,
+        inheritedRule: row.groupRule,
+        members: members.map((member) => ({
+          ...member,
+          inheritedRule: row.groupRule,
+        })),
         running: members.some(isRouteRunning),
         connections: members.flatMap((member) => member.connections),
       }

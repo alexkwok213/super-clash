@@ -658,10 +658,52 @@
   color: var(--route-accent);
 }
 
-.network-route-results[data-view='grid'] .network-route-open small:not(.network-route-members) {
-  display: none;
+.network-route-programs {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--route-line);
+}
+
+.network-route-programs ul {
+  display: grid;
+  gap: 8px;
+  margin: 5px 0 2px;
+  padding: 0;
+  max-height: 19rem;
+  overflow: auto;
+  list-style: none;
+}
+
+.network-route-programs li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.network-route-programs li > span {
+  color: var(--route-muted);
+  font-size: 12px;
+}
+
+.network-route-programs li > [data-running='true'] {
+  color: var(--route-running-text);
+}
+
+.network-route-programs li > code,
+.network-route-program-path {
+  grid-column: 1 / -1;
+  color: var(--route-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .network-route-results[data-view='grid'] .network-route-empty {
   grid-column: 1 / -1;
+}
+
+.network-route-results[data-view='grid']:has(.network-route-programs:not([hidden])) {
+  align-items: start;
 }

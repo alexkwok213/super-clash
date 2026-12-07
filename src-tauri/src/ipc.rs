@@ -75,6 +75,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::network_routes::get_network_routes,
             cmd::network_routes::save_network_rule,
             cmd::network_routes::save_application_strategy,
+            cmd::network_routes::update_application_links,
             cmd::network_routes::set_network_management,
             cmd::get_profiles,
             cmd::enhance_profiles,

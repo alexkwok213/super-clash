@@ -128,6 +128,7 @@ verge_registry! {
     hover_jump_navigator_delay => NoEffect;
     enable_external_controller => [RestartCore];
     network_rules => NoEffect;
+    application_links => NoEffect;
 }
 
 pub(super) fn clash_effects(patch: &serde_yaml_ng::Mapping) -> Effects {
