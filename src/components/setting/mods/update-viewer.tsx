@@ -1,19 +1,12 @@
 import { alpha, Box, Button, LinearProgress } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import type { Ref } from 'react'
-import {
-  lazy,
-  Suspense,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { compareVersions } from 'compare-versions'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Options as ReactMarkdownOptions } from 'react-markdown'
 
-import { BaseDialog, DialogRef } from '@/components/base'
-import { useUpdate } from '@/hooks/use-update'
+import { BaseDialog } from '@/components/base'
+import { clearUpdateRequest, useUpdatePrompt } from '@/hooks/use-update'
 import type { DownloadEvent } from '@/services/bindings'
 import {
   cancelUpdateDownload,
@@ -23,6 +16,7 @@ import {
 import { mutate } from '@/services/mutate'
 import { showNotice } from '@/services/notice-service'
 import { useSetUpdateState, useUpdateState } from '@/services/states'
+import type { AvailableUpdate } from '@/services/update'
 import { openExternalUrl } from '@/utils/open-external-url'
 
 type MarkdownNode = {
@@ -64,8 +58,6 @@ const GITHUB_ALERT_PATTERN =
 const GITHUB_ALERT_CLASS_PATTERN =
   /markdown-alert-(note|tip|important|warning|caution)/
 const UPDATE_MARKDOWN_ID_PREFIX = 'update-markdown-'
-
-const shouldShowReleaseNotes = (language: string) => language === 'zh'
 
 const LazyReactMarkdown = lazy(async () => {
   const [
@@ -173,14 +165,28 @@ const remarkGitHubAlerts = (labels: Record<GitHubAlertType, string>) => {
   return visit
 }
 
-export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
-  const { t, i18n } = useTranslation()
+export function UpdateViewer() {
+  const { t } = useTranslation()
 
-  const [open, setOpen] = useState(false)
+  const [dismissed, setDismissed] = useState<{
+    version: string
+    request?: AvailableUpdate | null
+  } | null>(null)
+  const [installing, setInstalling] = useState<AvailableUpdate | null>(null)
   const updateState = useUpdateState()
   const setUpdateState = useSetUpdateState()
 
-  const { updateInfo } = useUpdate()
+  const { availableUpdate, requestedUpdate } = useUpdatePrompt()
+  const manualUpdate =
+    requestedUpdate !== dismissed?.request ? requestedUpdate : null
+  const automaticUpdate =
+    availableUpdate &&
+    (!dismissed ||
+      compareVersions(availableUpdate.version, dismissed.version) > 0)
+      ? availableUpdate
+      : null
+  const updateInfo = installing ?? manualUpdate ?? automaticUpdate
+  const open = updateInfo !== null
 
   const [downloaded, setDownloaded] = useState(0)
   const [total, setTotal] = useState(0)
@@ -196,10 +202,11 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
     return Math.min((downloaded / total) * 100, 100)
   }, [downloaded, total])
 
-  useImperativeHandle(ref, () => ({
-    open: () => setOpen(true),
-    close: () => setOpen(false),
-  }))
+  const dismissUpdate = () => {
+    if (!updateInfo) return
+    setDismissed({ version: updateInfo.version, request: requestedUpdate })
+    if (requestedUpdate) void clearUpdateRequest()
+  }
 
   const githubAlertLabels = useMemo(
     () =>
@@ -216,31 +223,20 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
     [githubAlertLabels],
   )
 
-  const activeLanguage = i18n.resolvedLanguage ?? i18n.language
-  const markdownContent = useMemo(() => {
-    if (!updateInfo?.body) {
-      return t('settings.modals.update.messages.available')
-    }
-    if (!shouldShowReleaseNotes(activeLanguage)) {
-      return t('settings.modals.update.messages.available')
-    }
-    return updateInfo?.body
-  }, [activeLanguage, t, updateInfo])
-
-  const breakChangeFlag = useMemo(() => {
-    if (!updateInfo?.body) {
-      return false
-    }
-    return updateInfo?.body.toLowerCase().includes('break change')
-  }, [updateInfo])
+  const markdownContent =
+    updateInfo?.notes || t('settings.modals.update.messages.available')
+  const breakChangeFlag = updateInfo?.notes
+    ?.toLowerCase()
+    .includes('break change')
 
   const onUpdate = useLockFn(async () => {
-    if (!updateInfo?.body) return
+    if (!updateInfo) return
     if (breakChangeFlag) {
       showNotice.error('settings.modals.update.messages.breakChangeError')
       return
     }
     if (updateState) return
+    setInstalling(updateInfo)
     setUpdateState(true)
     setDownloaded(0)
     setTotal(0)
@@ -288,6 +284,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
     } catch (err: any) {
       showNotice.error(err)
     } finally {
+      setInstalling(null)
       setUpdateState(false)
       setDownloaded(0)
       setTotal(0)
@@ -345,8 +342,15 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
         pb: 1,
       }}
       okBtn={t('settings.modals.update.actions.update')}
-      cancelBtn={t('shared.actions.cancel')}
-      onClose={() => setOpen(false)}
+      cancelBtn={t(
+        updateState
+          ? 'shared.actions.cancel'
+          : 'settings.modals.update.actions.later',
+      )}
+      loading={updateState}
+      onClose={() => {
+        if (!updateState) dismissUpdate()
+      }}
       onCancel={() => {
         if (updateState) {
           void mutate(() => cancelUpdateDownload(), {
@@ -354,7 +358,7 @@ export function UpdateViewer({ ref }: { ref?: Ref<DialogRef> }) {
             errorNotice: false,
           }).catch(showNotice.error)
         }
-        setOpen(false)
+        dismissUpdate()
       }}
       onOk={onUpdate}
     >

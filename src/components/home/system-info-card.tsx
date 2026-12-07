@@ -15,9 +15,9 @@ import { useNavigate } from 'react-router'
 import { useServiceInstaller } from '@/hooks/use-service-installer'
 import { useSystemState } from '@/hooks/use-system-state'
 import {
-  useUpdate,
-  updateLastCheckTime,
-  readLastCheckTime,
+  requestUpdate,
+  supportsAppUpdates,
+  useLastUpdateCheck,
 } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
 import { getSystemInfo } from '@/services/cmds'
@@ -34,7 +34,7 @@ export const SystemInfoCard = () => {
     useSystemState()
   const { installServiceAndRestartCore } = useServiceInstaller()
 
-  const { checkUpdate: triggerCheckUpdate, lastCheckUpdate } = useUpdate(true)
+  const lastCheckUpdate = useLastUpdateCheck()
 
   const [osInfo, setOsInfo] = useState('')
 
@@ -61,21 +61,6 @@ export const SystemInfoCard = () => {
       .catch(console.error)
   }, [])
 
-  useEffect(() => {
-    if (!verge?.auto_check_update) return
-    if (readLastCheckTime() !== null) return
-
-    updateLastCheckTime()
-    const timeoutId = window.setTimeout(() => {
-      triggerCheckUpdate().catch(console.error)
-    }, 5000)
-    return () => window.clearTimeout(timeoutId)
-  }, [verge?.auto_check_update, triggerCheckUpdate])
-
-  const goToSettings = useCallback(() => {
-    navigate('/settings')
-  }, [navigate])
-
   const toggleAutoLaunch = useCallback(async () => {
     if (!verge) return
     try {
@@ -99,15 +84,10 @@ export const SystemInfoCard = () => {
 
   const onCheckUpdate = useLockFn(async () => {
     try {
-      const result = await triggerCheckUpdate()
-      const info = result.data
-      if (!info?.available) {
+      if (!(await requestUpdate())) {
         showNotice.success(
           'settings.components.verge.advanced.notifications.latestVersion',
         )
-      } else {
-        showNotice.info('shared.feedback.notifications.updateAvailable', 2000)
-        goToSettings()
       }
     } catch (err) {
       console.warn('update check failed:', err)
@@ -209,7 +189,7 @@ export const SystemInfoCard = () => {
       action={
         <IconButton
           size="small"
-          onClick={goToSettings}
+          onClick={() => navigate('/settings')}
           title={t('home.components.systemInfo.actions.settings')}
         >
           <SettingsOutlined fontSize="small" />
@@ -265,24 +245,28 @@ export const SystemInfoCard = () => {
             {getModeText()}
           </Typography>
         </Stack>
-        <Divider />
-        <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
-          <Typography variant="body2" color="text.secondary">
-            {t('home.components.systemInfo.fields.lastCheckUpdate')}
-          </Typography>
-          <Typography
-            variant="body2"
-            onClick={onCheckUpdate}
-            sx={{
-              cursor: 'pointer',
-              textDecoration: 'underline',
-              fontWeight: 'medium',
-              '&:hover': { opacity: 0.7 },
-            }}
-          >
-            {lastCheckUpdateText}
-          </Typography>
-        </Stack>
+        {supportsAppUpdates && (
+          <>
+            <Divider />
+            <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
+              <Typography variant="body2" color="text.secondary">
+                {t('home.components.systemInfo.fields.lastCheckUpdate')}
+              </Typography>
+              <Typography
+                variant="body2"
+                onClick={onCheckUpdate}
+                sx={{
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                  fontWeight: 'medium',
+                  '&:hover': { opacity: 0.7 },
+                }}
+              >
+                {lastCheckUpdateText}
+              </Typography>
+            </Stack>
+          </>
+        )}
         <Divider />
         <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
           <Typography variant="body2" color="text.secondary">

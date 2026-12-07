@@ -1264,6 +1264,7 @@ export interface TranslationResources {
         update: {
           actions: {
             goToRelease: string
+            later: string
             update: string
           }
           alerts: {

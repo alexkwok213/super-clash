@@ -69,9 +69,14 @@ const resolveRemoteVersion = (update: Update): string | null => {
 
 const localVersionNormalized = normalizeVersion(appVersion)
 
+export interface AvailableUpdate {
+  version: string
+  notes?: string
+}
+
 export const checkUpdateSafe = async (
   options?: CheckOptions,
-): Promise<Update | null> => {
+): Promise<AvailableUpdate | null> => {
   const result = await check(options ?? {})
   if (!result) return null
 
@@ -82,16 +87,16 @@ export const checkUpdateSafe = async (
     /^\d+\.\d+\.\d+\+[0-9A-Za-z.-]+$/.test(localVersionNormalized ?? '') &&
     remoteVersion === localVersionNormalized?.split('+')[0]
 
-  if (comparison !== null && comparison <= 0 && !isBuildToStable) {
-    try {
-      await result.close()
-    } catch (err) {
-      console.warn('[updater] failed to close stale update resource', err)
+  try {
+    if (comparison !== null && comparison <= 0 && !isBuildToStable) {
+      return null
     }
-    return null
+    return { version: result.version, notes: result.body }
+  } finally {
+    await result.close().catch((err) => {
+      console.warn('[updater] failed to close update resource', err)
+    })
   }
-
-  return result
 }
 
 export type { CheckOptions }

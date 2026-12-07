@@ -113,6 +113,21 @@ Fast build for testing:
 pnpm build:fast
 ```
 
+### Publish a Windows x64 Update
+
+Build the versioned NSIS installer, then run the following with the Super Clash
+updater signing key and password in `TAURI_SIGNING_PRIVATE_KEY_PATH` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep the private key outside the repository.
+
+```powershell
+./scripts/prepare-windows-update.ps1 -Installer <installer-path> -ReleaseNotes <notes-file>
+```
+
+Upload the two output files to a **draft** GitHub Release tagged
+`super-clash-<version>`. Publish it as the latest release once both files are
+attached. The app checks `latest.json` and verifies the installer signature
+against the public key in the Windows configuration.
+
 ### Clean Build
 
 ```bash

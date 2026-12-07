@@ -19,6 +19,12 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.1.0
+
+**🖥️ Windows**
+
+- Windows：新增新版提醒，确认后才下载并安装
+
 ## v1.0.0
 
 <details>

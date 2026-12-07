@@ -7,6 +7,7 @@ pub mod notification;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
 pub enum NoticeStatus {
     #[serde(rename = "info")]
+    #[allow(dead_code, reason = "part of the frontend notice contract")]
     Info,
     #[serde(rename = "import_sub_url::ok")]
     ImportSubUrlOk,

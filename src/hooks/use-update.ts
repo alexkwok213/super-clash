@@ -1,52 +1,64 @@
-import { fetchCacheData, setCacheData, useQuery } from '@/services/query-client'
-import { checkUpdateSafe } from '@/services/update'
+import { setCacheData, useQuery } from '@/services/query-client'
+import { checkUpdateSafe, type AvailableUpdate } from '@/services/update'
+import getSystem from '@/utils/get-system'
 
 import { useVerge } from './use-verge'
 
 const LAST_CHECK_KEY = 'last_check_update'
+const REQUEST_KEY = ['updatePromptRequest']
+export const supportsAppUpdates = getSystem() === 'windows'
 
-export const readLastCheckTime = (): number | null => {
+const readLastCheckTime = (): number | null => {
   const stored = localStorage.getItem(LAST_CHECK_KEY)
   if (!stored) return null
   const ts = parseInt(stored, 10)
   return isNaN(ts) ? null : ts
 }
 
-export const updateLastCheckTime = (timestamp?: number): number => {
-  const now = timestamp ?? Date.now()
+const updateLastCheckTime = () => {
+  const now = Date.now()
   localStorage.setItem(LAST_CHECK_KEY, now.toString())
   setCacheData([LAST_CHECK_KEY], now)
-  return now
 }
 
-export const useUpdate = (enabled: boolean = true) => {
+const fetchUpdate = async () => {
+  const result = await checkUpdateSafe({ timeout: 15000 })
+  updateLastCheckTime()
+  return result
+}
+
+export const requestUpdate = async () => {
+  const update = await fetchUpdate()
+  if (update) await setCacheData(REQUEST_KEY, update)
+  return update
+}
+
+export const clearUpdateRequest = () => setCacheData(REQUEST_KEY, null)
+
+export const useUpdatePrompt = () => {
   const { verge } = useVerge()
-  const { auto_check_update } = verge || {}
-
-  const shouldCheck = enabled && auto_check_update !== false
-
-  const fetchUpdate = async () => {
-    const result = await checkUpdateSafe()
-    updateLastCheckTime()
-    return result
-  }
-
-  const { data: updateInfo, isFetching: isValidating } = useQuery({
+  const { data: availableUpdate } = useQuery({
     queryKey: ['checkUpdate'],
     queryFn: fetchUpdate,
-    enabled: shouldCheck,
+    enabled: supportsAppUpdates && !!verge && verge.notify_app_updates !== false,
     retry: 2,
     staleTime: 60 * 60 * 1000,
     refetchInterval: 24 * 60 * 60 * 1000,
-    refetchIntervalInBackground: false,
+    refetchIntervalInBackground: true,
     refetchOnWindowFocus: false,
   })
 
-  const checkUpdate = async () => {
-    const data = await fetchCacheData(['checkUpdate'], fetchUpdate)
-    return { data }
-  }
+  const { data: requestedUpdate } = useQuery<AvailableUpdate | null>({
+    queryKey: REQUEST_KEY,
+    queryFn: () => null,
+    revalidateOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  return { availableUpdate, requestedUpdate }
+}
 
+export const useLastUpdateCheck = () => {
   const { data: lastCheckUpdate } = useQuery({
     queryKey: [LAST_CHECK_KEY],
     queryFn: readLastCheckTime,
@@ -54,10 +66,5 @@ export const useUpdate = (enabled: boolean = true) => {
     refetchOnReconnect: false,
   })
 
-  return {
-    updateInfo,
-    checkUpdate,
-    loading: isValidating,
-    lastCheckUpdate: lastCheckUpdate ?? null,
-  }
+  return lastCheckUpdate ?? null
 }
