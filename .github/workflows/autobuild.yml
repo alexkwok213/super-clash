@@ -196,6 +196,13 @@ jobs:
           restore-keys: |
             pnpm-shared-stable-${{ matrix.os }}-${{ matrix.target }}
 
+      - name: Install Go (macOS only)
+        if: runner.os == 'macOS'
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.22.12'
+          cache: false
+
       - name: Pnpm install and check
         run: |
           pnpm i

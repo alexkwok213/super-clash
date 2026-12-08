@@ -1,8 +1,8 @@
-#[cfg(windows)]
-use crate::utils::application_inventory::run_application_script;
 use crate::utils::application_inventory::{
-    ApplicationLinks, InstalledApplication, RunningApplications, application_catalog, running_applications,
+    ApplicationLinks, InstalledApplication, RunningApplications, running_applications,
 };
+#[cfg(windows)]
+use crate::utils::application_inventory::{application_catalog, run_application_script};
 use crate::{
     cmd::{CmdResult, CommandFailure},
     config::{
@@ -33,12 +33,18 @@ pub(crate) struct NetworkRoutesView {
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn list_running_applications() -> CmdResult<RunningApplications> {
-    let mut snapshot = running_applications().await.map_err(CommandFailure::plain)?;
-    if let Ok(catalog) = application_catalog().await {
-        snapshot.members = catalog.members(&snapshot);
-        snapshot.applications = catalog.applications.clone();
-        snapshot.path_aliases = catalog.path_aliases.clone();
+    let snapshot = running_applications().await.map_err(CommandFailure::plain)?;
+    #[cfg(windows)]
+    {
+        let mut snapshot = snapshot;
+        if let Ok(catalog) = application_catalog().await {
+            snapshot.members = catalog.members(&snapshot);
+            snapshot.applications = catalog.applications.clone();
+            snapshot.path_aliases = catalog.path_aliases.clone();
+        }
+        Ok(snapshot)
     }
+    #[cfg(not(windows))]
     Ok(snapshot)
 }
 
@@ -182,7 +188,7 @@ pub(crate) async fn save_application_strategy(
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn set_network_management(enabled: bool) -> CmdResult<()> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if enabled
         && crate::core::sysopt::Sysopt::global()
             .has_external_proxy()

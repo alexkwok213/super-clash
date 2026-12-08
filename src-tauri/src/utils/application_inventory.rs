@@ -5,6 +5,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "macos")]
+mod macos;
+
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InstalledApplication {
@@ -35,7 +38,12 @@ pub(crate) async fn installed_applications(include_icons: bool) -> anyhow::Resul
             run_application_script(&script, &[]).await
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = include_icons;
+        Ok(tokio::task::spawn_blocking(macos::installed_applications).await?)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = include_icons;
         Ok(Vec::new())
@@ -114,7 +122,11 @@ pub(crate) async fn running_applications() -> anyhow::Result<RunningApplications
     {
         Ok(tokio::task::spawn_blocking(windows_running_applications).await??)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        Ok(tokio::task::spawn_blocking(macos::running_applications).await?)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Ok(RunningApplications::default())
     }
@@ -222,7 +234,25 @@ fn windows_running_applications() -> std::io::Result<RunningApplications> {
 
 pub(crate) type ApplicationLinks = BTreeMap<String, Option<String>>;
 
+pub(crate) fn macos_application_bundle(path: &str) -> Option<&str> {
+    if !path.starts_with('/') {
+        return None;
+    }
+    Path::new(path)
+        .ancestors()
+        .filter(|ancestor| ancestor.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("app")))
+        .filter_map(Path::to_str)
+        .filter(|bundle| {
+            path.strip_prefix(bundle)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("/Contents/"))
+        })
+        .last()
+}
+
 pub(crate) fn path_key(path: &str) -> String {
+    if path.starts_with('/') {
+        return path.to_owned();
+    }
     let path = path.replace('/', "\\");
     path.strip_prefix(r"\\?\").unwrap_or(&path).to_lowercase()
 }
@@ -257,6 +287,7 @@ struct ApplicationRoot {
 
 pub(crate) struct ApplicationCatalog {
     pub desktop_paths: Vec<String>,
+    #[cfg(windows)]
     pub applications: Vec<InstalledApplication>,
     pub path_aliases: BTreeMap<String, String>,
     installed: Vec<String>,
@@ -459,6 +490,7 @@ impl ApplicationCatalog {
         });
         let mut catalog = Self {
             desktop_paths,
+            #[cfg(windows)]
             applications: apps,
             path_aliases,
             installed,

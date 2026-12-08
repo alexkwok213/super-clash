@@ -100,7 +100,11 @@ export const runningApplicationsQuery = {
 export const browseNetworkApplication = () =>
   open({
     multiple: false,
-    filters: [{ name: 'Windows 应用', extensions: ['exe'] }],
+    filters: [
+      OS_PLATFORM === 'darwin'
+        ? { name: 'macOS 应用', extensions: ['app'] }
+        : { name: 'Windows 应用', extensions: ['exe'] },
+    ],
   })
 
 export const saveNetworkRule = (

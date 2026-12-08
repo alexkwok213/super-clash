@@ -26,7 +26,8 @@ export type RouteRow = {
   members?: RouteRow[]
 }
 
-export const fileName = (path: string) => path.split(/[\\/]/).pop() || path
+export const fileName = (path: string) =>
+  path.split(path.startsWith('/') ? '/' : /[\\/]/).pop() || path
 
 export const isRouteRunning = (row: RouteRow) =>
   Boolean(row.running || row.connections.length)
@@ -37,13 +38,18 @@ const isApplicationUninstaller = (path: string) =>
   )
 
 const applicationKey = (path: string) =>
-  path
-    .replaceAll('/', '\\')
-    .replace(/^\\\\\?\\/, '')
-    .toLowerCase()
+  path.startsWith('/')
+    ? path
+    : path
+        .replaceAll('/', '\\')
+        .replace(/^\\\\\?\\/, '')
+        .toLowerCase()
+
+const applicationPath = (path: string) =>
+  /^(.+?\.app)\/Contents\//i.exec(path.startsWith('/') ? path : '')?.[1] ?? path
 
 const applicationRouteKey = (path: string) => {
-  const normalized = applicationKey(path)
+  const normalized = applicationKey(applicationPath(path))
   return /^[a-z]:\\(?:[^\\]+\\)*windowsapps\\openai\.codex_[^\\]+_2p2nqsd0c76g0\\app\\(?:chatgpt\.exe|resources\\codex\.exe)$/.test(
     normalized,
   )
@@ -146,6 +152,7 @@ export function makeRouteRows(
   const rows = new Map<string, RouteRow>()
 
   function getRow(value?: string | null, processName?: string | null) {
+    if (kind === 'application' && value) value = applicationPath(value)
     const selector = value ? { kind, value } : undefined
     const key = selector
       ? selectorKey(selector, processes?.pathAliases)
@@ -208,7 +215,8 @@ export function makeRouteRows(
     }
     for (const path of Object.keys(processes?.members ?? {})) getRow(path)
     for (const [path, owner] of Object.entries(links)) {
-      if (owner && /^[a-z]:[\\/].+\.exe$/i.test(path)) getRow(path)
+      if (owner && (path.startsWith('/') || /^[a-z]:[\\/].+\.exe$/i.test(path)))
+        getRow(path)
     }
     const entries = processes?.entries ?? []
     const knownProcessNames = new Set(

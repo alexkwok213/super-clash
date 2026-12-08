@@ -49,6 +49,17 @@ fn windows_proxy_matches(configured: &(Sysproxy, Autoproxy), actual: &(Sysproxy,
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_proxy_is_external(snapshot: &sysproxy::ProxySnapshot, sys: &Sysproxy, auto: &Autoproxy) -> bool {
+    [&snapshot.http, &snapshot.https, &snapshot.socks]
+        .into_iter()
+        .any(|endpoint| {
+            endpoint.switched_on
+                && (!endpoint.enable || !endpoint.host.eq_ignore_ascii_case(&sys.host) || endpoint.port != sys.port)
+        })
+        || (snapshot.auto_switched_on && (!snapshot.auto.enable || snapshot.auto.url != auto.url))
+}
+
 /// Maximum guard drain time before OS state is unknown.
 const GUARD_DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -437,11 +448,40 @@ impl Sysopt {
         .await?
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) async fn has_external_proxy(&self) -> Result<bool> {
+        let _lock = self.update_lock.lock().await;
+        self.macos_has_external_proxy().await
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn macos_has_external_proxy(&self) -> Result<bool> {
+        let (mut sys, mut auto) = self.inner_proxy.read().clone();
+        let verge = Config::verge().await.latest_arc();
+        let host = verge.proxy_host.as_deref().unwrap_or("127.0.0.1");
+        if !sys.enable {
+            sys.host = host.into();
+            sys.port = MixedPort::desired().await;
+        }
+        if !auto.enable {
+            auto.url = server::embedded_server_port().map_or_else(
+                |_| std::string::String::new(),
+                |port| format!("http://{host}:{port}/commands/pac"),
+            );
+        }
+        tokio::task::spawn_blocking(move || match Sysproxy::snapshot() {
+            Ok(snapshot) => Ok(macos_proxy_is_external(&snapshot, &sys, &auto)),
+            Err(error) if proxy_control::is_missing_network_service(&error) => Ok(false),
+            Err(error) => Err(error.into()),
+        })
+        .await?
+    }
+
     /// init the sysproxy
     pub(super) async fn update_sysproxy(&self) -> Result<()> {
         let _lock = self.update_lock.lock().await;
         let verge = Config::verge().await.latest_arc();
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if !verge.enable_system_proxy.unwrap_or_default() {
             return self.reset_sysproxy_locked().await;
         }
@@ -580,6 +620,11 @@ impl Sysopt {
         let drained = self.stop_proxy_guard_locked().await;
 
         let (mut sys, mut auto) = self.inner_proxy.read().clone();
+        #[cfg(target_os = "macos")]
+        if self.macos_has_external_proxy().await? {
+            *self.inner_proxy.write() = (Sysproxy::default(), Autoproxy::default());
+            return Ok(());
+        }
         #[cfg(windows)]
         {
             if !sys.enable && !auto.enable {
@@ -1000,6 +1045,26 @@ mod tests {
             port,
             bypass: "localhost".to_owned(),
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_leaves_proxies_on_foreign_ports_and_pac_urls_alone() {
+        let target = global_target(17897);
+        let pac = pac_off();
+        assert!(!super::macos_proxy_is_external(&holding_nothing(), &target, &pac));
+        assert!(!super::macos_proxy_is_external(&holding_global(17897), &target, &pac));
+        assert!(super::macos_proxy_is_external(&holding_global(7890), &target, &pac));
+
+        let mut mixed = holding_global(17897);
+        mixed.socks.port = 7890;
+        assert!(super::macos_proxy_is_external(&mixed, &target, &pac));
+
+        let mut foreign_pac = holding_nothing();
+        foreign_pac.auto.enable = true;
+        foreign_pac.auto.url = "http://127.0.0.1:7890/proxy.pac".to_owned();
+        foreign_pac.auto_switched_on = true;
+        assert!(super::macos_proxy_is_external(&foreign_pac, &target, &pac));
     }
 
     fn pac_mode_target() -> Sysproxy {
