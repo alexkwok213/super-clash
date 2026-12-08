@@ -1,6 +1,6 @@
 [package]
 name = "super-clash"
-version = "1.1.0"
+version = "1.2.0"
 description = "Super Clash"
 authors = ["zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"
@@ -41,6 +41,7 @@ tauri-plugin-clash-verge-sysinfo = { workspace = true }
 tauri-plugin-clipboard-manager = { workspace = true }
 tauri = { workspace = true, features = [
   "protocol-asset",
+  "macos-private-api",
   "devtools",
   "tracing",
   "tray-icon",

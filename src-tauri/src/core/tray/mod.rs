@@ -178,6 +178,12 @@ impl Tray {
         let tray = app_handle
             .tray_by_id(TRAY_ID)
             .ok_or_else(|| anyhow::anyhow!("Failed to get main tray"))?;
+        #[cfg(target_os = "macos")]
+        {
+            let _ = tray_event;
+            tray.set_show_menu_on_left_click(false)?;
+        }
+        #[cfg(not(target_os = "macos"))]
         match tray_event {
             TrayAction::TrayMenu => tray.set_show_menu_on_left_click(true)?,
             _ => tray.set_show_menu_on_left_click(false)?,
@@ -237,6 +243,10 @@ impl Tray {
                 .await?,
             ))
         );
+        #[cfg(target_os = "macos")]
+        {
+            let _ = tray.set_show_menu_on_left_click(false);
+        }
 
         logging!(debug, Type::Tray, "托盘菜单更新成功");
         Ok(())
@@ -387,7 +397,12 @@ impl Tray {
             builder = builder.icon_as_template(is_monochrome);
         }
 
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = show_menu_on_left_click;
+            builder = builder.show_menu_on_left_click(false);
+        }
+        #[cfg(target_os = "windows")]
         {
             if !show_menu_on_left_click {
                 builder = builder.show_menu_on_left_click(false);
@@ -812,9 +827,11 @@ async fn create_tray_menu(
         &texts.more,
         true,
         &[
-            copy_env as &dyn IsMenuItem<Wry>,
+            restart_clash as &dyn IsMenuItem<Wry>,
             close_all_connections,
-            restart_clash,
+            lightweight_mode,
+            copy_env,
+            open_dir,
             restart_app,
             app_version,
         ],
@@ -829,7 +846,15 @@ async fn create_tray_menu(
 
     let separator = &PredefinedMenuItem::separator(app_handle)?;
 
-    let mut menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![open_window, separator];
+    // Steve Jobs-grade streamlined menu: only essential human actions at top level,
+    // with power-user maintenance tucked cleanly inside "高级维护".
+    let mut menu_items: Vec<&dyn IsMenuItem<Wry>> = vec![
+        open_window,
+        separator,
+        system_proxy as &dyn IsMenuItem<Wry>,
+        tun_mode as &dyn IsMenuItem<Wry>,
+        separator,
+    ];
 
     if show_outbound_modes_inline {
         menu_items.extend_from_slice(&[
@@ -840,8 +865,6 @@ async fn create_tray_menu(
     } else if let Some(ref outbound_modes) = outbound_modes {
         menu_items.push(outbound_modes);
     }
-
-    menu_items.extend_from_slice(&[separator, profiles]);
 
     match tray_proxy_groups_display_mode {
         "default" => {
@@ -854,12 +877,8 @@ async fn create_tray_menu(
     }
 
     menu_items.extend_from_slice(&[
+        profiles,
         separator,
-        system_proxy as &dyn IsMenuItem<Wry>,
-        tun_mode as &dyn IsMenuItem<Wry>,
-        separator,
-        lightweight_mode as &dyn IsMenuItem<Wry>,
-        open_dir as &dyn IsMenuItem<Wry>,
         more as &dyn IsMenuItem<Wry>,
         separator,
         quit as &dyn IsMenuItem<Wry>,
@@ -869,7 +888,88 @@ async fn create_tray_menu(
     Ok(menu)
 }
 
-fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
+#[cfg(target_os = "macos")]
+fn toggle_tray_popover(app_handle: &AppHandle, rect: tauri::Rect) {
+    use tauri::{
+        LogicalPosition, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    };
+
+    const POPOVER_W: f64 = 324.0;
+    const POPOVER_H: f64 = 432.0;
+
+    let position_popover = |window: &tauri::WebviewWindow| {
+        let scale = window.scale_factor().unwrap_or(2.0);
+        let (icon_x, icon_y): (f64, f64) = match rect.position {
+            tauri::Position::Physical(PhysicalPosition { x, y }) => (f64::from(x) / scale, f64::from(y) / scale),
+            tauri::Position::Logical(LogicalPosition { x, y }) => (x, y),
+        };
+        let (icon_w, icon_h): (f64, f64) = match rect.size {
+            tauri::Size::Physical(PhysicalSize { width, height }) => {
+                (f64::from(width) / scale, f64::from(height) / scale)
+            }
+            tauri::Size::Logical(tauri::LogicalSize { width, height }) => (width, height),
+        };
+        let mut x = (icon_x + icon_w / 2.0 - POPOVER_W / 2.0).max(8.0);
+        if let Ok(Some(monitor)) = window.current_monitor() {
+            let mon_x = f64::from(monitor.position().x) / scale;
+            let mon_w = f64::from(monitor.size().width) / scale;
+            let max_x = mon_x + mon_w - POPOVER_W - 8.0;
+            if x > max_x {
+                x = max_x.max(mon_x + 8.0);
+            }
+        }
+        let y = icon_y + icon_h + 6.0;
+        let _ = window.set_position(LogicalPosition::new(x, y));
+    };
+
+    if let Some(window) = app_handle.get_webview_window("popover") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+        } else {
+            position_popover(&window);
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        return;
+    }
+
+    if let Ok(window) =
+        WebviewWindowBuilder::new(app_handle, "popover", WebviewUrl::App("index.html?view=popover".into()))
+            .title("Super Clash Control Center")
+            .inner_size(POPOVER_W, POPOVER_H)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .shadow(true)
+            .effects(
+                tauri::window::EffectsBuilder::new()
+                    .effects([
+                        tauri::window::Effect::LiquidGlassRegular,
+                        tauri::window::Effect::Popover,
+                    ])
+                    .state(tauri::window::EffectState::Active)
+                    .radius(22.0)
+                    .interactive(true)
+                    .build(),
+            )
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .visible(false)
+            .build()
+    {
+        let win_clone = window.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Focused(false)) {
+                let _ = win_clone.hide();
+            }
+        });
+        position_popover(&window);
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn on_tray_icon_event(tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
     if matches!(
         tray_event,
         TrayIconEvent::Move { .. } | TrayIconEvent::Leave { .. } | TrayIconEvent::Enter { .. }
@@ -879,7 +979,8 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
 
     if let TrayIconEvent::Click {
         button: MouseButton::Left,
-        button_state: MouseButtonState::Down,
+        button_state: MouseButtonState::Up,
+        rect,
         ..
     } = tray_event
     {
@@ -888,31 +989,40 @@ fn on_tray_icon_event(_tray_icon: &TrayIcon, tray_event: TrayIconEvent) {
             return;
         }
 
-        AsyncHandler::spawn(|| async move {
-            let verge = Config::verge().await.data_arc();
-            let verge_tray_event = verge.tray_event.clone().unwrap_or_else(|| "main_window".into());
-            let verge_tray_action = TrayAction::from(verge_tray_event.as_str());
-            logging!(debug, Type::Tray, "tray event: {verge_tray_action:?}");
-            match verge_tray_action {
-                TrayAction::SystemProxy => {
-                    let _ = feat::toggle_system_proxy().await;
-                }
-                TrayAction::TunMode => {
-                    let _ = feat::toggle_tun_mode(None).await;
-                }
-                TrayAction::MainWindow => {
-                    if !lightweight::exit_lightweight_mode().await {
-                        WindowManager::show_main_window().await;
-                    };
-                }
-                // tray_menu 模式下菜单由系统原生展示（见 set_show_menu_on_left_click），
-                // 左键点击事件无需额外处理
-                TrayAction::TrayMenu => {}
-                TrayAction::Unknown => {
-                    logging!(warn, Type::Tray, "invalid tray event: {}", verge_tray_event);
-                }
-            };
-        });
+        #[cfg(target_os = "macos")]
+        {
+            let app_handle = tray_icon.app_handle().clone();
+            toggle_tray_popover(&app_handle, rect);
+            return;
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (tray_icon, rect);
+            AsyncHandler::spawn(|| async move {
+                let verge = Config::verge().await.data_arc();
+                let verge_tray_event = verge.tray_event.clone().unwrap_or_else(|| "main_window".into());
+                let verge_tray_action = TrayAction::from(verge_tray_event.as_str());
+                logging!(debug, Type::Tray, "tray event: {verge_tray_action:?}");
+                match verge_tray_action {
+                    TrayAction::SystemProxy => {
+                        let _ = feat::toggle_system_proxy().await;
+                    }
+                    TrayAction::TunMode => {
+                        let _ = feat::toggle_tun_mode(None).await;
+                    }
+                    TrayAction::MainWindow => {
+                        if !lightweight::exit_lightweight_mode().await {
+                            WindowManager::show_main_window().await;
+                        };
+                    }
+                    TrayAction::TrayMenu => {}
+                    TrayAction::Unknown => {
+                        logging!(warn, Type::Tray, "invalid tray event: {}", verge_tray_event);
+                    }
+                };
+            });
+        }
     }
 }
 

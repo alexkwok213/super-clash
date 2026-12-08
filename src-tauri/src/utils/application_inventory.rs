@@ -26,6 +26,21 @@ pub(crate) struct InstalledApplication {
 }
 
 pub(crate) async fn installed_applications(include_icons: bool) -> anyhow::Result<Vec<InstalledApplication>> {
+    #[cfg(target_os = "macos")]
+    {
+        static MACOS_CACHE: tokio::sync::Mutex<Option<(Instant, bool, Vec<InstalledApplication>)>> =
+            tokio::sync::Mutex::const_new(None);
+        let mut cache = MACOS_CACHE.lock().await;
+        if let Some((time, cached_icons, apps)) = &*cache
+            && time.elapsed() < Duration::from_secs(300)
+            && (*cached_icons || !include_icons)
+        {
+            return Ok(apps.clone());
+        }
+        let apps = tokio::task::spawn_blocking(move || macos::installed_applications(include_icons)).await?;
+        *cache = Some((Instant::now(), include_icons, apps.clone()));
+        Ok(apps)
+    }
     #[cfg(windows)]
     {
         let script = concat!(
@@ -39,10 +54,6 @@ pub(crate) async fn installed_applications(include_icons: bool) -> anyhow::Resul
             let script = format!("$skipApplicationIcons = $true; {script}");
             run_application_script(&script, &[]).await
         }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Ok(tokio::task::spawn_blocking(move || macos::installed_applications(include_icons)).await?)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {

@@ -36,6 +36,23 @@ beforeEach(() => {
 afterEach(() => unsubscribe())
 
 describe('group delay completion', () => {
+  test('preserves full group names in a shared delay snapshot', () => {
+    const names = ['🌐 Global Smart', 'Backup :: Group', 'Backup']
+    const key = JSON.stringify(names)
+    const snapshot = delayManager.groupsDelays(key)
+
+    expect([...snapshot.keys()]).toEqual(names)
+    expect(delayManager.groupsDelays(key)).toBe(snapshot)
+  })
+
+  test('keeps separate measurements when group or node names contain separators', () => {
+    delayManager.setDelay('Node', 'Backup::Test', 31)
+    delayManager.setDelay('Test::Node', 'Backup', 74)
+
+    expect(delayManager.getDelay('Node', 'Backup::Test')).toBe(31)
+    expect(delayManager.getDelay('Test::Node', 'Backup')).toBe(74)
+  })
+
   test('notifies once after a batch settles', async () => {
     const proxies = Array.from({ length: 6 }, (_, index) => node(`n${index}`))
 

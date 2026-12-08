@@ -6,13 +6,14 @@ import {
   RouteOutlined,
   VerifiedOutlined,
 } from '@mui/icons-material'
-import { Button, Switch } from '@mui/material'
-import { useInterval, useLockFn, useUnmountedRef } from 'ahooks'
+import { Box, Button, Switch } from '@mui/material'
+import { useInterval, useLockFn } from 'ahooks'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { BasePage } from '@/components/base'
+import { PulseSubNav } from '@/components/layout/sub-nav-tabs'
 import { readHeadState } from '@/components/proxy/use-head-state'
 import { DEFAULT_TEST_LIST } from '@/components/test/default-tests'
 import { TestViewer, type TestViewerRef } from '@/components/test/test-viewer'
@@ -121,9 +122,6 @@ function LatencyPanel({
           {t('tests.dashboard.run')}
         </Button>
       </div>
-      <p>
-        {t(routes ? 'tests.dashboard.routeHint' : 'tests.dashboard.siteHint')}
-      </p>
       <div className="monitor-summary" aria-live="polite">
         <div>
           <small>{t('tests.dashboard.mean')}</small>
@@ -216,7 +214,6 @@ export default function DashboardPage() {
     Object.fromEntries(lastMeasurements),
   )
   const [busy, setBusy] = useState(false)
-  const unmountedRef = useUnmountedRef()
   const services = useServiceTests()
   const checked = services.items.filter(
     (item) => !item.pending && item.status !== 'Pending',
@@ -285,7 +282,7 @@ export default function DashboardPage() {
     setBusy(true)
     const queue = [...targets]
     const worker = async () => {
-      while (queue.length && !unmountedRef.current) {
+      while (queue.length) {
         const target = queue.shift()!
         const prior = lastMeasurements.get(target.key)?.history ?? []
         setSamples((prev) => ({
@@ -293,7 +290,6 @@ export default function DashboardPage() {
           [target.key]: { delay: -2, time: '', history: prior },
         }))
         const delay = await target.measure().catch(() => 1e6)
-        if (unmountedRef.current) return
         const value =
           classifyDelay(delay, target.timeout) === 'measured' ? delay : 0
         const sample = {
@@ -310,7 +306,7 @@ export default function DashboardPage() {
         Array.from({ length: Math.min(6, targets.length) }, worker),
       )
     } finally {
-      if (!unmountedRef.current) setBusy(false)
+      setBusy(false)
     }
   })
   const measureAll = () => run([...sites, ...routes])
@@ -323,35 +319,21 @@ export default function DashboardPage() {
   const latencyProps = { samples, run, busy }
   return (
     <BasePage
-      title={t('layout.components.navigation.tabs.dashboard')}
+      title={<PulseSubNav />}
       header={
-        <Button
-          variant="contained"
-          size="small"
-          startIcon={<RefreshRounded />}
-          disabled={
-            busy ||
-            services.busy ||
-            services.loading ||
-            !(routes.length || sites.length || services.items.length)
-          }
-          onClick={() => {
-            void measureAll()
-            if (services.items.length) void services.checkAll()
-          }}
-        >
-          {t(
-            busy || services.busy
-              ? 'tests.dashboard.testing'
-              : 'tests.dashboard.all',
-          )}
-        </Button>
-      }
-    >
-      <main className="dashboard">
-        <div className="monitor-intro">
-          <p>{t('tests.dashboard.intro')}</p>
-          <label>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+          <Box
+            component="label"
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 0.5,
+              fontSize: '0.8rem',
+              color: 'var(--text-secondary)',
+              cursor: 'pointer',
+              userSelect: 'none',
+            }}
+          >
             {t('tests.dashboard.auto')}
             <Switch
               size="small"
@@ -361,8 +343,32 @@ export default function DashboardPage() {
                 if (enabled) void measureAll()
               }}
             />
-          </label>
-        </div>
+          </Box>
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<RefreshRounded />}
+            disabled={
+              busy ||
+              services.busy ||
+              services.loading ||
+              !(routes.length || sites.length || services.items.length)
+            }
+            onClick={() => {
+              void measureAll()
+              if (services.items.length) void services.checkAll()
+            }}
+          >
+            {t(
+              busy || services.busy
+                ? 'tests.dashboard.testing'
+                : 'tests.dashboard.all',
+            )}
+          </Button>
+        </Box>
+      }
+    >
+      <main className="dashboard">
         <div className="latency-panels">
           <LatencyPanel kind="routes" targets={routes} {...latencyProps}>
             <select
@@ -407,7 +413,6 @@ export default function DashboardPage() {
               {t('tests.dashboard.check')}
             </Button>
           </div>
-          <p>{t('tests.dashboard.serviceHint')}</p>
           {services.loadFailed ? (
             <p role="alert">
               {t('tests.dashboard.loadFailed')}{' '}

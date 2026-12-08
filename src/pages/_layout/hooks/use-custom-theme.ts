@@ -9,6 +9,9 @@ import { useEffect, useMemo } from 'react'
 import { useVerge } from '@/hooks/use-verge'
 import { defaultDarkTheme, defaultTheme } from '@/pages/_theme'
 import { useSetThemeMode, useThemeMode } from '@/services/states'
+import getSystem from '@/utils/get-system'
+
+const IS_MACOS = getSystem() === 'macos'
 
 const CSS_INJECTION_SCOPE_ROOT = '[data-css-injection-root]'
 const CSS_INJECTION_SCOPE_LIMIT =
@@ -71,7 +74,15 @@ export const useCustomTheme = () => {
   const { theme_mode, theme_setting } = verge ?? {}
   const mode = useThemeMode()
   const setMode = useSetThemeMode()
-  const userBackgroundImage = theme_setting?.background_image || ''
+  const themeSettingKey = JSON.stringify(theme_setting ?? null)
+  const stableThemeSetting = useMemo(
+    () =>
+      themeSettingKey === 'null'
+        ? undefined
+        : (JSON.parse(themeSettingKey) as IVergeConfig['theme_setting']),
+    [themeSettingKey],
+  )
+  const userBackgroundImage = stableThemeSetting?.background_image || ''
   const hasUserBackground = !!userBackgroundImage
 
   useEffect(() => {
@@ -142,7 +153,7 @@ export const useCustomTheme = () => {
   }, [mode, appWindow, theme_mode])
 
   const theme = useMemo(() => {
-    const setting = theme_setting || {}
+    const setting = stableThemeSetting || {}
     const dt = mode === 'light' ? defaultTheme : defaultDarkTheme
     let muiTheme: MuiTheme
 
@@ -199,19 +210,106 @@ export const useCustomTheme = () => {
       })
     }
 
+    const isLight = mode === 'light'
     const rootEle = document.documentElement
     if (rootEle) {
-      const backgroundColor = dt.background_color
-      const selectColor = mode === 'light' ? '#f5f5f5' : '#3E3E3E'
-      const scrollColor = mode === 'light' ? '#90939980' : '#555555'
-      const dividerColor =
-        mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.06)'
-      rootEle.style.setProperty('--divider-color', dividerColor)
-      rootEle.style.setProperty('--background-color', backgroundColor)
+      const canvasBg =
+        IS_MACOS && !hasUserBackground ? 'transparent' : dt.background_color
+      const selectColor = isLight
+        ? 'rgba(15, 23, 42, 0.05)'
+        : 'rgba(255, 255, 255, 0.08)'
+      const scrollColor = isLight
+        ? 'rgba(15, 23, 42, 0.16)'
+        : 'rgba(255, 255, 255, 0.2)'
+      const hairline = isLight
+        ? 'rgba(15, 23, 42, 0.085)'
+        : 'rgba(255, 255, 255, 0.105)'
+      const hairlineStrong = isLight
+        ? 'rgba(15, 23, 42, 0.15)'
+        : 'rgba(255, 255, 255, 0.19)'
+      const surfacePanel = IS_MACOS
+        ? isLight
+          ? 'rgba(255, 255, 255, 0.58)'
+          : 'rgba(26, 30, 42, 0.5)'
+        : isLight
+          ? '#FFFFFF'
+          : '#16181D'
+      const surfaceElevated = IS_MACOS
+        ? isLight
+          ? 'rgba(255, 255, 255, 0.78)'
+          : 'rgba(38, 44, 60, 0.66)'
+        : isLight
+          ? '#FFFFFF'
+          : '#1E2128'
+      const surfaceSubtle = isLight
+        ? 'rgba(15, 23, 42, 0.045)'
+        : 'rgba(255, 255, 255, 0.06)'
+      const surfaceHover = isLight
+        ? 'rgba(15, 23, 42, 0.075)'
+        : 'rgba(255, 255, 255, 0.105)'
+      const glassCapsule = isLight
+        ? 'rgba(255, 255, 255, 0.52)'
+        : 'rgba(24, 28, 40, 0.52)'
+      const glassLens = isLight
+        ? 'linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(245, 248, 255, 0.86) 100%)'
+        : 'linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.1) 100%)'
+      const glassRim = isLight
+        ? 'inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 0 -0.5px 0 rgba(15, 23, 42, 0.04)'
+        : 'inset 0 1px 0 rgba(255, 255, 255, 0.18), inset 0 -0.5px 0 rgba(0, 0, 0, 0.35)'
+      const glassDepth = isLight
+        ? '0 10px 30px -14px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.04)'
+        : '0 18px 44px -16px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.3)'
+      const glassSpecular = isLight
+        ? 'rgba(255, 255, 255, 0.72)'
+        : 'rgba(130, 195, 255, 0.2)'
+
+      rootEle.classList.toggle('is-macos', IS_MACOS)
+      rootEle.setAttribute('data-theme', mode)
+      rootEle.style.setProperty('--surface-canvas', canvasBg)
+      rootEle.style.setProperty('--surface-panel', surfacePanel)
+      rootEle.style.setProperty('--surface-elevated', surfaceElevated)
+      rootEle.style.setProperty('--surface-subtle', surfaceSubtle)
+      rootEle.style.setProperty('--surface-hover', surfaceHover)
+      rootEle.style.setProperty('--glass-blur', 'blur(28px) saturate(195%)')
       rootEle.style.setProperty(
-        '--card-surface',
-        mode === 'light' ? '#ffffff' : '#2c2c2e',
+        '--glass-blur-heavy',
+        'blur(40px) saturate(210%)',
       )
+      rootEle.style.setProperty('--glass-capsule', glassCapsule)
+      rootEle.style.setProperty('--glass-lens', glassLens)
+      rootEle.style.setProperty('--glass-rim', glassRim)
+      rootEle.style.setProperty('--glass-depth', glassDepth)
+      rootEle.style.setProperty('--glass-specular', glassSpecular)
+      rootEle.style.setProperty('--hairline', hairline)
+      rootEle.style.setProperty('--hairline-strong', hairlineStrong)
+      rootEle.style.setProperty('--text-primary', muiTheme.palette.text.primary)
+      rootEle.style.setProperty(
+        '--text-secondary',
+        muiTheme.palette.text.secondary,
+      )
+      rootEle.style.setProperty(
+        '--text-tertiary',
+        isLight ? '#86868B' : '#7A8191',
+      )
+      rootEle.style.setProperty('--status-ok', isLight ? '#059669' : '#34D399')
+      rootEle.style.setProperty(
+        '--status-warn',
+        isLight ? '#F59E0B' : '#FBBF24',
+      )
+      rootEle.style.setProperty('--status-err', isLight ? '#EF4444' : '#FF453A')
+      rootEle.style.setProperty(
+        '--accent-cyan',
+        isLight ? '#0284C7' : '#38BDF8',
+      )
+      rootEle.style.setProperty('--divider-color', hairline)
+      rootEle.style.setProperty('--background-color', canvasBg)
+      rootEle.style.setProperty('--card-surface', surfacePanel)
+      rootEle.style.setProperty('--glass-surface', surfacePanel)
+      rootEle.style.setProperty('--glass-surface-hover', surfaceElevated)
+      rootEle.style.setProperty('--glass-border', hairline)
+      rootEle.style.setProperty('--glass-outline', hairline)
+      rootEle.style.setProperty('--glass-shadow', glassDepth)
+      rootEle.style.setProperty('--sidebar-surface', canvasBg)
       rootEle.style.setProperty(
         '--secondary-text',
         muiTheme.palette.text.secondary,
@@ -231,16 +329,10 @@ export const useCustomTheme = () => {
       )
       rootEle.style.setProperty(
         '--window-border-color',
-        mode === 'light' ? '#cccccc' : '#1E1E1E',
+        isLight ? 'rgba(0, 0, 0, 0.08)' : 'rgba(255, 255, 255, 0.09)',
       )
-      rootEle.style.setProperty(
-        '--scrollbar-bg',
-        mode === 'light' ? '#f1f1f1' : '#2E303D',
-      )
-      rootEle.style.setProperty(
-        '--scrollbar-thumb',
-        mode === 'light' ? '#c1c1c1' : '#555555',
-      )
+      rootEle.style.setProperty('--scrollbar-bg', 'transparent')
+      rootEle.style.setProperty('--scrollbar-thumb', scrollColor)
       rootEle.style.setProperty(
         '--user-background-image',
         hasUserBackground ? `url('${userBackgroundImage}')` : 'none',
@@ -262,7 +354,7 @@ export const useCustomTheme = () => {
     if (!styleElement) {
       styleElement = document.createElement('style')
       styleElement.id = 'verge-theme'
-      document.head.appendChild(styleElement!)
+      document.head.appendChild(styleElement)
     }
 
     if (styleElement) {
@@ -272,24 +364,28 @@ export const useCustomTheme = () => {
       }
       const effectiveInjectedCss = scopedCss ?? setting.css_injection ?? ''
       const globalStyles = `
-        /* 修复滚动条样式 */
         ::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
-          background-color: var(--scrollbar-bg);
+          width: 6px;
+          height: 6px;
+          background-color: transparent;
         }
         ::-webkit-scrollbar-thumb {
           background-color: var(--scrollbar-thumb);
-          border-radius: 4px;
+          border-radius: 999px;
         }
         ::-webkit-scrollbar-thumb:hover {
-          background-color: ${mode === 'light' ? '#a1a1a1' : '#666666'};
+          background-color: ${isLight ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.3)'};
         }
 
-        /* 背景图处理 */
+        html, body {
+          background-color: ${IS_MACOS && !hasUserBackground ? 'transparent' : 'var(--surface-canvas)'};
+        }
+
         body {
           font-family: ${dt.font_family};
-          background-color: var(--background-color);
+          color: var(--text-primary);
+          font-variant-numeric: tabular-nums;
+          -webkit-font-smoothing: antialiased;
           ${
             hasUserBackground
               ? `
@@ -304,31 +400,43 @@ export const useCustomTheme = () => {
           }
         }
 
-        /* 修复可能的白色边框 */
         .MuiPaper-root {
-          border-color: var(--window-border-color) !important;
+          border-color: var(--hairline) !important;
         }
 
-        /* 确保模态框和对话框也使用暗色主题 */
-        .MuiDialog-paper {
-          background-color: var(--card-surface) !important;
+        .MuiDialog-paper,
+        .MuiMenu-paper,
+        .MuiPopover-paper {
+          background-color: ${isLight ? 'rgba(252, 253, 255, 0.76)' : 'rgba(22, 26, 38, 0.74)'} !important;
+          backdrop-filter: blur(36px) saturate(200%);
+          -webkit-backdrop-filter: blur(36px) saturate(200%);
+          border: 1px solid var(--hairline) !important;
+          border-radius: 18px !important;
+          box-shadow: var(--glass-rim), var(--glass-depth) !important;
         }
 
-        /* 移除可能的白色点或线条 */
-        * {
-          box-shadow: none !important;
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+          }
         }
+
         :focus-visible {
           outline: 2px solid var(--primary-main) !important;
           outline-offset: -2px;
         }
       `
 
-      styleElement.innerHTML = effectiveInjectedCss + globalStyles
+      const nextCss = effectiveInjectedCss + globalStyles
+      if (styleElement.textContent !== nextCss) {
+        styleElement.textContent = nextCss
+      }
     }
 
     return muiTheme
-  }, [mode, theme_setting, userBackgroundImage, hasUserBackground])
+  }, [mode, stableThemeSetting, userBackgroundImage, hasUserBackground])
 
   useEffect(() => {
     const id = setTimeout(() => {

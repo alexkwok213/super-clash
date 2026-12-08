@@ -16,6 +16,7 @@ import {
   VirtualList,
   type VirtualListHandle,
 } from '@/components/base'
+import { PulseSubNav } from '@/components/layout/sub-nav-tabs'
 import LogItem from '@/components/log/log-item'
 import { useClashLog } from '@/hooks/use-clash-log'
 import { useLogData } from '@/hooks/use-log-data'
@@ -90,7 +91,7 @@ const LogPage = () => {
   return (
     <BasePage
       full
-      title={t('logs.page.title')}
+      title={<PulseSubNav />}
       contentStyle={{
         height: '100%',
         display: 'flex',

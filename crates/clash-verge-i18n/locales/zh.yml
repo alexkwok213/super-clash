@@ -60,33 +60,33 @@ launchGuard:
   move: 移动
   ok: 好
 tray:
-  dashboard: 仪表板
-  ruleMode: 规则模式
-  globalMode: 全局模式
-  directMode: 直连模式
-  outboundModes: 出站模式
-  rule: 规则
+  dashboard: 打开 Super Clash
+  ruleMode: 智能分流
+  globalMode: 全局加速
+  directMode: 暂不加速
+  outboundModes: 连接模式
+  rule: 智能
   direct: 直连
   global: 全局
-  profiles: 订阅
-  proxies: 代理
-  systemProxy: 系统代理
-  tunMode: TUN 模式
-  closeAllConnections: 关闭所有连接
-  lightweightMode: 轻量模式
-  copyEnv: 复制环境变量
-  confDir: 配置目录
-  coreDir: 内核目录
-  logsDir: 日志目录
-  openDir: 打开目录
-  appLog: 应用日志
-  coreLog: 内核日志
-  restartClash: 重启 Clash 内核
-  restartApp: 重启应用
-  vergeVersion: Verge 版本
-  more: 更多
-  exit: 退出
+  profiles: 我的订阅
+  proxies: 切换线路
+  systemProxy: 智能加速
+  tunMode: 全应用接管
+  closeAllConnections: 断开当前连接
+  lightweightMode: 极简后台模式
+  copyEnv: 复制终端代理命令
+  confDir: 配置文件夹
+  coreDir: 核心程序目录
+  logsDir: 日志文件夹
+  openDir: 配置与日志
+  appLog: 查看应用日志
+  coreLog: 查看核心日志
+  restartClash: 重启加速服务
+  restartApp: 重启 Super Clash
+  vergeVersion: 关于 Super Clash
+  more: 高级维护
+  exit: 退出 Super Clash
   tooltip:
-    systemProxy: 系统代理
-    tun: TUN
+    systemProxy: 智能加速
+    tun: 全应用接管
     profile: 订阅

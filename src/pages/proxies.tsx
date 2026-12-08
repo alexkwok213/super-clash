@@ -1,5 +1,5 @@
 import { LanOutlined, LanRounded, WarningRounded } from '@mui/icons-material'
-import { Box, Button, ButtonGroup, Typography } from '@mui/material'
+import { Box, Button, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,6 +7,7 @@ import { Link } from 'react-router'
 
 import { BaseDialog, BasePage, TooltipIcon } from '@/components/base'
 import { MoreControls } from '@/components/base/more-controls'
+import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
 import { SmartRoutePanel } from '@/components/network/smart-route-panel'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
@@ -162,37 +163,89 @@ const ProxyPage = () => {
         isChainMode ? (
           <Box
             component="span"
-            data-tauri-drag-region="true"
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75 }}
+            data-tauri-drag-region="false"
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}
           >
-            {t('proxies.page.title.chainMode')}
-            <TooltipIcon
-              title={chainWarning}
-              icon={WarningRounded}
-              color="warning"
-              sx={{ p: 0.25 }}
-            />
+            <RoutingSubNav />
+            <Box
+              component="span"
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.5,
+                fontSize: '0.78rem',
+                fontWeight: 560,
+                color: 'var(--status-warn)',
+              }}
+            >
+              {t('proxies.page.title.chainMode')}
+              <TooltipIcon
+                title={chainWarning}
+                icon={WarningRounded}
+                color="warning"
+                sx={{ p: 0.25 }}
+              />
+            </Box>
           </Box>
         ) : (
-          t('proxies.page.title.default')
+          <RoutingSubNav />
         )
       }
       header={
         <MoreControls>
           <ProviderButton />
 
-          <ButtonGroup size="small">
-            {MODES.map((mode) => (
-              <Button
-                key={mode}
-                variant={mode === curMode ? 'contained' : 'outlined'}
-                onClick={() => onChangeMode(mode)}
-                sx={{ textTransform: 'capitalize' }}
-              >
-                {t(`proxies.page.modes.${mode}`)}
-              </Button>
-            ))}
-          </ButtonGroup>
+          <Box
+            role="tablist"
+            aria-label="代理模式"
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              p: '3px',
+              borderRadius: '999px',
+              bgcolor: 'var(--glass-capsule)',
+              backdropFilter: 'var(--glass-blur)',
+              WebkitBackdropFilter: 'var(--glass-blur)',
+              border: '1px solid var(--hairline)',
+              boxShadow: 'var(--glass-rim)',
+            }}
+          >
+            {MODES.map((mode) => {
+              const active = mode === curMode
+              return (
+                <Button
+                  key={mode}
+                  role="tab"
+                  aria-selected={active}
+                  size="small"
+                  onClick={() => onChangeMode(mode)}
+                  sx={{
+                    minWidth: 0,
+                    height: 26,
+                    px: 1.6,
+                    py: 0,
+                    borderRadius: '999px',
+                    textTransform: 'capitalize',
+                    fontSize: '0.8rem',
+                    fontWeight: active ? 620 : 500,
+                    color: active
+                      ? 'var(--text-primary)'
+                      : 'var(--text-secondary)',
+                    background: active ? 'var(--glass-lens)' : 'transparent',
+                    boxShadow: active
+                      ? 'var(--glass-rim), 0 2px 8px -2px rgba(0, 0, 0, 0.18)'
+                      : 'none',
+                    '&:hover': {
+                      background: active ? 'var(--glass-lens)' : 'transparent',
+                      color: 'var(--text-primary)',
+                    },
+                  }}
+                >
+                  {t(`proxies.page.modes.${mode}`)}
+                </Button>
+              )
+            })}
+          </Box>
 
           <Button
             size="small"
@@ -212,39 +265,41 @@ const ProxyPage = () => {
         </MoreControls>
       }
     >
-      {!isChainMode && (
+      {!isChainMode && !current && profiles && !profileError && (
         <Box
           sx={{
             mx: 2,
-            my: 1,
+            mt: 1.25,
+            mb: 0.75,
+            px: 1.75,
+            py: 1,
+            borderRadius: '10px',
+            bgcolor: 'var(--surface-panel)',
+            border: '1px solid var(--hairline)',
             display: 'flex',
             flexWrap: 'wrap',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: 1,
           }}
         >
           <Typography color="text.secondary" variant="body2">
-            {t(
-              !current && profiles && !profileError
-                ? 'proxies.page.hint.noProfile'
-                : curMode === 'direct'
-                  ? 'proxies.page.hint.direct'
-                  : 'proxies.page.hint.select',
-            )}
+            {t('proxies.page.hint.noProfile')}
           </Typography>
-          {!current && profiles && !profileError && (
-            <Button
-              size="small"
-              component={Link}
-              to={navigationItems.profiles.path}
-            >
-              {t('home.page.daily.profile')}
-            </Button>
-          )}
+          <Button
+            size="small"
+            variant="contained"
+            component={Link}
+            to={navigationItems.profiles.path}
+          >
+            {t('home.page.daily.profile')}
+          </Button>
         </Box>
       )}
       {!isChainMode && current?.uid && curMode === 'rule' && (
-        <SmartRoutePanel key={current.uid} profile={current.uid} />
+        <Box sx={{ pt: 1.25 }}>
+          <SmartRoutePanel key={current.uid} profile={current.uid} />
+        </Box>
       )}
       <Box sx={{ flex: 1, minHeight: 0 }}>
         <ProxyGroups

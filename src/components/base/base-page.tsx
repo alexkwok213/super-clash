@@ -16,22 +16,26 @@ export const BasePage: React.FC<Props> = (props) => {
   return (
     <BaseErrorBoundary>
       <div className="base-page">
-        <header data-tauri-drag-region="true" style={{ userSelect: 'none' }}>
-          <Typography
-            component="h1"
-            sx={{ fontSize: '20px', fontWeight: '700 ' }}
-            data-tauri-drag-region="true"
-          >
-            {title}
-          </Typography>
+        <header style={{ userSelect: 'none' }}>
+          {typeof title === 'string' ? (
+            <Typography
+              component="h1"
+              sx={{
+                fontSize: '0.96rem',
+                fontWeight: 620,
+                letterSpacing: '-0.02em',
+              }}
+            >
+              {title}
+            </Typography>
+          ) : (
+            <div>{title}</div>
+          )}
 
           {header}
         </header>
 
-        <div
-          className={full ? 'base-container no-padding' : 'base-container'}
-          style={{ backgroundColor: 'var(--background-color)' }}
-        >
+        <div className={full ? 'base-container no-padding' : 'base-container'}>
           <section>
             <div className="base-content" style={contentStyle}>
               {children}

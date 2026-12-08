@@ -50,6 +50,8 @@ export const networkRoutesQuery = {
 export const installedApplicationsQuery = {
   queryKey: ['installedApplications'],
   queryFn: listInstalledApplications,
+  staleTime: 300_000,
+  refetchOnWindowFocus: false,
   retry: false,
 } as const
 

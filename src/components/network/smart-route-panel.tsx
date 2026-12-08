@@ -82,37 +82,45 @@ export function SmartRoutePanel({ profile }: { profile: string }) {
     <>
       <Stack
         direction="row"
-        spacing={1.5}
+        spacing={1.25}
         sx={{
           alignItems: 'center',
-          mx: 1,
-          mb: 1.25,
-          p: 1.5,
-          borderRadius: 3,
-          bgcolor: 'var(--card-surface)',
+          mx: 1.5,
+          mb: 1,
+          px: 1.75,
+          py: 1,
+          borderRadius: '16px',
+          background: 'var(--surface-panel)',
+          backdropFilter: 'var(--glass-blur)',
+          WebkitBackdropFilter: 'var(--glass-blur)',
+          border: '1px solid var(--hairline)',
+          boxShadow: 'var(--glass-rim)',
         }}
       >
+        <AutoModeRounded
+          sx={{
+            fontSize: 18,
+            color: saved ? 'var(--primary-main)' : 'var(--text-secondary)',
+            flexShrink: 0,
+          }}
+        />
         <Box
           sx={{
-            display: { xs: 'none', sm: 'grid' },
-            placeItems: 'center',
-            width: 40,
-            height: 40,
-            borderRadius: 3,
-            color: 'primary.main',
-            bgcolor: 'action.selected',
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            alignItems: 'baseline',
+            gap: 1,
+            flexWrap: 'wrap',
           }}
         >
-          <AutoModeRounded />
-        </Box>
-        <Box sx={{ flex: 1, minWidth: 0 }}>
-          <Typography sx={{ fontWeight: 650 }}>
+          <Typography sx={{ fontSize: '0.84375rem', fontWeight: 600 }}>
             智能选线{saved && ' · ' + smartRegionLabel(saved.region)}
           </Typography>
           <Typography
             variant="body2"
             color="text.secondary"
-            sx={{ overflowWrap: 'anywhere' }}
+            sx={{ fontSize: '0.78rem', overflowWrap: 'anywhere' }}
           >
             {loadError
               ? '无法读取选线设置，请稍后重试。'
@@ -126,7 +134,7 @@ export function SmartRoutePanel({ profile }: { profile: string }) {
                       ? '当前 ' + current
                       : '自动测速中'
                     : '没有符合条件的线路，已暂停')
-                : '指定地区和用途，自动挑选延迟最低的线路。'}
+                : '按地区和用途自动挑选最低延迟线路'}
           </Typography>
         </Box>
         <Button

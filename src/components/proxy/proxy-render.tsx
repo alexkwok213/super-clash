@@ -18,7 +18,6 @@ import { useTranslation } from 'react-i18next'
 
 import { useIconCache } from '@/hooks/use-icon-cache'
 import { useVerge } from '@/hooks/use-verge'
-import { useThemeMode } from '@/services/states'
 import type { ResolvedProxyMember } from '@/types/proxy-view'
 
 import { ProxyGroupHeaderBlock } from './proxy-group-header-block'
@@ -60,9 +59,6 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
   const enable_group_icon = verge?.enable_group_icon ?? true
   const toolsOnLeft = verge?.proxy_group_tools_position === 'left'
   const headerId = useId()
-  const mode = useThemeMode()
-  const isDark = mode === 'dark'
-  const itembackgroundcolor = isDark ? '#282A36' : '#ffffff'
   const iconCachePath = useIconCache({
     icon: group.icon,
     cacheKey: group.name.replaceAll(' ', ''),
@@ -220,19 +216,25 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     )
 
     return (
-      <div style={{ padding: '4px 8px' }}>
+      <div style={{ padding: '4px 10px' }}>
         <ListItemButton
           dense
           sx={{
+            background: 'var(--surface-panel)',
+            backdropFilter: 'blur(16px) saturate(160%)',
+            WebkitBackdropFilter: 'blur(16px) saturate(160%)',
+            border: '1px solid var(--hairline)',
+            borderRadius: '14px',
+            height: '100%',
             boxShadow:
               stickyed && headState?.open
-                ? '0 4px 8px rgba(0, 0, 0, 0.2) !important'
-                : undefined,
-          }}
-          style={{
-            background: itembackgroundcolor,
-            height: '100%',
-            borderRadius: '8px',
+                ? 'var(--glass-rim), var(--glass-depth)'
+                : 'var(--glass-rim)',
+            transition: 'background-color 0.15s ease, border-color 0.15s ease',
+            '&:hover': {
+              background: 'var(--surface-elevated)',
+              borderColor: 'var(--hairline-strong)',
+            },
           }}
           onClick={() => {
             if (headState?.open) {
@@ -304,10 +306,10 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     return (
       <Box
         sx={{
-          height: 56,
+          height: 64,
           display: 'grid',
           my: 0.5,
-          gap: 1,
+          gap: 1.1,
           px: 2,
           gridTemplateColumns: `repeat(${item.col! || 2}, 1fr)`,
         }}
@@ -321,29 +323,30 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
 })
 
 const StyledPrimary = styled('span')`
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.5;
+  font-size: 15.5px;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 `
 const StyledSubtitle = styled('span')`
-  font-size: 13px;
+  font-size: 12.5px;
   overflow: hidden;
   color: text.secondary;
   text-overflow: ellipsis;
   white-space: nowrap;
 `
 
-const StyledTypeBox = styled(Box)(({ theme }) => ({
+const StyledTypeBox = styled(Box)(() => ({
   display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: alpha(theme.palette.primary.main, 0.5),
-  color: alpha(theme.palette.primary.main, 0.8),
-  borderRadius: 4,
-  fontSize: 10,
-  padding: '0 4px',
+  backgroundColor: 'var(--surface-subtle)',
+  color: 'var(--text-secondary)',
+  borderRadius: 5,
+  fontSize: 10.5,
+  fontWeight: 560,
+  padding: '1px 6px',
   lineHeight: 1.5,
   marginRight: '8px',
 }))

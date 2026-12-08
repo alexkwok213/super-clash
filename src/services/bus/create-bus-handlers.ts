@@ -68,8 +68,6 @@ export const createEventBus = (deps: BusHandlerDeps) => {
         'getClashInfo',
         'getClashMode',
         'getRuntimeConfig',
-        'getRules',
-        'getRuleProviders',
       ]),
     'verge://refresh-verge-config': () =>
       deps.revalidateKeys(['getVergeConfig', 'getSystemProxy', 'getAutoProxy']),

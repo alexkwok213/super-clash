@@ -1,19 +1,17 @@
 import { Paper, ThemeProvider } from '@mui/material'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Outlet, useNavigate } from 'react-router'
 
 import { BaseErrorBoundary } from '@/components/base'
-import { LayoutSidebar } from '@/components/layout/layout-sidebar'
+import { CommandPalette } from '@/components/layout/command-palette'
 import { NoticeManager } from '@/components/layout/notice-manager'
 import { ServiceMigrationDialog } from '@/components/layout/service-migration-dialog'
 import { SysproxyPrivilegeDialog } from '@/components/layout/sysproxy-privilege-dialog'
-import {
-  WindowControls,
-  WindowResizeHandles,
-} from '@/components/layout/window-controller'
+import { TopNavBar } from '@/components/layout/top-nav-bar'
+import { WindowResizeHandles } from '@/components/layout/window-controller'
 import { UpdateViewer } from '@/components/setting/mods/update-viewer'
 import { useI18n } from '@/hooks/use-i18n'
 import { supportsAppUpdates } from '@/hooks/use-update'
@@ -55,26 +53,10 @@ const Layout = () => {
   const { theme } = useCustomTheme()
   const { verge } = useVerge()
   const { language } = verge ?? {}
-  const navCollapsed = verge?.collapse_navbar ?? false
   const { switchLanguage } = useI18n()
   const navigate = useNavigate()
   const themeReady = useMemo(() => Boolean(theme), [theme])
-  const windowControlsRef = useRef<any>(null)
   const { decorated } = useWindowDecorations()
-
-  const customTitlebar = useMemo(
-    () =>
-      decorated === false ? (
-        <div className="the_titlebar">
-          <div
-            className="the_titlebar-drag-region"
-            data-tauri-drag-region="true"
-          />
-          <WindowControls ref={windowControlsRef} />
-        </div>
-      ) : null,
-    [decorated],
-  )
 
   useLoadingOverlay(themeReady)
 
@@ -106,12 +88,17 @@ const Layout = () => {
         style={{
           width: '100vw',
           height: '100vh',
-          background: mode === 'light' ? '#fff' : '#181a1b',
+          background:
+            OS === 'macos'
+              ? 'transparent'
+              : mode === 'light'
+                ? '#F5F5F7'
+                : '#0D0E11',
           transition: 'background 0.2s',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: mode === 'light' ? '#333' : '#fff',
+          color: mode === 'light' ? '#1D1D1F' : '#F5F5F7',
         }}
       ></div>
     )
@@ -120,33 +107,15 @@ const Layout = () => {
   return (
     <ThemeProvider theme={theme}>
       <ApplicationRunHistory />
-      {/* 左侧底部窗口控制按钮 */}
+      <CommandPalette />
       <NoticeManager position={verge?.notice_position} />
       <ServiceMigrationDialog />
       <SysproxyPrivilegeDialog />
       {supportsAppUpdates && <UpdateViewer />}
-      <div
-        style={{
-          animation: 'fadeIn 0.5s',
-          WebkitAnimation: 'fadeIn 0.5s',
-        }}
-      />
-      <style>
-        {`
-            @keyframes fadeIn {
-              from { opacity: 0; }
-              to { opacity: 1; }
-            }
-          `}
-      </style>
       <Paper
         square
         elevation={0}
-        className={`${OS} layout${navCollapsed ? ' layout--nav-collapsed' : ''}`}
-        style={{
-          borderTopLeftRadius: '0px',
-          borderTopRightRadius: '0px',
-        }}
+        className={`${OS} layout`}
         onContextMenu={(e) => {
           if (
             OS === 'windows' &&
@@ -159,7 +128,9 @@ const Layout = () => {
           }
         }}
         sx={[
-          ({ palette }) => ({ bgcolor: palette.background.paper }),
+          () => ({
+            bgcolor: OS === 'macos' ? 'transparent' : 'var(--surface-canvas)',
+          }),
           OS === 'linux'
             ? {
                 borderRadius: '8px',
@@ -170,20 +141,12 @@ const Layout = () => {
         ]}
       >
         {decorated === false && <WindowResizeHandles />}
-
-        {/* Custom titlebar - rendered only when decorated is false, memoized for performance */}
-        {customTitlebar}
-
+        <TopNavBar />
         <div className="layout-content">
-          <LayoutSidebar isCollapsed={navCollapsed} />
-
-          <div className="layout-content__right">
-            <div className="the-bar"></div>
-            <div className="the-content">
-              <BaseErrorBoundary>
-                <Outlet />
-              </BaseErrorBoundary>
-            </div>
+          <div className="the-content">
+            <BaseErrorBoundary>
+              <Outlet />
+            </BaseErrorBoundary>
           </div>
         </div>
       </Paper>

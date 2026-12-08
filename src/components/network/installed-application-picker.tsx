@@ -15,8 +15,9 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
+import { useAppIcons } from '@/hooks/use-app-icons'
 import type { InstalledApplication } from '@/services/bindings'
 import { installedApplicationsQuery } from '@/services/network-routes'
 import { useQuery } from '@/services/query-client'
@@ -59,6 +60,15 @@ export function InstalledApplicationPicker({
         value?.toLowerCase().includes(searchText),
       ),
     )
+
+  const pickerIconPaths = useMemo(
+    () =>
+      apps
+        .slice(0, 64)
+        .flatMap((app) => (!app.iconPng && app.path ? [app.path] : [])),
+    [apps],
+  )
+  const pickerIcons = useAppIcons(pickerIconPaths)
 
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
@@ -114,7 +124,7 @@ export function InstalledApplicationPicker({
                 sx={{ borderRadius: 1.5, gap: 1.5, px: 1, py: 0.5 }}
               >
                 <ApplicationIcon
-                  iconPng={app.iconPng}
+                  iconPng={app.iconPng ?? pickerIcons[app.path]}
                   fallbackName={app.name}
                 />
                 <ListItemText

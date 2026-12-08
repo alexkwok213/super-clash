@@ -3,24 +3,34 @@
   height: 100%;
   display: flex;
   flex-direction: column;
+  background: transparent;
+
   > header {
-    flex: 0 0 58px;
+    flex: 0 0 48px;
     width: 100%;
-    // max-width: 850px;
     margin: 0 auto;
-    padding: 0 20px;
+    padding: 4px 22px 0;
     box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    border-bottom: 1px solid var(--divider-color);
+    gap: 12px;
+    background: transparent;
+
+    h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
   }
 
   .base-container {
+    flex: 1 1 0;
+    min-height: 0;
     height: 100%;
     overflow: hidden;
-    // border-radius: 10px;
-    // border-top-left-radius: var(--border-radius);
+    background-color: transparent !important;
 
     > section {
       position: relative;
@@ -28,11 +38,11 @@
       width: 100%;
       height: 100%;
       overflow: auto;
-      padding: 10px 0;
+      padding: 16px 0;
       box-sizing: border-box;
       scrollbar-gutter: stable;
       .base-content {
-        width: calc(100% - 10px * 2);
+        width: calc(100% - 20px * 2);
         margin: 0 auto;
       }
     }
@@ -57,15 +67,20 @@
     gap: 12px;
     width: 100%;
     min-height: 44px;
-    padding: 10px 2px;
+    padding: 10px 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 10px;
     background: transparent;
     color: inherit;
     text-align: start;
     font: inherit;
     font-weight: 600;
     cursor: pointer;
+    transition: background 0.16s ease;
+
+    &:hover {
+      background: var(--selection-color);
+    }
 
     small {
       display: block;
@@ -74,7 +89,12 @@
       font-weight: 400;
       color: var(--secondary-text);
     }
-    svg { color: var(--secondary-text); }
-    &[aria-expanded='true'] svg { transform: rotate(90deg); }
+    svg {
+      color: var(--secondary-text);
+      transition: transform 0.2s ease;
+    }
+    &[aria-expanded='true'] svg {
+      transform: rotate(90deg);
+    }
   }
 }

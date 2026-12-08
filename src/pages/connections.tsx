@@ -7,7 +7,6 @@ import {
 import {
   Box,
   Button,
-  ButtonGroup,
   Fab,
   IconButton,
   MenuItem,
@@ -37,6 +36,7 @@ import {
   useConnectionRowViews,
 } from '@/components/connection/connection-row-view'
 import { ConnectionTable } from '@/components/connection/connection-table'
+import { PulseSubNav } from '@/components/layout/sub-nav-tabs'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useConnectionSetting } from '@/hooks/use-connection-setting'
 import { useTrafficData } from '@/hooks/use-traffic-data'
@@ -172,11 +172,7 @@ const ConnectionsPage = () => {
   return (
     <BasePage
       full
-      title={
-        <span style={{ whiteSpace: 'nowrap' }}>
-          {t('connections.page.title')}
-        </span>
-      }
+      title={<PulseSubNav />}
       contentStyle={{
         height: '100%',
         display: 'flex',
@@ -186,13 +182,25 @@ const ConnectionsPage = () => {
         minHeight: 0,
       }}
       header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Box sx={{ mx: 1 }}>
-            {t('shared.labels.downloaded')}:{' '}
-            {parseTraffic(traffic?.downTotal || 0)}
-          </Box>
-          <Box sx={{ mx: 1 }}>
-            {t('shared.labels.uploaded')}: {parseTraffic(traffic?.upTotal || 0)}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1.5,
+              px: 1.5,
+              py: 0.45,
+              borderRadius: '999px',
+              background: 'var(--surface-panel)',
+              border: '1px solid var(--hairline)',
+              fontSize: '0.78rem',
+              fontVariantNumeric: 'tabular-nums',
+              color: 'var(--text-secondary)',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span>↓ {parseTraffic(traffic?.downTotal || 0).join(' ')}</span>
+            <span>↑ {parseTraffic(traffic?.upTotal || 0).join(' ')}</span>
           </Box>
           <IconButton
             color="inherit"
@@ -211,7 +219,12 @@ const ConnectionsPage = () => {
               <TableChartRounded titleAccess={t('shared.actions.tableView')} />
             )}
           </IconButton>
-          <Button size="small" variant="contained" onClick={onCloseAll}>
+          <Button
+            size="small"
+            variant="contained"
+            onClick={onCloseAll}
+            sx={{ borderRadius: '999px', px: 1.75 }}
+          >
             <span style={{ whiteSpace: 'nowrap' }}>
               {t('shared.actions.closeAll')}
             </span>
@@ -219,14 +232,11 @@ const ConnectionsPage = () => {
         </Box>
       }
     >
-      <Box sx={{ mx: 2, mt: 1.5, color: 'text.secondary', fontSize: '0.85rem' }}>
-        {t('connections.page.hint')}
-      </Box>
       <Box
         sx={{
-          pt: 1,
+          pt: 1.25,
           mb: 0.5,
-          mx: '10px',
+          mx: '14px',
           minHeight: '36px',
           display: 'flex',
           alignItems: 'center',
@@ -237,24 +247,70 @@ const ConnectionsPage = () => {
           zIndex: 2,
         }}
       >
-        <ButtonGroup sx={{ mr: 1, flexBasis: 'content' }}>
-          <Button
-            size="small"
-            variant={connectionsType === 'active' ? 'contained' : 'outlined'}
-            onClick={() => selectConnectionsType('active')}
-          >
-            {t('connections.components.actions.active')}{' '}
-            {connections?.activeConnections.length}
-          </Button>
-          <Button
-            size="small"
-            variant={connectionsType === 'closed' ? 'contained' : 'outlined'}
-            onClick={() => selectConnectionsType('closed')}
-          >
-            {t('connections.components.actions.closed')}{' '}
-            {connections?.closedConnections.length}
-          </Button>
-        </ButtonGroup>
+        <Box
+          role="tablist"
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            p: '2px',
+            mr: 0.5,
+            borderRadius: '8px',
+            bgcolor: 'var(--surface-subtle)',
+            border: '1px solid var(--hairline)',
+            flexShrink: 0,
+          }}
+        >
+          {(
+            [
+              {
+                key: 'active',
+                label: t('connections.components.actions.active'),
+                count: connections?.activeConnections.length ?? 0,
+              },
+              {
+                key: 'closed',
+                label: t('connections.components.actions.closed'),
+                count: connections?.closedConnections.length ?? 0,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = connectionsType === tab.key
+            return (
+              <Button
+                key={tab.key}
+                role="tab"
+                aria-selected={active}
+                size="small"
+                onClick={() => selectConnectionsType(tab.key)}
+                sx={(theme) => ({
+                  minWidth: 0,
+                  height: 26,
+                  px: 1.4,
+                  py: 0,
+                  borderRadius: '6px',
+                  fontSize: '0.78rem',
+                  fontVariantNumeric: 'tabular-nums',
+                  fontWeight: active ? 600 : 500,
+                  color: active
+                    ? 'var(--text-primary)'
+                    : 'var(--text-secondary)',
+                  bgcolor: active ? 'var(--surface-elevated)' : 'transparent',
+                  boxShadow: active
+                    ? theme.palette.mode === 'light'
+                      ? '0 1px 2px rgba(0, 0, 0, 0.08)'
+                      : '0 1px 3px rgba(0, 0, 0, 0.45)'
+                    : 'none',
+                  '&:hover': {
+                    bgcolor: active ? 'var(--surface-elevated)' : 'transparent',
+                    color: 'var(--text-primary)',
+                  },
+                })}
+              >
+                {tab.label} {tab.count}
+              </Button>
+            )
+          })}
+        </Box>
         {!isTableLayout && (
           <BaseStyledSelect
             value={curOrderOpt}

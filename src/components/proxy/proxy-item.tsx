@@ -31,21 +31,26 @@ interface Props {
 }
 
 const Widget = styled(Box)(() => ({
-  padding: '3px 6px',
-  fontSize: 14,
-  borderRadius: '4px',
+  padding: '3px 9px',
+  fontSize: 12.5,
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
+  borderRadius: '999px',
 }))
 
 const TypeBox = styled('span')(({ theme }) => ({
   display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: alpha(theme.palette.text.secondary, 0.36),
-  color: alpha(theme.palette.text.secondary, 0.42),
-  borderRadius: 4,
+  backgroundColor:
+    theme.palette.mode === 'light'
+      ? 'rgba(15, 23, 42, 0.055)'
+      : 'rgba(255, 255, 255, 0.08)',
+  color: theme.palette.text.secondary,
+  borderRadius: 6,
   fontSize: 10,
+  fontWeight: 550,
   marginRight: '4px',
-  padding: '0 2px',
-  lineHeight: 1.25,
+  padding: '1px 6px',
+  lineHeight: 1.35,
 }))
 
 export const ProxyItem = (props: Props) => {
@@ -81,28 +86,42 @@ export const ProxyItem = (props: Props) => {
         selected={!unresolved && selected}
         onClick={unresolved ? undefined : () => onClick?.(member)}
         sx={[
-          { borderRadius: 1 },
+          {
+            borderRadius: '14px',
+            border: '1px solid var(--hairline)',
+            background: 'var(--surface-panel)',
+            backdropFilter: 'blur(16px) saturate(160%)',
+            WebkitBackdropFilter: 'blur(16px) saturate(160%)',
+            boxShadow: 'var(--glass-rim)',
+            marginBottom: '6px',
+            height: '46px',
+            transition: 'background-color 0.14s ease, border-color 0.14s ease',
+          },
           ({ palette: { mode, primary } }) => {
-            const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
-            const selectColor = mode === 'light' ? primary.main : primary.light
+            const isLight = mode === 'light'
             const showDelay = delayValue > 0
 
             return {
+              '&:hover': {
+                background: 'var(--surface-elevated)',
+                borderColor: 'var(--hairline-strong)',
+              },
               '&:hover .the-check': { display: !showDelay ? 'block' : 'none' },
               '&:hover .the-delay': { display: showDelay ? 'block' : 'none' },
               '&:hover .the-icon': { display: 'none' },
               '&.Mui-selected': {
-                width: `calc(100% + 3px)`,
-                marginLeft: `-3px`,
-                borderLeft: `3px solid ${selectColor}`,
-                bgcolor:
-                  mode === 'light'
-                    ? alpha(primary.main, 0.15)
-                    : alpha(primary.main, 0.35),
+                borderColor: primary.main,
+                boxShadow:
+                  'var(--glass-rim), 0 0 0 1px color-mix(in srgb, var(--primary-main) 22%, transparent)',
+                background: isLight
+                  ? 'rgba(0, 113, 227, 0.09)'
+                  : 'rgba(10, 132, 255, 0.16)',
               },
-              backgroundColor: bgcolor,
-              marginBottom: '8px',
-              height: '40px',
+              '&.Mui-selected:hover': {
+                background: isLight
+                  ? 'rgba(0, 113, 227, 0.09)'
+                  : 'rgba(10, 132, 255, 0.16)',
+              },
             }
           },
         ]}

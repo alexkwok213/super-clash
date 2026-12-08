@@ -4,9 +4,11 @@ import { Avatar } from '@mui/material'
 export function ApplicationIcon({
   iconPng,
   fallbackName,
+  size = 34,
 }: {
   iconPng?: string | null
   fallbackName?: string
+  size?: number
 }) {
   const initials = Array.from(fallbackName ?? '')
     .slice(0, 2)
@@ -22,14 +24,14 @@ export function ApplicationIcon({
       src={iconPng ? 'data:image/png;base64,' + iconPng : undefined}
       title={iconPng ? undefined : '暂无独立图标'}
       sx={{
-        width: 34,
-        height: 34,
+        width: size,
+        height: size,
         flex: '0 0 auto',
-        borderRadius: 1.5,
-        fontSize: 12,
+        borderRadius: size <= 28 ? '7px' : 1.5,
+        fontSize: size <= 28 ? 11 : 12,
         fontWeight: 700,
-        bgcolor: iconPng ? 'transparent' : 'background.paper',
-        color: 'text.secondary',
+        bgcolor: iconPng ? 'transparent' : 'var(--surface-subtle)',
+        color: 'var(--text-secondary)',
         '& img': { width: '100%', height: '100%', objectFit: 'contain' },
       }}
     >

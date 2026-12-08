@@ -19,7 +19,26 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.2.0
+
+- 重构主窗口为顶部悬浮胶囊导航与「总览」「分流」「洞察」三大工作区
+- 新增「总览」实时光学通道舞台、一键「智能优选」最快节点与活跃应用行内一键分流
+- 新增全局命令面板（⌘K）快捷优选节点与工作区直达
+- 修复应用启动后前数秒导航无响应和切换错跳的问题
+
+**🍎 macOS**
+
+- macOS：适配原生交互式 Liquid Glass 透明玻璃窗口、滑动透镜切换与菜单栏控制中心弹窗
+- macOS：优化应用列表与图标加载速度，消除首次进入「分流」卡顿
+
 ## v1.1.0
+
+- 优化侧栏模块切换和长列表的滚动，保留应用筛选和滚动位置
+- 修复切换模块后弹窗残留，以及重复点击当前模块增加历史记录
+- 修复首次打开应用联网时已安装应用清单缺失
+- 修复命令面板结果获得焦点后无法用 Enter 或空格执行
+- 修复滚动位置记录损坏后线路页持续报错
+- 修复名称含空格的代理分组测速结果无法更新
 
 **🖥️ Windows**
 

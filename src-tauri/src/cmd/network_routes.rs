@@ -30,12 +30,12 @@ mod tests {
         const MISSING: &str = "/System/Applications/Super Clash Missing Icon Fixture.app";
 
         let apps = list_installed_applications().await.unwrap();
-        let terminal = apps.iter().find(|app| app.path == TERMINAL).unwrap();
-        let terminal = terminal.icon_png.as_deref().expect("Terminal is missing its app icon");
+        assert!(apps.iter().any(|app| app.path == TERMINAL));
 
-        let icons = read_process_icons(vec![TEXT_EDIT.into(), MISSING.into()])
+        let icons = read_process_icons(vec![TERMINAL.into(), TEXT_EDIT.into(), MISSING.into()])
             .await
             .unwrap();
+        let terminal = icons[TERMINAL].as_deref().expect("Terminal is missing its app icon");
         let text_edit = icons[TEXT_EDIT].as_deref().expect("TextEdit is missing its app icon");
         assert_ne!(terminal, text_edit);
         assert!(icons.get(MISSING).is_none_or(Option::is_none));
@@ -80,7 +80,11 @@ pub(crate) async fn list_running_applications() -> CmdResult<RunningApplications
 #[tauri::command]
 #[specta::specta]
 pub(crate) async fn list_installed_applications() -> CmdResult<Vec<InstalledApplication>> {
-    crate::utils::application_inventory::installed_applications(true)
+    #[cfg(target_os = "macos")]
+    let include_icons = false;
+    #[cfg(not(target_os = "macos"))]
+    let include_icons = true;
+    crate::utils::application_inventory::installed_applications(include_icons)
         .await
         .map_err(CommandFailure::plain)
 }

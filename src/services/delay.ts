@@ -18,7 +18,7 @@ export type DelaySnapshot = {
   of: (member: ResolvedProxyMember) => number
 }
 
-const hashKey = (name: string, group: string) => `${group ?? ''}::${name}`
+const hashKey = (name: string, group: string) => JSON.stringify([group, name])
 
 export interface DelayUpdate {
   delay: number
@@ -132,7 +132,7 @@ class DelayManager {
     const cached = this.groupSetSnapshots.get(groupKey)
     if (cached) return cached
 
-    const names = groupKey ? groupKey.split(' ') : []
+    const names: string[] = JSON.parse(groupKey)
     const snapshots = new Map(
       names.map((name) => [name, this.groupDelays(name)]),
     )

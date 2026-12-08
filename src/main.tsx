@@ -4,13 +4,13 @@ import { ResizeObserver } from '@juggle/resize-observer'
 import { ComposeContextProvider } from 'foxact/compose-context-provider'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
-import { RouterProvider } from 'react-router'
+import { MemoryRouter, RouterProvider } from 'react-router'
 import { SWRConfig } from 'swr'
 import { MihomoWebSocket } from 'tauri-plugin-mihomo-api'
 
 import { BaseErrorBoundary } from './components/base'
+import { PopoverShell } from './components/home/control-center-popover'
 import { router } from './pages/_routers'
-import { preloadHomePageCards } from './pages/home'
 import { AppDataProvider } from './providers/app-data-provider'
 import { WindowProvider } from './providers/window'
 import { FALLBACK_LANGUAGE, initializeLanguage } from './services/i18n'
@@ -26,6 +26,19 @@ import { disableWebViewShortcuts } from './utils/disable-webview-shortcuts'
 
 if (!window.ResizeObserver) {
   window.ResizeObserver = ResizeObserver
+}
+
+const isPopoverView =
+  new URLSearchParams(window.location.search).get('view') === 'popover'
+
+if (isPopoverView) {
+  document.documentElement.style.background = 'transparent'
+  document.body.style.background = 'transparent'
+  const overlay = document.getElementById('initial-loading-overlay')
+  if (overlay) {
+    overlay.setAttribute('data-hidden', 'true')
+    overlay.style.display = 'none'
+  }
 }
 
 const mainElementId = 'root'
@@ -52,7 +65,13 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
           <SWRConfig value={swrConfig}>
             <WindowProvider>
               <AppDataProvider>
-                <RouterProvider router={router} />
+                {isPopoverView ? (
+                  <MemoryRouter>
+                    <PopoverShell />
+                  </MemoryRouter>
+                ) : (
+                  <RouterProvider router={router} />
+                )}
               </AppDataProvider>
             </WindowProvider>
           </SWRConfig>
@@ -63,10 +82,7 @@ const initializeApp = (initialThemeMode: 'light' | 'dark') => {
 }
 
 const bootstrap = async () => {
-  const appDataPromise = preloadAppData()
-  void preloadHomePageCards()
-
-  const { initialThemeMode } = await appDataPromise
+  const { initialThemeMode } = await preloadAppData()
   initializeApp(initialThemeMode)
 }
 

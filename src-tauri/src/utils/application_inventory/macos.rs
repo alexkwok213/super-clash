@@ -64,23 +64,54 @@ pub(super) fn installed_applications(include_icons: bool) -> Vec<InstalledApplic
 }
 
 pub(crate) async fn macos_process_icons(paths: Vec<String>) -> anyhow::Result<BTreeMap<String, Option<String>>> {
-    Ok(tokio::task::spawn_blocking(move || {
-        autoreleasepool(|_| {
-            let workspace = NSWorkspace::sharedWorkspace();
-            paths
-                .into_iter()
-                .map(|path| {
-                    let icon_path = macos_application_bundle(&path).unwrap_or(&path);
-                    let file = Path::new(icon_path);
-                    let icon = (file.is_absolute() && file.exists())
-                        .then(|| icon_png(&workspace, &NSString::from_str(icon_path)))
-                        .flatten();
-                    (path, icon)
-                })
-                .collect()
+    static ICON_CACHE: tokio::sync::Mutex<BTreeMap<String, Option<String>>> =
+        tokio::sync::Mutex::const_new(BTreeMap::new());
+
+    let unique_paths: BTreeSet<String> = paths.into_iter().filter(|value| !value.is_empty()).collect();
+    if unique_paths.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+
+    let missing: Vec<String> = {
+        let mut cache = ICON_CACHE.lock().await;
+        if cache.len() > 512 {
+            cache.retain(|path, _| unique_paths.contains(path));
+        }
+        unique_paths
+            .iter()
+            .filter(|path| !cache.contains_key(*path))
+            .cloned()
+            .collect()
+    };
+
+    if !missing.is_empty() {
+        let extracted: BTreeMap<String, Option<String>> = tokio::task::spawn_blocking(move || {
+            autoreleasepool(|_| {
+                let workspace = NSWorkspace::sharedWorkspace();
+                missing
+                    .into_iter()
+                    .map(|path| {
+                        let icon_path = macos_application_bundle(&path).unwrap_or(&path);
+                        let file = Path::new(icon_path);
+                        let icon = (file.is_absolute() && file.exists())
+                            .then(|| icon_png(&workspace, &NSString::from_str(icon_path)))
+                            .flatten();
+                        (path, icon)
+                    })
+                    .collect()
+            })
         })
-    })
-    .await?)
+        .await?;
+
+        let mut cache = ICON_CACHE.lock().await;
+        cache.extend(extracted);
+    }
+
+    let cache = ICON_CACHE.lock().await;
+    Ok(unique_paths
+        .into_iter()
+        .filter_map(|path| cache.get(&path).cloned().map(|icon| (path, icon)))
+        .collect())
 }
 
 fn icon_png(workspace: &NSWorkspace, path: &NSString) -> Option<String> {

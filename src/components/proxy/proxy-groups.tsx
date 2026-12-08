@@ -59,6 +59,21 @@ const ProxyGroupsChain = lazy(() =>
   })),
 )
 
+const scrollPositionsKey = 'proxy-scroll-positions'
+
+function readScrollPositions(): Record<string, unknown> {
+  try {
+    const positions: unknown = JSON.parse(
+      localStorage.getItem(scrollPositionsKey) ?? '{}',
+    )
+    if (positions && typeof positions === 'object' && !Array.isArray(positions))
+      return positions as Record<string, unknown>
+  } catch {
+    return {}
+  }
+  return {}
+}
+
 function useStableCallback<T extends (...args: any[]) => any>(fn: T): T {
   const ref = useRef(fn)
   ref.current = fn
@@ -149,14 +164,13 @@ function useProxyRenderState(
 
   const saveScrollPosition = useCallback(
     (scrollTop: number) => {
-      const scrollPositions = localStorage.getItem('proxy-scroll-positions')
-        ? JSON.parse(localStorage.getItem('proxy-scroll-positions') ?? '{}')
-        : {}
-      scrollPositions[scrollPositionKey] = scrollTop
       try {
         localStorage.setItem(
-          'proxy-scroll-positions',
-          JSON.stringify(scrollPositions),
+          scrollPositionsKey,
+          JSON.stringify({
+            ...readScrollPositions(),
+            [scrollPositionKey]: scrollTop,
+          }),
         )
       } catch (e) {
         console.error('Error saving scroll position:', e)
@@ -166,16 +180,10 @@ function useProxyRenderState(
   )
 
   const getScrollPosition = useCallback(() => {
-    try {
-      const savedPositions = localStorage.getItem('proxy-scroll-positions')
-      if (savedPositions) {
-        const positions = JSON.parse(savedPositions)
-        const savedPosition = positions[scrollPositionKey]
-        return savedPosition ?? 0
-      }
-    } catch (e) {
-      console.error('Error restoring scroll position:', e)
-    }
+    const position = readScrollPositions()[scrollPositionKey]
+    return typeof position === 'number' && Number.isFinite(position)
+      ? Math.max(0, position)
+      : 0
   }, [scrollPositionKey])
 
   return {
@@ -309,10 +317,11 @@ function ChainProxyGroups(props: {
     node.addEventListener('scroll', listener, options)
 
     return () => {
-      saveScrollPosition(scrollTopRef.current)
       node.removeEventListener('scroll', listener, options)
+      saveScrollPositionThrottled.cancel()
+      saveScrollPosition(scrollTopRef.current)
     }
-  }, [handleScroll, saveScrollPosition])
+  }, [handleScroll, saveScrollPosition, saveScrollPositionThrottled])
 
   const scrollToTop = useCallback(() => {
     parentRef.current?.scrollTo?.({
@@ -459,8 +468,9 @@ function NormalProxyGroups(props: { mode: string }) {
 
     return () => {
       node.removeEventListener('scroll', listener, options)
+      saveScrollPositionThrottled.flush()
     }
-  }, [handleScroll])
+  }, [handleScroll, saveScrollPositionThrottled])
 
   const { handleProxyGroupChange } = useProxySelection({
     onSuccess: () => {

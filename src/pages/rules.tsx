@@ -1,6 +1,5 @@
 import { Box } from '@mui/material'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
 
 import {
   BaseEmpty,
@@ -10,13 +9,13 @@ import {
   type VirtualListHandle,
 } from '@/components/base'
 import { ScrollTopButton } from '@/components/layout/scroll-top-button'
+import { PulseSubNav } from '@/components/layout/sub-nav-tabs'
 import { ProviderButton } from '@/components/rule/provider-button'
 import RuleItem from '@/components/rule/rule-item'
 import { useVisibility } from '@/hooks/use-visibility'
 import { useAppRefreshers, useRulesData } from '@/providers/app-data-context'
 
 const RulesPage = () => {
-  const { t } = useTranslation()
   const { rules = [] } = useRulesData()
   const { refreshRules, refreshRuleProviders } = useAppRefreshers()
   const [match, setMatch] = useState(() => (_: string) => true)
@@ -56,7 +55,7 @@ const RulesPage = () => {
   return (
     <BasePage
       full
-      title={t('rules.page.title')}
+      title={<PulseSubNav />}
       contentStyle={{
         height: '100%',
         display: 'flex',
@@ -69,14 +68,11 @@ const RulesPage = () => {
         </Box>
       }
     >
-      <Box sx={{ mx: 2, mt: 1.5, color: 'text.secondary', fontSize: '0.85rem' }}>
-        {t('rules.page.hint')}
-      </Box>
       <Box
         sx={{
-          pt: 1,
-          mb: 0.5,
-          mx: '10px',
+          pt: 1.5,
+          mb: 0.75,
+          mx: '14px',
           height: '36px',
           display: 'flex',
           alignItems: 'center',

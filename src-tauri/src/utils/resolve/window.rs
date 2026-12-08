@@ -1,6 +1,10 @@
+#[cfg(not(target_os = "macos"))]
 use dark_light::{Mode as SystemTheme, detect as detect_system_theme};
+#[cfg(not(target_os = "macos"))]
 use tauri::utils::config::Color;
 use tauri::webview::PageLoadEvent;
+#[cfg(target_os = "macos")]
+use tauri::window::{Effect, EffectState, EffectsBuilder};
 use tauri::{Theme, WebviewWindow};
 
 use crate::{config::Config, core::handle, utils::resolve::window_script::build_window_initial_script};
@@ -8,13 +12,21 @@ use crate::{config::Config, core::handle, utils::resolve::window_script::build_w
 use clash_verge_logging::logging;
 use clash_verge_logging::{Type, logging_error};
 
-const DARK_BACKGROUND_COLOR: Color = Color(46, 48, 61, 255); // #2E303D
-const LIGHT_BACKGROUND_COLOR: Color = Color(245, 245, 245, 255); // #F5F5F5
-const DARK_BACKGROUND_HEX: &str = "#2E303D";
-const LIGHT_BACKGROUND_HEX: &str = "#F5F5F5";
+#[cfg(not(target_os = "macos"))]
+const DARK_BACKGROUND_COLOR: Color = Color(13, 14, 17, 255); // #0D0E11
+#[cfg(not(target_os = "macos"))]
+const LIGHT_BACKGROUND_COLOR: Color = Color(245, 245, 247, 255); // #F5F5F7
+#[cfg(target_os = "macos")]
+const DARK_BACKGROUND_HEX: &str = "rgba(11, 13, 20, 0.56)";
+#[cfg(not(target_os = "macos"))]
+const DARK_BACKGROUND_HEX: &str = "#0D0E11";
+#[cfg(target_os = "macos")]
+const LIGHT_BACKGROUND_HEX: &str = "rgba(244, 246, 251, 0.58)";
+#[cfg(not(target_os = "macos"))]
+const LIGHT_BACKGROUND_HEX: &str = "#F5F5F7";
 
-const DEFAULT_WIDTH: f64 = 940.0;
-const DEFAULT_HEIGHT: f64 = 700.0;
+const DEFAULT_WIDTH: f64 = 980.0;
+const DEFAULT_HEIGHT: f64 = 680.0;
 
 const MINIMAL_WIDTH: f64 = 520.0;
 const MINIMAL_HEIGHT: f64 = 520.0;
@@ -62,12 +74,14 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
         _ => None,
     };
 
+    #[cfg(not(target_os = "macos"))]
     let prefers_dark_background = match resolved_theme {
         Some(Theme::Dark) => true,
         Some(Theme::Light) => false,
         _ => !matches!(detect_system_theme().ok(), Some(SystemTheme::Light)),
     };
 
+    #[cfg(not(target_os = "macos"))]
     let background_color = if prefers_dark_background {
         DARK_BACKGROUND_COLOR
     } else {
@@ -99,14 +113,33 @@ pub async fn build_new_window() -> Result<WebviewWindow, String> {
         logging_error!(Type::Window, window.set_focus());
     });
 
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .transparent(true)
+            .effects(
+                EffectsBuilder::new()
+                    .effects([Effect::LiquidGlassRegular, Effect::HudWindow])
+                    .state(EffectState::Active)
+                    .interactive(true)
+                    .build(),
+            );
+    }
+
     if let Some(theme) = resolved_theme {
         builder = builder.theme(Some(theme));
     }
 
-    builder = builder.background_color(background_color);
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.background_color(background_color);
+    }
 
     match builder.build() {
         Ok(window) => {
+            #[cfg(not(target_os = "macos"))]
             logging_error!(Type::Window, window.set_background_color(Some(background_color)));
             restore_default_size_if_needed(&window);
             // A new page supersedes any reload marker left by the old window.

@@ -1,49 +1,88 @@
 import {
-  AppsRounded,
+  AutoAwesomeRounded,
   ChevronRightRounded,
-  CloudOutlined,
-  HelpOutlineRounded,
-  HistoryEduOutlined,
-  LanguageRounded,
-  RouteOutlined,
-  SettingsOutlined,
-  SpeedOutlined,
+  CloseRounded,
+  ExpandMoreRounded,
+  SpeedRounded,
 } from '@mui/icons-material'
 import {
+  Alert,
   Box,
   Button,
-  Checkbox,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControlLabel,
-  FormGroup,
-  Grid,
-  Skeleton,
+  Divider,
+  Drawer,
+  IconButton,
+  Menu,
+  MenuItem,
+  Typography,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 
-import { BasePage } from '@/components/base'
-import { DetailDisclosure } from '@/components/base/detail-disclosure'
-import { CurrentProxyCard } from '@/components/home/current-proxy-card'
-import { EnhancedCard } from '@/components/home/enhanced-card'
-import { EnhancedTrafficStats } from '@/components/home/enhanced-traffic-stats'
-import { HomeProfileCard } from '@/components/home/home-profile-card'
-import { NetworkManagementCard } from '@/components/home/network-management-card'
-import { useProfiles } from '@/hooks/use-profiles'
-import { useVerge } from '@/hooks/use-verge'
+import { BaseErrorBoundary } from '@/components/base'
 import {
+  OpticalSignalStage,
+  type OpticalSignalStageProps,
+} from '@/components/home/optical-signal-stage'
+import { ApplicationIcon } from '@/components/network/application-icon'
+import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
+import {
+  groupApplications,
+  makeRouteRows,
+  remapApplicationLinks,
+  type ApplicationLinks,
+  type Connection,
+  type RouteRow,
+} from '@/components/network/network-route-rows'
+import {
+  applicationPolicy,
+  isApplicationRouteGroup,
+  lineLabel,
+  routeMembers,
+  targetLabel,
+} from '@/components/network/route-options'
+import { useAppIcons } from '@/hooks/use-app-icons'
+import {
+  type AutopilotResult,
+  useAutopilotNode,
+} from '@/hooks/use-autopilot-node'
+import { useConnectionData } from '@/hooks/use-connection-data'
+import { useProfiles } from '@/hooks/use-profiles'
+import { useSlidingLens } from '@/hooks/use-sliding-lens'
+import { useSpecularHandlers } from '@/hooks/use-specular-glass'
+import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
+import { useSystemState } from '@/hooks/use-system-state'
+import { useTrafficData } from '@/hooks/use-traffic-data'
+import { useVerge } from '@/hooks/use-verge'
+import { useVisibility } from '@/hooks/use-visibility'
+import {
+  useAppRefreshers,
   useClashConfigData,
   useProxiesData,
 } from '@/providers/app-data-context'
-import { entry_lightweight_mode } from '@/services/cmds'
-import { mutate } from '@/services/mutate'
+import type {
+  NetworkRule,
+  NetworkTarget,
+  RouteAdapter,
+} from '@/services/bindings'
+import delayManager from '@/services/delay'
+import {
+  installedApplicationsQuery,
+  isConfigUpdateBusy,
+  networkRouteError,
+  networkRoutesQuery,
+  runningApplicationsQuery,
+  saveNetworkRule,
+} from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
-import { openExternalUrl } from '@/utils/open-external-url'
+import { useQuery } from '@/services/query-client'
+import { requestService } from '@/services/service-request'
+import { useThemeMode } from '@/services/states'
+import { resolveMember } from '@/types/proxy-view'
+import { DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
+import { isValidUrl } from '@/utils/network'
 import parseTraffic from '@/utils/parse-traffic'
 
 import { navigationItems } from './_navigation-meta'
@@ -51,190 +90,319 @@ import SubscriptionManager from './profiles'
 
 import './home.scss'
 
-const preloadTestCard = () =>
-  import('@/components/home/test-card').then((module) => ({
-    default: module.TestCard,
-  }))
-const preloadIpInfoCard = () =>
-  import('@/components/home/ip-info-card').then((module) => ({
-    default: module.IpInfoCard,
-  }))
-const preloadClashInfoCard = () =>
-  import('@/components/home/clash-info-card').then((module) => ({
-    default: module.ClashInfoCard,
-  }))
-const preloadSystemInfoCard = () =>
-  import('@/components/home/system-info-card').then((module) => ({
-    default: module.SystemInfoCard,
-  }))
+const WAVE_POINTS = 32
+const NO_CONNECTIONS: Connection[] = []
+const NO_RULES: NetworkRule[] = []
+const NO_APPLICATION_LINKS: ApplicationLinks = {}
+const BUILTIN_TARGETS = new Set([
+  'DIRECT',
+  'REJECT',
+  'REJECT-DROP',
+  'PASS',
+  'PASS-RULE',
+  'COMPATIBLE',
+  'GLOBAL',
+])
 
-const LazyTestCard = lazy(preloadTestCard)
-const LazyIpInfoCard = lazy(preloadIpInfoCard)
-const LazyClashInfoCard = lazy(preloadClashInfoCard)
-const LazySystemInfoCard = lazy(preloadSystemInfoCard)
+function buildSmoothSparkPath(values: number[], width: number, height: number) {
+  const max = Math.max(...values, 1024)
+  const stepX = width / Math.max(values.length - 1, 1)
+  const pts = values.map((v, i) => {
+    const ratio = Math.min(1, Math.max(0.05, v / max))
+    return {
+      x: i * stepX,
+      y: height - ratio * (height - 8) - 4,
+    }
+  })
 
-// Used by bootstrap to initiate optional card imports without blocking render.
-// eslint-disable-next-line react-refresh/only-export-components
-export const preloadHomePageCards = () =>
-  Promise.all([
-    preloadTestCard().catch(() => {}),
-    preloadIpInfoCard().catch(() => {}),
-    preloadClashInfoCard().catch(() => {}),
-    preloadSystemInfoCard().catch(() => {}),
-  ])
-
-// 定义首页卡片设置接口
-interface HomeCardsSettings {
-  profile: boolean
-  proxy: boolean
-  traffic: boolean
-  info: boolean
-  clashinfo: boolean
-  systeminfo: boolean
-  test: boolean
-  ip: boolean
-  [key: string]: boolean
-}
-
-const DEFAULT_HOME_CARDS: HomeCardsSettings = {
-  info: false,
-  profile: true,
-  proxy: true,
-  traffic: true,
-  clashinfo: true,
-  systeminfo: true,
-  test: true,
-  ip: true,
-}
-
-const serializeCardFlags = (cards: HomeCardsSettings) =>
-  Object.keys(cards)
-    .sort()
-    .map((key) => `${key}:${cards[key] ? 1 : 0}`)
-    .join('|')
-
-// 首页设置对话框组件接口
-interface HomeSettingsDialogProps {
-  onClose: () => void
-  homeCards: HomeCardsSettings
-}
-
-// 首页设置对话框组件
-const HomeSettingsDialog = ({
-  onClose,
-  homeCards,
-}: HomeSettingsDialogProps) => {
-  const { t } = useTranslation()
-  const [cards, setCards] = useState<HomeCardsSettings>(homeCards)
-  const { patchVerge } = useVerge()
-
-  const handleToggle = (key: string) => {
-    setCards((prev: HomeCardsSettings) => ({
-      ...prev,
-      [key]: !prev[key],
-    }))
+  if (pts.length < 2) {
+    return {
+      line: `M 0 ${height - 4} L ${width} ${height - 4}`,
+      area: '',
+      last: { x: width, y: height - 4 },
+    }
   }
 
-  const handleSave = async () => {
-    await patchVerge({ home_cards: cards })
-    onClose()
+  let line = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`
+  for (let i = 0; i < pts.length - 1; i += 1) {
+    const p0 = pts[i]
+    const p1 = pts[i + 1]
+    const cx = ((p0.x + p1.x) / 2).toFixed(1)
+    line += ` C ${cx} ${p0.y.toFixed(1)}, ${cx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`
   }
+  const area = `${line} L ${width} ${height} L 0 ${height} Z`
+  return { line, area, last: pts[pts.length - 1] }
+}
 
-  return (
-    <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>{t('home.page.settings.title')}</DialogTitle>
-      <DialogContent>
-        <FormGroup>
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.profile || false}
-                onChange={() => handleToggle('profile')}
-              />
-            }
-            label={t('home.page.settings.cards.profile')}
+const StageWithTraffic = memo(
+  ({
+    connected,
+    tunMode,
+    scanning,
+    activeConnections,
+    pulseTrigger,
+    isDark,
+  }: Omit<OpticalSignalStageProps, 'downBytesPerSec' | 'upBytesPerSec'>) => {
+    const pageVisible = useVisibility()
+    const {
+      response: { data: traffic },
+    } = useTrafficData({ enabled: pageVisible })
+
+    return (
+      <OpticalSignalStage
+        connected={connected}
+        tunMode={tunMode}
+        scanning={scanning}
+        downBytesPerSec={traffic?.down ?? 0}
+        upBytesPerSec={traffic?.up ?? 0}
+        activeConnections={activeConnections}
+        pulseTrigger={pulseTrigger}
+        isDark={isDark}
+      />
+    )
+  },
+)
+StageWithTraffic.displayName = 'StageWithTraffic'
+
+const HeroLiveSpeedPill = memo(
+  ({ onOpenConnections }: { onOpenConnections: () => void }) => {
+    const pageVisible = useVisibility()
+    const {
+      response: { data: traffic },
+    } = useTrafficData({ enabled: pageVisible })
+
+    const [downVal, downUnit] = parseTraffic(traffic?.down ?? 0)
+    const [upVal, upUnit] = parseTraffic(traffic?.up ?? 0)
+
+    return (
+      <button
+        type="button"
+        className="spatial-speed-pill"
+        onClick={onOpenConnections}
+        title="查看实时连接"
+      >
+        <span>
+          ↓ <strong>{downVal}</strong> {downUnit}/s
+        </span>
+        <span className="spatial-speed-pill__sep" aria-hidden="true" />
+        <span>
+          ↑ <strong>{upVal}</strong> {upUnit}/s
+        </span>
+      </button>
+    )
+  },
+)
+HeroLiveSpeedPill.displayName = 'HeroLiveSpeedPill'
+
+const LiveThroughputCard = memo(
+  ({
+    connected,
+    onOpenConnections,
+  }: {
+    connected: boolean
+    onOpenConnections: () => void
+  }) => {
+    const pageVisible = useVisibility()
+    const specular = useSpecularHandlers()
+    const {
+      response: { data: traffic },
+    } = useTrafficData({ enabled: pageVisible })
+    const [history, setHistory] = useState<number[]>(() =>
+      Array.from({ length: WAVE_POINTS }, () => 0),
+    )
+
+    const down = traffic?.down ?? 0
+    const up = traffic?.up ?? 0
+
+    useEffect(() => {
+      if (traffic === undefined) return
+      const id = requestAnimationFrame(() => {
+        setHistory((prev) => [...prev.slice(1), down + up])
+      })
+      return () => cancelAnimationFrame(id)
+    }, [down, up, traffic])
+
+    const [downVal, downUnit] = parseTraffic(down)
+    const [upVal, upUnit] = parseTraffic(up)
+    const spark = buildSmoothSparkPath(history, 280, 40)
+    const strokeColor = connected ? 'var(--status-ok)' : 'var(--text-tertiary)'
+
+    return (
+      <button
+        type="button"
+        className="spatial-card specular-glass"
+        onClick={onOpenConnections}
+        {...specular}
+      >
+        <div className="spatial-card__head">
+          <span className="spatial-card__label">实时吞吐</span>
+          <span className="spatial-card__sub">
+            ↑ {upVal} {upUnit}/s
+          </span>
+        </div>
+        <div className="spatial-card__value">
+          <span className="spatial-card__value-main">
+            <strong>{downVal}</strong>
+            <span>{downUnit}/s</span>
+          </span>
+        </div>
+        <svg
+          className="spatial-card__spark"
+          viewBox="0 0 280 40"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient
+              id="spatialSparkFill"
+              x1="0%"
+              y1="0%"
+              x2="0%"
+              y2="100%"
+            >
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.24" />
+              <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          {spark.area && <path d={spark.area} fill="url(#spatialSparkFill)" />}
+          <path
+            d={spark.line}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            style={{
+              filter: connected
+                ? 'drop-shadow(0 0 6px color-mix(in srgb, var(--status-ok) 55%, transparent))'
+                : undefined,
+            }}
           />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.proxy || false}
-                onChange={() => handleToggle('proxy')}
-              />
-            }
-            label={t('home.page.settings.cards.currentProxy')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.traffic || false}
-                onChange={() => handleToggle('traffic')}
-              />
-            }
-            label={t('home.page.settings.cards.traffic')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.test || false}
-                onChange={() => handleToggle('test')}
-              />
-            }
-            label={t('home.page.settings.cards.tests')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.ip || false}
-                onChange={() => handleToggle('ip')}
-              />
-            }
-            label={t('home.page.settings.cards.ip')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.clashinfo || false}
-                onChange={() => handleToggle('clashinfo')}
-              />
-            }
-            label={t('home.page.settings.cards.clashInfo')}
-          />
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={cards.systeminfo || false}
-                onChange={() => handleToggle('systeminfo')}
-              />
-            }
-            label={t('home.page.settings.cards.systemInfo')}
-          />
-        </FormGroup>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose}>{t('shared.actions.cancel')}</Button>
-        <Button onClick={handleSave} color="primary">
-          {t('shared.actions.save')}
-        </Button>
-      </DialogActions>
-    </Dialog>
-  )
+          {connected && (
+            <circle
+              cx={spark.last.x}
+              cy={spark.last.y}
+              r="2.8"
+              fill={strokeColor}
+            />
+          )}
+        </svg>
+      </button>
+    )
+  },
+)
+LiveThroughputCard.displayName = 'LiveThroughputCard'
+
+function formatAppCustomLabel(row: RouteRow, adapters: RouteAdapter[]) {
+  const defaultDirect =
+    OS_PLATFORM === 'win32' &&
+    row.selector?.kind === 'application' &&
+    (!row.installed || row.installed.system || row.installed.backgroundService)
+  const rule = row.rule ?? row.inheritedRule
+  const policy = applicationPolicy(rule, defaultDirect)
+  if ((policy === 'custom' || policy === 'smart') && rule) {
+    return targetLabel(rule.target, adapters)
+  }
+  return '节点'
+}
+
+function summarizeAppActivity(row: RouteRow, adapters: RouteAdapter[]) {
+  if (row.connections.length > 0) {
+    const exits = [
+      ...new Set(
+        row.connections.flatMap((conn) =>
+          conn.chains
+            .filter((line) => !isApplicationRouteGroup(line))
+            .map((line) => lineLabel(line, adapters)),
+        ),
+      ),
+    ]
+    const base = `${row.connections.length} 个活跃连接`
+    return exits.length > 0
+      ? `${base} · ${exits.slice(0, 2).join(' / ')}`
+      : base
+  }
+  return '运行中'
 }
 
 const HomePage = () => {
   const { t } = useTranslation()
-  const { verge } = useVerge()
-  const { current, profiles, error, mutateProfiles } = useProfiles()
+  const navigate = useNavigate()
   const { pathname } = useLocation()
-  const [managing, setManaging] = useState(
-    pathname === navigationItems.profiles.path,
-  )
+  const pageVisible = useVisibility()
+  const themeMode = useThemeMode()
+  const isDark = themeMode === 'dark'
+  const specular = useSpecularHandlers()
+
+  const { verge, patchVerge } = useVerge()
+  const { current, profiles, error } = useProfiles()
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const managing = drawerOpen || pathname === navigationItems.profiles.path
+  const setManaging = setDrawerOpen
+  const [preferredMode, setPreferredMode] = useState<'system' | 'tun'>('system')
+  const [pending, setPending] = useState(false)
+  const [actionError, setActionError] = useState<unknown>(null)
+  const [testingExit, setTestingExit] = useState(false)
+  const [measuredDelay, setMeasuredDelay] = useState<{
+    key: string
+    delay: number
+  } | null>(null)
+  const [pulseTrigger, setPulseTrigger] = useState(0)
+  const [autopilotBanner, setAutopilotBanner] =
+    useState<AutopilotResult | null>(null)
+  const autopilotTimerRef = useRef<number | null>(null)
+
+  const [savingRowKey, setSavingRowKey] = useState<string | null>(null)
+  const [quickMenu, setQuickMenu] = useState<{
+    row: RouteRow
+    anchorEl: HTMLElement
+  } | null>(null)
+  const [editingRow, setEditingRow] = useState<RouteRow | null>(null)
+  const [editingError, setEditingError] = useState('')
+  const [editingSaving, setEditingSaving] = useState(false)
+
   const { proxyView } = useProxiesData()
   const { clashConfig } = useClashConfigData()
-  const mode = clashConfig?.mode?.toLowerCase()
+  const { refreshClashConfig } = useAppRefreshers()
+  const {
+    indicator: systemProxyEnabled,
+    readError: sysProxyReadError,
+    invalidateProxyState,
+    toggleSystemProxy,
+  } = useSystemProxyState()
+  const {
+    runState,
+    isTunModeAvailable,
+    isLoading: sysLoading,
+  } = useSystemState()
+
+  const { canAutopilot, autopiloting, runAutopilot } = useAutopilotNode()
+
+  useEffect(
+    () => () => {
+      if (autopilotTimerRef.current !== null) {
+        window.clearTimeout(autopilotTimerRef.current)
+      }
+    },
+    [],
+  )
+
+  const stopped = !sysLoading && runState.mode === 'NotRunning'
+  const tunEnabled = stopped ? false : Boolean(clashConfig?.tun?.enable)
+  const isConnected = Boolean(systemProxyEnabled || tunEnabled)
+  const activeMode: 'system' | 'tun' = tunEnabled
+    ? 'tun'
+    : systemProxyEnabled
+      ? 'system'
+      : preferredMode
+
+  const { containerRef: modeSwitchRef, lensRef: modeLensRef } =
+    useSlidingLens(activeMode)
+
+  const clashMode = clashConfig?.mode?.toLowerCase()
   const group =
-    mode === 'global'
+    clashMode === 'global'
       ? proxyView?.global
-      : mode === 'rule'
+      : clashMode === 'rule'
         ? proxyView?.groups.find(
             (item) =>
               !item.hidden &&
@@ -242,19 +410,270 @@ const HomePage = () => {
               (item.type === 'Selector' || item.type === 'URLTest'),
           )
         : undefined
+
+  const activeExit = useMemo(() => {
+    if (!proxyView || !group?.now) return undefined
+    const targetGroup = group.now.startsWith('Smart · ')
+      ? proxyView.groups.find((child) => child.name === group.now)
+      : group
+    if (!targetGroup?.now) return undefined
+    const ref = targetGroup.members.find((m) => m.name === targetGroup.now)
+    if (!ref) return undefined
+    const resolved = resolveMember(proxyView, ref)
+    return resolved.kind === 'unresolved'
+      ? undefined
+      : { groupName: targetGroup.name, member: resolved }
+  }, [group, proxyView])
+
+  const activeExitKey = activeExit
+    ? `${activeExit.groupName}:${activeExit.member.ref.name}`
+    : ''
+
+  const activeNodeLabel = useMemo(() => {
+    if (!current || !group?.now) return null
+    const resolvedLine = group.now.startsWith('Smart · ')
+      ? (proxyView?.groups.find((child) => child.name === group.now)?.now ??
+        t('proxies.page.labels.auto'))
+      : group.now
+    return `${group.name} · ${resolvedLine}`
+  }, [current, group, proxyView?.groups, t])
+
+  const currentExitDelay = useMemo(() => {
+    if (!activeExit) return null
+    if (measuredDelay && measuredDelay.key === activeExitKey) {
+      return measuredDelay.delay
+    }
+    const cached = delayManager.getDelayFix(
+      activeExit.member,
+      activeExit.groupName,
+    )
+    return cached > 0 ? cached : null
+  }, [activeExit, activeExitKey, measuredDelay])
+
+  const testActiveExit = useLockFn(async () => {
+    if (!activeExit || testingExit) return
+    setTestingExit(true)
+    try {
+      const timeout = verge?.default_latency_timeout || DEFAULT_DELAY_TIMEOUT
+      const customUrl = verge?.default_latency_test?.trim()
+      if (customUrl && isValidUrl(customUrl)) {
+        delayManager.setUrl(activeExit.groupName, customUrl)
+      }
+      const result = await delayManager.checkDelay(
+        activeExit.member,
+        activeExit.groupName,
+        timeout,
+      )
+      setMeasuredDelay({
+        key: `${activeExit.groupName}:${activeExit.member.ref.name}`,
+        delay: result.delay,
+      })
+      setPulseTrigger((c) => c + 1)
+    } finally {
+      setTestingExit(false)
+    }
+  })
+
+  const handleAutopilot = useLockFn(async () => {
+    const result = await runAutopilot()
+    if (!result) return
+    setMeasuredDelay({
+      key: `${result.groupName}:${result.nodeName}`,
+      delay: result.delay,
+    })
+    setPulseTrigger((c) => c + 1)
+    setAutopilotBanner(result)
+    if (autopilotTimerRef.current !== null) {
+      window.clearTimeout(autopilotTimerRef.current)
+    }
+    autopilotTimerRef.current = window.setTimeout(() => {
+      setAutopilotBanner(null)
+    }, 4500)
+  })
+
+  // Live applications strip data
+  const { data: routesData } = useQuery({
+    ...networkRoutesQuery,
+    refetchInterval: pageVisible ? 2500 : false,
+  })
+  const { data: installedApps, isPending: installedAppsLoading } = useQuery(
+    installedApplicationsQuery,
+  )
+  const { data: processes } = useQuery({
+    ...runningApplicationsQuery,
+    refetchInterval: pageVisible ? 2500 : false,
+  })
+  const { response: connectionResponse } = useConnectionData({
+    enabled: pageVisible,
+  })
+  const connections =
+    connectionResponse.data?.activeConnections ?? NO_CONNECTIONS
+  const rules = routesData?.rules ?? NO_RULES
+  const adapters = useMemo(
+    () => (routesData?.adapters ?? []).filter((item) => !item.clashTunnel),
+    [routesData?.adapters],
+  )
+  const links = useMemo(
+    () =>
+      remapApplicationLinks(
+        routesData?.application_links ?? NO_APPLICATION_LINKS,
+        processes?.pathAliases,
+      ),
+    [routesData?.application_links, processes?.pathAliases],
+  )
+  const appCards = useMemo(() => {
+    const rows = makeRouteRows(
+      'application',
+      rules,
+      connections,
+      installedApps,
+      processes,
+      links,
+    )
+    return groupApplications(rows, links, processes)
+  }, [rules, connections, installedApps, processes, links])
+
+  const liveApps = useMemo(() => {
+    const candidates = appCards.filter(
+      (row) =>
+        row.selector?.kind === 'application' &&
+        (row.connections.length > 0 ||
+          (row.running && !row.background && !row.installed?.system)),
+    )
+    return [...candidates]
+      .sort((a, b) => {
+        const connDiff = b.connections.length - a.connections.length
+        if (connDiff !== 0) return connDiff
+        const ruleDiff =
+          Number(Boolean(b.rule ?? b.inheritedRule)) -
+          Number(Boolean(a.rule ?? a.inheritedRule))
+        if (ruleDiff !== 0) return ruleDiff
+        return a.name.localeCompare(b.name)
+      })
+      .slice(0, 5)
+  }, [appCards])
+
+  const liveAppIconPaths = useMemo(
+    () =>
+      liveApps.flatMap((row) =>
+        row.selector?.kind === 'application' && !row.installed?.iconPng
+          ? [row.selector.value]
+          : [],
+      ),
+    [liveApps],
+  )
+  const liveAppIcons = useAppIcons(
+    liveAppIconPaths,
+    pageVisible && !installedAppsLoading,
+  )
+
+  const proxyChoices = useMemo(() => {
+    const names = [
+      ...(proxyView?.groups
+        .filter((item) => !(item.hidden && item.name.startsWith('Smart · ')))
+        .map(({ name }) => name) ?? []),
+      ...(proxyView?.standalone.map((id) => proxyView.records[id]?.name) ?? []),
+    ]
+    return [...new Set(names)].filter(
+      (name) =>
+        name &&
+        !BUILTIN_TARGETS.has(name) &&
+        !name.startsWith('super-clash-adapter-') &&
+        !isApplicationRouteGroup(name) &&
+        !name.includes(','),
+    )
+  }, [proxyView])
+
+  const routeOptions = useMemo(
+    () => ({
+      adapters,
+      proxies: proxyChoices,
+      smartCandidates: routesData?.smart_candidates ?? [],
+    }),
+    [adapters, proxyChoices, routesData?.smart_candidates],
+  )
+
+  const measurements = useMemo(() => {
+    const testUrl = verge?.default_latency_test?.trim()
+    return {
+      members: routeMembers(proxyView),
+      testUrl:
+        testUrl && isValidUrl(testUrl)
+          ? testUrl
+          : routesData?.application_test_url,
+      timeout: verge?.default_latency_timeout || DEFAULT_DELAY_TIMEOUT,
+    }
+  }, [
+    proxyView,
+    routesData?.application_test_url,
+    verge?.default_latency_test,
+    verge?.default_latency_timeout,
+  ])
+
+  const applyQuickRule = useLockFn(
+    async (
+      row: RouteRow,
+      target: NetworkTarget | null,
+      fallbacks: NetworkTarget[] | null = null,
+    ) => {
+      if (!row.selector || savingRowKey === row.key) return
+      setQuickMenu(null)
+      setSavingRowKey(row.key)
+      try {
+        await saveNetworkRule(row.selector, target, fallbacks)
+      } catch (reason) {
+        showNotice.error(networkRouteError(reason))
+      } finally {
+        setSavingRowKey((prev) => (prev === row.key ? null : prev))
+      }
+    },
+  )
+
+  const saveEditedRule = useLockFn(
+    async (target: NetworkTarget | null, fallbacks: NetworkTarget[] | null) => {
+      if (!editingRow?.selector) return
+      setEditingSaving(true)
+      setEditingError('')
+      try {
+        await saveNetworkRule(editingRow.selector, target, fallbacks)
+        setEditingRow(null)
+      } catch (reason) {
+        setEditingError(networkRouteError(reason))
+      } finally {
+        setEditingSaving(false)
+      }
+    },
+  )
+
   const hasProfiles = profiles?.items?.some(
     (item) => item.type === 'remote' || item.type === 'local',
   )
+  const firstUse = Boolean(profiles && !error && !hasProfiles)
+
   const extra = current?.extra
-  const profileSummary = error
+  const remainingBytes =
+    extra && extra.total > 0
+      ? Math.max(0, extra.total - extra.upload - extra.download)
+      : undefined
+  const remainingPercent =
+    extra && extra.total > 0 && remainingBytes !== undefined
+      ? Math.max(
+          2,
+          Math.min(100, Math.round((remainingBytes / extra.total) * 100)),
+        )
+      : undefined
+  const totalLabel =
+    extra && extra.total > 0
+      ? `共 ${parseTraffic(extra.total).join(' ')}`
+      : undefined
+
+  const profileHeadline = error
     ? t('home.page.daily.profileError')
     : !profiles
       ? t('shared.statuses.loading')
-      : extra && extra.total > 0
+      : remainingBytes !== undefined
         ? t('home.page.daily.remaining', {
-            amount: parseTraffic(
-              Math.max(0, extra.total - extra.upload - extra.download),
-            ).join(' '),
+            amount: parseTraffic(remainingBytes).join(' '),
           })
         : current
           ? t('home.page.daily.profileReady')
@@ -262,235 +681,626 @@ const HomePage = () => {
             ? t('home.page.daily.profileChoose')
             : t('home.page.daily.profileEmpty')
 
-  // 设置弹窗的状态
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const openConnections = useCallback(() => {
+    void navigate(navigationItems.connections.path)
+  }, [navigate])
 
-  // 卡片显示状态
-  const homeCards =
-    (verge?.home_cards as HomeCardsSettings | undefined) ?? DEFAULT_HOME_CARDS
-
-  // 文档链接函数
-  const toGithubDoc = useLockFn(() =>
-    openExternalUrl('https://clash-verge-rev.github.io/index.html').catch(
-      showNotice.error,
-    ),
-  )
-
-  // 新增：打开设置弹窗
-  const openSettings = useCallback(() => {
-    setSettingsOpen(true)
-  }, [])
-
-  const renderCard = useCallback(
-    (cardKey: string, component: React.ReactNode, size: number = 6) => {
-      if (!homeCards[cardKey]) return null
-
-      return (
-        <Grid size={size} key={cardKey}>
-          {component}
-        </Grid>
-      )
-    },
-    [homeCards],
-  )
-
-  const criticalCards = useMemo(
-    () => [
-      renderCard(
-        'profile',
-        <HomeProfileCard current={current} onProfileUpdated={mutateProfiles} />,
-      ),
-      renderCard('proxy', <CurrentProxyCard />),
-    ],
-    [current, mutateProfiles, renderCard],
-  )
-
-  const nonCriticalCards = useMemo(
-    () => [
-      renderCard(
-        'traffic',
-        <EnhancedCard
-          title={t('home.page.cards.trafficStats')}
-          icon={<SpeedOutlined />}
-          iconColor="secondary"
-        >
-          <EnhancedTrafficStats />
-        </EnhancedCard>,
-        12,
-      ),
-      renderCard(
-        'test',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyTestCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'ip',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyIpInfoCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'clashinfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazyClashInfoCard />
-        </Suspense>,
-      ),
-      renderCard(
-        'systeminfo',
-        <Suspense fallback={<Skeleton variant="rectangular" height={200} />}>
-          <LazySystemInfoCard />
-        </Suspense>,
-      ),
-    ],
-    [t, renderCard],
-  )
-  return (
-    <BasePage
-      title={t('home.page.title')}
-      header={
-        <Button
-          size="small"
-          onClick={toGithubDoc}
-          startIcon={<HelpOutlineRounded />}
-        >
-          {t('home.page.tooltips.manual')}
-        </Button>
+  const toggleConnection = useLockFn(async () => {
+    if (pending) return
+    setPending(true)
+    setActionError(null)
+    try {
+      if (isConnected) {
+        if (systemProxyEnabled) {
+          await toggleSystemProxy(false)
+        }
+        if (tunEnabled) {
+          await patchVerge({ enable_tun_mode: false })
+          await refreshClashConfig().catch(() => {})
+        }
+      } else if (preferredMode === 'tun') {
+        if (!isTunModeAvailable) {
+          requestService({
+            reason: 'tunNeedsService',
+            restore: { enable_tun_mode: true },
+          })
+          return
+        }
+        await patchVerge({ enable_tun_mode: true })
+        await refreshClashConfig().catch(() => {})
+        setPulseTrigger((c) => c + 1)
+      } else {
+        if (stopped) {
+          showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
+          return
+        }
+        await toggleSystemProxy(true)
+        setPulseTrigger((c) => c + 1)
       }
-    >
-      <main className="overview">
-        <NetworkManagementCard
-          firstUse={Boolean(profiles && !error && !hasProfiles)}
-          onAdd={() => setManaging(true)}
-        />
-        <section>
-          <h2>{t('home.page.daily.connection')}</h2>
-          <div className="overview-list">
+    } catch (reason) {
+      setActionError(reason)
+    } finally {
+      setPending(false)
+    }
+  })
+
+  const switchMode = useLockFn(async (targetMode: 'system' | 'tun') => {
+    setPreferredMode(targetMode)
+    if (!isConnected || activeMode === targetMode || pending) return
+    setPending(true)
+    setActionError(null)
+    try {
+      if (targetMode === 'tun') {
+        if (!isTunModeAvailable) {
+          requestService({
+            reason: 'tunNeedsService',
+            restore: { enable_tun_mode: true },
+          })
+          return
+        }
+        await patchVerge({ enable_tun_mode: true })
+        if (systemProxyEnabled) {
+          await toggleSystemProxy(false).catch(() => {})
+        }
+        await refreshClashConfig().catch(() => {})
+      } else {
+        if (stopped) {
+          showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
+          return
+        }
+        await toggleSystemProxy(true)
+        if (tunEnabled) {
+          await patchVerge({ enable_tun_mode: false }).catch(() => {})
+          await refreshClashConfig().catch(() => {})
+        }
+      }
+      setPulseTrigger((c) => c + 1)
+    } catch (reason) {
+      setActionError(reason)
+    } finally {
+      setPending(false)
+    }
+  })
+
+  const busyError = actionError ? isConfigUpdateBusy(actionError) : false
+  const delayState =
+    currentExitDelay === null
+      ? 'idle'
+      : currentExitDelay === 0 || currentExitDelay >= 1e5
+        ? 'err'
+        : currentExitDelay < 250
+          ? 'ok'
+          : 'warn'
+
+  const editingDefaultDirect = Boolean(
+    editingRow &&
+      OS_PLATFORM === 'win32' &&
+      editingRow.selector?.kind === 'application' &&
+      (!editingRow.installed ||
+        editingRow.installed.system ||
+        editingRow.installed.backgroundService),
+  )
+
+  return (
+    <BaseErrorBoundary>
+      <div className="spatial-page">
+        <main className="spatial-inner">
+          {/* 1. Living Spatial Optical Stage */}
+          <section
+            className="spatial-stage specular-glass"
+            aria-label="网络光学控制台"
+            data-connected={isConnected}
+            {...specular}
+          >
+            <StageWithTraffic
+              connected={isConnected}
+              tunMode={tunEnabled}
+              scanning={testingExit || autopiloting}
+              activeConnections={connections.length}
+              pulseTrigger={pulseTrigger}
+              isDark={isDark}
+            />
+
+            <div className="spatial-stage__content">
+              <div className="spatial-stage__top">
+                <div className="spatial-stage__identity">
+                  <span
+                    className="spatial-stage__core-dot"
+                    data-connected={isConnected}
+                    data-pending={pending || autopiloting}
+                    aria-hidden="true"
+                  />
+                  <h1 className="spatial-stage__title">
+                    {autopiloting
+                      ? '正在优选节点…'
+                      : pending
+                        ? t('home.page.management.updating')
+                        : isConnected
+                          ? '已保护'
+                          : '未连接'}
+                  </h1>
+                  {isConnected && connections.length > 0 && (
+                    <span className="spatial-stage__conn-chip">
+                      {connections.length} 活跃连接
+                    </span>
+                  )}
+                </div>
+
+                <HeroLiveSpeedPill onOpenConnections={openConnections} />
+              </div>
+
+              <div className="spatial-stage__route-row">
+                <Link
+                  to={navigationItems.proxies.path}
+                  className="spatial-route-pill"
+                >
+                  <span className="spatial-route-pill__origin">本机</span>
+                  <span
+                    className="spatial-route-pill__arrow"
+                    aria-hidden="true"
+                  >
+                    →
+                  </span>
+                  <span className="spatial-route-pill__target">
+                    {activeNodeLabel ?? t('home.page.daily.routeHint')}
+                  </span>
+                  <ChevronRightRounded />
+                </Link>
+
+                {activeExit && (
+                  <button
+                    type="button"
+                    className="spatial-delay-pill"
+                    data-state={delayState}
+                    disabled={testingExit}
+                    onClick={() => void testActiveExit()}
+                    title="点击测速当前出口节点"
+                  >
+                    <SpeedRounded sx={{ fontSize: 13 }} />
+                    {testingExit
+                      ? '测速中…'
+                      : currentExitDelay === null
+                        ? '测速'
+                        : currentExitDelay === 0 || currentExitDelay >= 1e5
+                          ? '超时'
+                          : `${currentExitDelay} ms`}
+                  </button>
+                )}
+
+                {canAutopilot && (
+                  <button
+                    type="button"
+                    className="spatial-autopilot-btn"
+                    data-busy={autopiloting}
+                    disabled={autopiloting}
+                    onClick={() => void handleAutopilot()}
+                    title="测量全部节点延迟并自动切换最快出口"
+                  >
+                    <AutoAwesomeRounded sx={{ fontSize: 14 }} />
+                    <span>{autopiloting ? '测速优选中…' : '智能优选'}</span>
+                  </button>
+                )}
+
+                {autopilotBanner && (
+                  <span className="spatial-autopilot-feedback">
+                    已切换至 {autopilotBanner.nodeName} ·{' '}
+                    {autopilotBanner.delay} ms
+                  </span>
+                )}
+              </div>
+
+              <div className="spatial-stage__dock">
+                <div
+                  ref={modeSwitchRef}
+                  className="spatial-mode-switch"
+                  role="tablist"
+                  aria-label="连接模式"
+                >
+                  <span
+                    ref={modeLensRef}
+                    className="spatial-mode-switch__lens"
+                    aria-hidden="true"
+                  />
+                  <button
+                    type="button"
+                    role="tab"
+                    data-lens-key="system"
+                    aria-selected={activeMode === 'system'}
+                    className={
+                      activeMode === 'system' ? 'is-active' : undefined
+                    }
+                    onClick={() => void switchMode('system')}
+                  >
+                    智能代理
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    data-lens-key="tun"
+                    aria-selected={activeMode === 'tun'}
+                    className={activeMode === 'tun' ? 'is-active' : undefined}
+                    onClick={() => void switchMode('tun')}
+                  >
+                    增强 TUN
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className={`spatial-power-btn${isConnected ? ' is-connected' : ''}`}
+                  disabled={pending}
+                  aria-pressed={isConnected}
+                  onClick={() => void toggleConnection()}
+                >
+                  {isConnected ? '断开保护' : '开启保护'}
+                </button>
+              </div>
+
+              {firstUse && (
+                <div className="spatial-banner-note">
+                  <span>{t('home.page.management.firstUse')}</span>
+                  <Button
+                    variant="contained"
+                    size="small"
+                    onClick={() => setManaging(true)}
+                  >
+                    {t('home.page.daily.add')}
+                  </Button>
+                </div>
+              )}
+
+              {Boolean(sysProxyReadError || actionError) && (
+                <Alert
+                  severity={busyError ? 'info' : 'error'}
+                  sx={{ borderRadius: '14px' }}
+                  action={
+                    <Button
+                      color="inherit"
+                      size="small"
+                      onClick={() => {
+                        if (sysProxyReadError) {
+                          void invalidateProxyState().catch(() => {})
+                        } else {
+                          void toggleConnection()
+                        }
+                      }}
+                    >
+                      {t('shared.actions.retry')}
+                    </Button>
+                  }
+                >
+                  {sysProxyReadError
+                    ? t('home.page.management.loadError')
+                    : busyError
+                      ? t('home.page.management.busy')
+                      : networkRouteError(actionError) ||
+                        t('home.page.management.failed')}
+                </Alert>
+              )}
+            </div>
+          </section>
+
+          {/* 2. Live Spatial App Dock */}
+          <section
+            className="spatial-apps specular-glass"
+            aria-label="正在联网的应用"
+            {...specular}
+          >
+            <div className="spatial-section-head">
+              <h2>正在联网的应用</h2>
+              <Link to={navigationItems.applications.path}>
+                <span>管理全部</span>
+                <ChevronRightRounded />
+              </Link>
+            </div>
+
+            {liveApps.length > 0 ? (
+              <div className="spatial-app-list">
+                {liveApps.map((row) => {
+                  const defaultDirect =
+                    OS_PLATFORM === 'win32' &&
+                    row.selector?.kind === 'application' &&
+                    (!row.installed ||
+                      row.installed.system ||
+                      row.installed.backgroundService)
+                  const rule = row.rule ?? row.inheritedRule
+                  const policy = applicationPolicy(rule, defaultDirect)
+                  const path =
+                    row.selector?.kind === 'application'
+                      ? row.selector.value
+                      : ''
+                  const iconPng =
+                    row.installed?.iconPng ??
+                    (path ? liveAppIcons[path] : undefined)
+                  const rowSaving = savingRowKey === row.key
+                  const isCustom = policy === 'custom' || policy === 'smart'
+
+                  return (
+                    <div key={row.key} className="spatial-app-row">
+                      <div className="spatial-app-row__info">
+                        <div className="spatial-app-row__icon-wrap">
+                          <ApplicationIcon
+                            size={30}
+                            iconPng={iconPng}
+                            fallbackName={row.name}
+                          />
+                          {row.connections.length > 0 && (
+                            <span
+                              className="spatial-app-row__active-badge"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <div className="spatial-app-row__text">
+                          <span className="spatial-app-row__name">
+                            {row.name}
+                          </span>
+                          <span className="spatial-app-row__meta">
+                            {summarizeAppActivity(row, adapters)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="spatial-app-row__actions">
+                        <div
+                          className="spatial-inline-switch"
+                          role="group"
+                          aria-label={`${row.name} 快捷分流`}
+                        >
+                          <button
+                            type="button"
+                            disabled={rowSaving}
+                            className={
+                              policy === 'subscription'
+                                ? 'is-active'
+                                : undefined
+                            }
+                            onClick={() =>
+                              void applyQuickRule(row, {
+                                kind: 'subscription',
+                              })
+                            }
+                          >
+                            订阅
+                          </button>
+                          <button
+                            type="button"
+                            disabled={rowSaving}
+                            className={
+                              policy === 'direct' ? 'is-active' : undefined
+                            }
+                            onClick={() =>
+                              void applyQuickRule(row, { kind: 'direct' })
+                            }
+                          >
+                            直连
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={rowSaving}
+                          className="spatial-app-row__more"
+                          data-custom={isCustom}
+                          onClick={(event) =>
+                            setQuickMenu({
+                              row,
+                              anchorEl: event.currentTarget,
+                            })
+                          }
+                        >
+                          <span>{formatAppCustomLabel(row, adapters)}</span>
+                          <ExpandMoreRounded />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="spatial-apps-empty">
+                <span>
+                  {installedAppsLoading
+                    ? '正在读取应用列表…'
+                    : '暂无检测到活跃应用连接'}
+                </span>
+                <Button
+                  size="small"
+                  component={Link}
+                  to={navigationItems.applications.path}
+                >
+                  配置应用分流
+                </Button>
+              </div>
+            )}
+          </section>
+
+          {/* 3. Optical Telemetry & Subscription Cell */}
+          <section className="spatial-telemetry" aria-label="实时遥测与订阅">
+            <LiveThroughputCard
+              connected={isConnected}
+              onOpenConnections={openConnections}
+            />
+
             <button
               type="button"
-              className="subscription-toggle"
-              aria-expanded={managing}
-              aria-controls="subscriptions"
-              onClick={() => setManaging(!managing)}
+              className="spatial-card specular-glass"
+              onClick={() => setManaging(true)}
+              {...specular}
             >
-              <span className="overview-icon">
-                <CloudOutlined />
-              </span>
-              <span className="overview-label">
-                <strong>{t('home.page.daily.profile')}</strong>
-                <small>{profileSummary}</small>
-              </span>
-              <span className="overview-action">
-                {t(
-                  managing
-                    ? 'home.page.daily.collapse'
-                    : !profiles || error || current
-                      ? 'home.page.daily.manage'
-                      : hasProfiles
-                        ? 'home.page.daily.choose'
-                        : 'home.page.daily.add',
+              <div className="spatial-card__head">
+                <span className="spatial-card__label">
+                  {current?.name &&
+                  !/^[a-f0-9_-]{16,}$/i.test(current.name.trim())
+                    ? current.name
+                    : t('home.page.daily.profile')}
+                </span>
+                <span className="spatial-card__sub">
+                  <span>管理</span>
+                  <ChevronRightRounded />
+                </span>
+              </div>
+              <div className="spatial-card__value spatial-card__value--text">
+                <span className="spatial-card__value-main">
+                  <strong>{profileHeadline}</strong>
+                </span>
+                {totalLabel && (
+                  <span className="spatial-card__sub">{totalLabel}</span>
                 )}
-              </span>
-              <ChevronRightRounded />
+              </div>
+              <div className="spatial-fuel-track" aria-hidden="true">
+                <div
+                  className="spatial-fuel-fill"
+                  data-low={
+                    remainingPercent !== undefined && remainingPercent <= 15
+                  }
+                  style={{
+                    width: `${remainingPercent ?? (current ? 100 : 0)}%`,
+                  }}
+                />
+              </div>
             </button>
-            <div id="subscriptions" hidden={!managing}>
-              {managing && <SubscriptionManager />}
-            </div>
-            <Link to={navigationItems.proxies.path}>
-              <span className="overview-icon">
-                <RouteOutlined />
-              </span>
-              <span className="overview-label">
-                <strong>{t('home.page.daily.route')}</strong>
-                <small>
-                  {current && group?.now
-                    ? t('home.page.daily.groupSelection', {
-                        group: group.name,
-                        line: group.now.startsWith('Smart · ')
-                          ? (proxyView?.groups.find(
-                              (child) => child.name === group.now,
-                            )?.now ?? t('proxies.page.labels.auto'))
-                          : group.now,
-                      })
-                    : t('home.page.daily.routeHint')}
-                </small>
-              </span>
-              <span className="overview-action">
-                {t('home.page.daily.choose')}
-              </span>
-              <ChevronRightRounded />
-            </Link>
-          </div>
-        </section>
-        <section>
-          <h2>{t('home.page.daily.exceptions')}</h2>
-          <div className="overview-shortcuts">
-            <Link to={navigationItems.applications.path}>
-              <span className="overview-icon">
-                <AppsRounded />
-              </span>
-              <span className="overview-label">
-                <strong>
-                  {t('layout.components.navigation.tabs.applications')}
-                </strong>
-                <small>{t('home.page.daily.appsHint')}</small>
-              </span>
-              <ChevronRightRounded />
-            </Link>
-            <Link to={navigationItems.websites.path}>
-              <span className="overview-icon">
-                <LanguageRounded />
-              </span>
-              <span className="overview-label">
-                <strong>
-                  {t('layout.components.navigation.tabs.websites')}
-                </strong>
-                <small>{t('home.page.daily.sitesHint')}</small>
-              </span>
-              <ChevronRightRounded />
-            </Link>
-          </div>
-        </section>
-        <DetailDisclosure
-          title={t('home.page.daily.details')}
-          description={t('home.page.daily.detailsHint')}
+          </section>
+        </main>
+
+        {/* Quick Route Policy Menu */}
+        <Menu
+          open={Boolean(quickMenu)}
+          anchorEl={quickMenu?.anchorEl}
+          onClose={() => setQuickMenu(null)}
+          slotProps={{
+            paper: {
+              sx: { minWidth: 192, borderRadius: '14px' },
+            },
+          }}
         >
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, my: 1 }}>
-            <Button
-              size="small"
-              startIcon={<SettingsOutlined />}
-              onClick={openSettings}
-            >
-              {t('home.page.tooltips.settings')}
-            </Button>
-            <Button
-              size="small"
-              startIcon={<HistoryEduOutlined />}
+          {quickMenu && (
+            <MenuItem
+              dense
               onClick={() =>
-                void mutate(() => entry_lightweight_mode(), {
-                  id: 'entry-lightweight-mode',
-                }).catch(() => {})
+                void applyQuickRule(quickMenu.row, { kind: 'subscription' })
               }
             >
-              {t('home.page.tooltips.lightweightMode')}
-            </Button>
-          </Box>
-          <Grid container spacing={1.5} columns={{ xs: 6, md: 12 }}>
-            {criticalCards}
-            {nonCriticalCards}
-          </Grid>
-        </DetailDisclosure>
-      </main>
+              跟随订阅
+            </MenuItem>
+          )}
+          {quickMenu && (
+            <MenuItem
+              dense
+              onClick={() =>
+                void applyQuickRule(quickMenu.row, { kind: 'direct' })
+              }
+            >
+              直连
+            </MenuItem>
+          )}
+          {quickMenu && proxyChoices.length > 0 && <Divider sx={{ my: 0.5 }} />}
+          {quickMenu &&
+            proxyChoices.slice(0, 6).map((proxyName) => (
+              <MenuItem
+                key={proxyName}
+                dense
+                onClick={() =>
+                  void applyQuickRule(quickMenu.row, {
+                    kind: 'proxy',
+                    value: proxyName,
+                  })
+                }
+              >
+                {proxyName}
+              </MenuItem>
+            ))}
+          {quickMenu && <Divider sx={{ my: 0.5 }} />}
+          {quickMenu && (
+            <MenuItem
+              dense
+              onClick={() => {
+                const row = quickMenu.row
+                setQuickMenu(null)
+                setEditingError('')
+                setEditingRow(row)
+              }}
+            >
+              详细编辑（智能选线 / 备用）…
+            </MenuItem>
+          )}
+        </Menu>
 
-      {/* 首页设置弹窗 */}
-      {settingsOpen && (
-        <HomeSettingsDialog
-          key={serializeCardFlags(homeCards)}
-          onClose={() => setSettingsOpen(false)}
-          homeCards={homeCards}
-        />
-      )}
-    </BasePage>
+        {editingRow && editingRow.selector?.kind === 'application' && (
+          <ApplicationRouteEditor
+            name={editingRow.name}
+            path={editingRow.selector.value}
+            rule={editingRow.rule ?? editingRow.inheritedRule}
+            defaultDirect={editingDefaultDirect}
+            options={routeOptions}
+            measurements={measurements}
+            timeout={measurements.timeout}
+            saving={editingSaving}
+            error={editingError}
+            onClose={() => setEditingRow(null)}
+            onSave={(target, fallbacks) =>
+              void saveEditedRule(target, fallbacks)
+            }
+          />
+        )}
+
+        {/* Right-side Liquid Glass Subscription Drawer */}
+        <Drawer
+          anchor="right"
+          open={managing}
+          onClose={() => {
+            setManaging(false)
+            if (pathname === navigationItems.profiles.path) {
+              void navigate(navigationItems.home.path, { replace: true })
+            }
+          }}
+          slotProps={{
+            paper: {
+              sx: {
+                width: 'min(680px, 88vw)',
+                bgcolor: isDark
+                  ? 'rgba(20, 24, 34, 0.78)'
+                  : 'rgba(250, 252, 255, 0.80)',
+                backdropFilter: 'var(--glass-blur-heavy)',
+                WebkitBackdropFilter: 'var(--glass-blur-heavy)',
+                borderLeft: '1px solid var(--hairline)',
+                boxShadow: 'var(--glass-rim), var(--glass-depth)',
+              },
+            },
+          }}
+        >
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              px: 2.5,
+              py: 1.5,
+              borderBottom: '1px solid var(--hairline)',
+            }}
+          >
+            <Typography sx={{ fontSize: '0.96rem', fontWeight: 620 }}>
+              {t('home.page.daily.profile')}
+            </Typography>
+            <IconButton
+              size="small"
+              aria-label="关闭订阅管理"
+              onClick={() => {
+                setManaging(false)
+                if (pathname === navigationItems.profiles.path) {
+                  void navigate(navigationItems.home.path, { replace: true })
+                }
+              }}
+            >
+              <CloseRounded fontSize="small" />
+            </IconButton>
+          </Box>
+          <Box sx={{ flex: 1, overflowY: 'auto', p: 2 }}>
+            <SubscriptionManager />
+          </Box>
+        </Drawer>
+      </div>
+    </BaseErrorBoundary>
   )
 }
 

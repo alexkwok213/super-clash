@@ -53,6 +53,14 @@
   </head>
   <body>
     <div id="initial-loading-overlay"></div>
+    <script>
+      if (location.search.indexOf('view=popover') !== -1) {
+        document.documentElement.style.background = 'transparent';
+        document.body.style.background = 'transparent';
+        var o = document.getElementById('initial-loading-overlay');
+        if (o) o.style.display = 'none';
+      }
+    </script>
     <div id="root"></div>
     <script type="module" src="./main.tsx"></script>
   </body>

@@ -39,14 +39,22 @@ export const navItems: NavigationItem[] = [
     Component: HomePage,
   },
   {
-    ...navigationItems.dashboard,
-    icon: [<BarChartRoundedIcon key="mui" />, <BarChartRoundedIcon key="svg" />],
-    Component: DashboardPage,
+    ...navigationItems.proxies,
+    icon: [<WifiOutlinedIcon key="mui" />, <ProxiesSvg key="svg" />],
+    Component: ProxyPage,
   },
   {
     ...navigationItems.applications,
     icon: [<AppsRoundedIcon key="mui" />, <AppsRoundedIcon key="svg" />],
     Component: ApplicationRoutes,
+  },
+  {
+    ...navigationItems.dashboard,
+    icon: [
+      <BarChartRoundedIcon key="mui" />,
+      <BarChartRoundedIcon key="svg" />,
+    ],
+    Component: DashboardPage,
   },
   {
     ...navigationItems.websites,
@@ -55,11 +63,6 @@ export const navItems: NavigationItem[] = [
       <LanguageOutlinedIcon key="svg" />,
     ],
     Component: WebsiteRoutes,
-  },
-  {
-    ...navigationItems.proxies,
-    icon: [<WifiOutlinedIcon key="mui" />, <ProxiesSvg key="svg" />],
-    Component: ProxyPage,
   },
   {
     ...navigationItems.connections,

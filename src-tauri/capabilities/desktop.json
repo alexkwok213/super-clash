@@ -1,8 +1,8 @@
 {
   "identifier": "desktop-capability",
   "platforms": ["macOS", "windows", "linux"],
-  "webviews": ["main"],
-  "windows": ["main"],
+  "webviews": ["main", "popover"],
+  "windows": ["main", "popover"],
   "permissions": [
     "global-shortcut:default",
     "dialog:default",

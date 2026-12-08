@@ -89,6 +89,7 @@ export const AppDataProvider = ({
     queryKey: ['getRules'],
     queryFn: getRules,
     ...TQ_MIHOMO,
+    revalidateOnMount: false,
   })
 
   const {

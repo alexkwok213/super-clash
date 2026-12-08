@@ -1,32 +1,32 @@
 import getSystem from '@/utils/get-system'
 const OS = getSystem()
 
-// default theme setting
+// default theme setting — Retina Silver
 export const defaultTheme = {
-  primary_color: '#0066cc',
-  secondary_color: '#FC9B76',
-  primary_text: '#1d1d1f',
-  secondary_text: '#63636a',
-  info_color: '#007AFF',
-  error_color: '#FF3B30',
-  warning_color: '#FF9500',
-  success_color: '#06943D',
-  background_color: '#f5f5f7',
-  font_family: `-apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif, "Apple Color Emoji"${
+  primary_color: '#0071E3',
+  secondary_color: '#5E5CE6',
+  primary_text: '#1D1D1F',
+  secondary_text: '#6E6E73',
+  info_color: '#0071E3',
+  error_color: '#EF4444',
+  warning_color: '#F59E0B',
+  success_color: '#10B981',
+  background_color: '#F5F5F7',
+  font_family: `-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif, "Apple Color Emoji"${
     OS === 'windows' ? ', twemoji mozilla' : ''
   }`,
 }
 
-// dark mode
+// dark mode — Obsidian Steel
 export const defaultDarkTheme = {
   ...defaultTheme,
   primary_color: '#0A84FF',
-  secondary_color: '#FF9F0A',
-  primary_text: '#FFFFFF',
-  background_color: '#202023',
-  secondary_text: '#b5b5bc',
+  secondary_color: '#5E5CE6',
+  primary_text: '#F5F5F7',
+  background_color: '#0D0E11',
+  secondary_text: '#8E929B',
   info_color: '#0A84FF',
   error_color: '#FF453A',
-  warning_color: '#FF9F0A',
-  success_color: '#30D158',
+  warning_color: '#FBBF24',
+  success_color: '#34D399',
 }

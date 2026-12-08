@@ -30,10 +30,17 @@ import {
   useTheme,
 } from '@mui/material'
 import { useLocalStorage } from 'foxact/use-local-storage'
-import { type FormEvent, useMemo, useRef, useState } from 'react'
+import {
+  type FormEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from 'react-router'
 
 import { BasePage } from '@/components/base/base-page'
+import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
 import { InstalledApplicationPicker } from '@/components/network/installed-application-picker'
@@ -63,8 +70,11 @@ import {
   targetKey,
   targetLabel,
 } from '@/components/network/route-options'
+import { RouteResults } from '@/components/network/route-results'
+import { useAppIcons } from '@/hooks/use-app-icons'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useVerge } from '@/hooks/use-verge'
+import { useVisibility } from '@/hooks/use-visibility'
 import { useProxiesData } from '@/providers/app-data-context'
 import type {
   InstalledApplication,
@@ -72,7 +82,6 @@ import type {
   NetworkTarget,
   RouteAdapter,
 } from '@/services/bindings'
-import { readProcessIcons } from '@/services/cmds'
 import {
   browseNetworkApplication,
   disconnectNetworkConnection,
@@ -101,7 +110,6 @@ type RouteDraft = {
 const noConnections: Connection[] = []
 const noRules: NetworkRule[] = []
 const noApplicationLinks: ApplicationLinks = {}
-const noProcessIcons: Record<string, string | null> = {}
 const policyFilters = { all: '全部策略', ...applicationPolicies } as const
 const usesDefaultDirect = (row: RouteRow) =>
   OS_PLATFORM === 'win32' &&
@@ -176,9 +184,17 @@ const connectionLine = (connection: Connection) =>
 
 function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const isApp = kind === 'application'
+  const pageVisible = useVisibility()
   const Icon = isApp ? AppsRounded : LanguageRounded
   const { palette } = useTheme()
-  const { data, error: loadError, refetch } = useQuery(networkRoutesQuery)
+  const {
+    data,
+    error: loadError,
+    refetch,
+  } = useQuery({
+    ...networkRoutesQuery,
+    refetchInterval: pageVisible ? networkRoutesQuery.refetchInterval : false,
+  })
   const {
     data: installedApps,
     isPending: installedAppsLoading,
@@ -192,8 +208,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     data: processes,
     error: processesError,
     refetch: refetchProcesses,
-  } = useQuery({ ...runningApplicationsQuery, enabled: isApp })
-  const { response } = useConnectionData()
+  } = useQuery({
+    ...runningApplicationsQuery,
+    enabled: isApp,
+    refetchInterval: pageVisible
+      ? runningApplicationsQuery.refetchInterval
+      : false,
+  })
+  const { response } = useConnectionData({ enabled: pageVisible })
   const connections = response.data?.activeConnections ?? noConnections
   const { proxyView } = useProxiesData()
   const { verge } = useVerge()
@@ -273,6 +295,18 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const [newTarget, setNewTarget] = useState<NetworkTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  useLayoutEffect(
+    () => () => {
+      setCategoryMenu(null)
+      setSelected(null)
+      setAppPickerOpen(false)
+      setLinkSource(null)
+      setNewRule(null)
+    },
+    [],
+  )
+
   const detail = selected
     ? (cards.find(({ key }) => key === selected.key) ?? {
         ...selected,
@@ -341,20 +375,16 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
       path ? [] : [name.toLowerCase()],
     ),
   )
-  const processPaths = visibleRows
-    .flatMap(({ installed, selector }) =>
-      selector?.kind === 'application' && !installed?.iconPng
-        ? [selector.value]
-        : [],
-    )
-    .sort()
-  const { data: processIcons } = useQuery({
-    queryKey: ['processIcons', processPaths],
-    queryFn: () => readProcessIcons(processPaths),
-    enabled: isApp && !installedAppsLoading && processPaths.length > 0,
-    placeholderData: noProcessIcons,
-    retry: false,
-  })
+  const processPaths = useMemo(
+    () =>
+      visibleRows.flatMap(({ installed, selector }) =>
+        selector?.kind === 'application' && !installed?.iconPng
+          ? [selector.value]
+          : [],
+      ),
+    [visibleRows],
+  )
+  const processIcons = useAppIcons(processPaths, isApp && !installedAppsLoading)
   const currentApp =
     newRule && newRule.selector.kind !== 'website'
       ? (newRule.selector.kind === 'applicationGroup'
@@ -541,16 +571,15 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         '--route-line': palette.divider,
       })}
     >
-      <p className="network-route-intro">
-        {isApp
-          ? '点击组合卡片可展开程序列表。右键应用可更改分类或手动关联。'
-          : '选「本站最快」会通过候选线路测试该域名的 HTTPS 首页，优先使用响应最快的线路。网站设置优先于应用设置。'}
-      </p>
       {data && !data.active && (
         <div className="network-route-paused">
           <span>切换到规则模式后，应用和网站分流规则生效。</span>
-          <Button size="small" component={Link} to={navigationItems.home.path}>
-            前往首页
+          <Button
+            size="small"
+            component={Link}
+            to={navigationItems.proxies.path}
+          >
+            前往切换模式
           </Button>
         </div>
       )}
@@ -605,7 +634,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               resultRef.current?.scrollTo(0, 0)
             }}
           />
-          {isApp ? (
+          {isApp && (
             <Tabs
               className="network-route-categories"
               value={category}
@@ -634,10 +663,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                 />
               ))}
             </Tabs>
-          ) : (
-            <span className="network-route-toolbar-hint">
-              网站规则优先于应用规则
-            </span>
           )}
         </div>
         {isApp && showOptions && (
@@ -725,27 +750,49 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             {batchResult}
           </div>
         )}
-        <div
-          ref={resultRef}
-          className="network-route-results"
-          data-view={isApp ? view : 'list'}
+        <RouteResults
+          rows={visibleRows}
+          scrollRef={resultRef}
+          grid={isApp && view === 'grid'}
           id={isApp ? 'network-route-application-list' : undefined}
           role={isApp ? 'tabpanel' : 'region'}
-          tabIndex={0}
           aria-label={isApp ? undefined : '网站列表'}
           aria-labelledby={isApp ? 'network-route-tab-' + category : undefined}
-        >
-          {(!isApp || view === 'list') && (
-            <div
-              className="network-route-grid network-route-columns"
-              aria-hidden="true"
-            >
-              <span>{isApp ? '应用' : '域名'}</span>
-              <span>状态与当前线路</span>
-              <span>使用哪条线路</span>
+          header={
+            (!isApp || view === 'list') && (
+              <div
+                className="network-route-grid network-route-columns"
+                aria-hidden="true"
+              >
+                <span>{isApp ? '应用' : '域名'}</span>
+                <span>状态与当前线路</span>
+                <span>使用哪条线路</span>
+              </div>
+            )
+          }
+          empty={
+            <div className="network-route-empty">
+              <span className="network-route-icon">
+                <Icon />
+              </span>
+              <strong>
+                {!data && !loadError
+                  ? '读取网络状态中…'
+                  : isApp && category === 'installed' && installedAppsLoading
+                    ? '正在读取已安装应用…'
+                    : search
+                      ? '找不到匹配项'
+                      : isApp
+                        ? '此分类暂无应用'
+                        : '还没有网站活动'}
+              </strong>
+              {!isApp && !search && data?.active && (
+                <p>建立连接后会显示在这里。</p>
+              )}
             </div>
-          )}
-          {visibleRows.map((row) => {
+          }
+        >
+          {(row) => {
             const exits = [
               ...new Set(
                 row.connections
@@ -1003,29 +1050,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                 )}
               </div>
             )
-          })}
-          {visibleRows.length === 0 && (
-            <div className="network-route-empty">
-              <span className="network-route-icon">
-                <Icon />
-              </span>
-              <strong>
-                {!data && !loadError
-                  ? '读取网络状态中…'
-                  : isApp && category === 'installed' && installedAppsLoading
-                    ? '正在读取已安装应用…'
-                    : search
-                      ? '找不到匹配项'
-                      : isApp
-                        ? '此分类暂无应用'
-                        : '还没有网站活动'}
-              </strong>
-              {!isApp && !search && data?.active && (
-                <p>建立连接后会显示在这里。</p>
-              )}
-            </div>
-          )}
-        </div>
+          }}
+        </RouteResults>
       </section>
 
       {(appPickerOpen || linkSource) && (
@@ -1426,7 +1452,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   return (
     <BasePage
       full
-      title={isApp ? '应用联网' : '网站联网'}
+      title={<RoutingSubNav />}
       contentStyle={{ height: '100%' }}
       header={header}
     >
