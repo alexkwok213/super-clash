@@ -18,6 +18,35 @@ use std::collections::BTreeMap;
 
 type ProcessIcons = BTreeMap<String, Option<String>>;
 
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    #[tokio::test]
+    async fn macos_applications_return_distinct_png_thumbnails() {
+        const TERMINAL: &str = "/System/Applications/Utilities/Terminal.app";
+        const TEXT_EDIT: &str = "/System/Applications/TextEdit.app";
+        const MISSING: &str = "/System/Applications/Super Clash Missing Icon Fixture.app";
+
+        let apps = list_installed_applications().await.unwrap();
+        let terminal = apps.iter().find(|app| app.path == TERMINAL).unwrap();
+        let terminal = terminal.icon_png.as_deref().expect("Terminal is missing its app icon");
+
+        let icons = read_process_icons(vec![TEXT_EDIT.into(), MISSING.into()])
+            .await
+            .unwrap();
+        let text_edit = icons[TEXT_EDIT].as_deref().expect("TextEdit is missing its app icon");
+        assert_ne!(terminal, text_edit);
+        assert!(icons.get(MISSING).is_none_or(Option::is_none));
+        for icon in [terminal, text_edit] {
+            let png = STANDARD.decode(icon).unwrap();
+            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert_eq!(&png[16..24], &[0, 0, 0, 72, 0, 0, 0, 72]);
+        }
+    }
+}
+
 #[derive(serde::Serialize, specta::Type)]
 pub(crate) struct NetworkRoutesView {
     pub active: bool,
@@ -63,7 +92,13 @@ pub(crate) async fn read_process_icons(paths: Vec<String>) -> CmdResult<ProcessI
     {
         windows_process_icons(paths).await.map_err(CommandFailure::plain)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::utils::application_inventory::macos_process_icons(paths)
+            .await
+            .map_err(CommandFailure::plain)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         let _ = paths;
         Ok(BTreeMap::new())

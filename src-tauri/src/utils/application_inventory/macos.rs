@@ -1,10 +1,19 @@
 use super::{InstalledApplication, RunningApplication, RunningApplications, macos_application_bundle};
-use objc2::rc::autoreleasepool;
-use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
-use objc2_foundation::{NSBundle, NSFileManager, NSString};
-use std::{collections::BTreeSet, fs, path::PathBuf};
+use objc2::{AnyThread as _, rc::autoreleasepool};
+use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSBitmapImageFileType, NSBitmapImageRep, NSCompositingOperation,
+    NSDeviceRGBColorSpace, NSGraphicsContext, NSRectFillUsingOperation, NSWorkspace,
+};
+use objc2_foundation::{
+    NSBundle, NSDataBase64EncodingOptions, NSDictionary, NSFileManager, NSPoint, NSRect, NSSize, NSString,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+};
 
-pub(super) fn installed_applications() -> Vec<InstalledApplication> {
+pub(super) fn installed_applications(include_icons: bool) -> Vec<InstalledApplication> {
     let mut directories: Vec<_> = [
         "/Applications",
         "/System/Applications",
@@ -32,6 +41,7 @@ pub(super) fn installed_applications() -> Vec<InstalledApplication> {
     }
     autoreleasepool(|_| {
         let files = NSFileManager::defaultManager();
+        let workspace = include_icons.then(NSWorkspace::sharedWorkspace);
         bundles
             .into_iter()
             .filter_map(|path| {
@@ -42,11 +52,62 @@ pub(super) fn installed_applications() -> Vec<InstalledApplication> {
                 Some(InstalledApplication {
                     name: name.strip_suffix(".app").unwrap_or(&name).to_owned(),
                     path: path.to_owned(),
+                    icon_png: workspace
+                        .as_deref()
+                        .and_then(|workspace| icon_png(workspace, &native_path)),
                     system: path.starts_with("/System/"),
                     ..Default::default()
                 })
             })
             .collect()
+    })
+}
+
+pub(crate) async fn macos_process_icons(paths: Vec<String>) -> anyhow::Result<BTreeMap<String, Option<String>>> {
+    Ok(tokio::task::spawn_blocking(move || {
+        autoreleasepool(|_| {
+            let workspace = NSWorkspace::sharedWorkspace();
+            paths
+                .into_iter()
+                .map(|path| {
+                    let icon_path = macos_application_bundle(&path).unwrap_or(&path);
+                    let file = Path::new(icon_path);
+                    let icon = (file.is_absolute() && file.exists())
+                        .then(|| icon_png(&workspace, &NSString::from_str(icon_path)))
+                        .flatten();
+                    (path, icon)
+                })
+                .collect()
+        })
+    })
+    .await?)
+}
+
+fn icon_png(workspace: &NSWorkspace, path: &NSString) -> Option<String> {
+    autoreleasepool(|_| {
+        const SIZE: isize = 72;
+        let icon = workspace.iconForFile(path);
+        // Null planes let AppKit allocate and own the thumbnail's storage.
+        let thumbnail = unsafe {
+            NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+                NSBitmapImageRep::alloc(), std::ptr::null_mut(), SIZE, SIZE, 8, 4, true, false, NSDeviceRGBColorSpace, 0, 0,
+            )
+        }?;
+        let context = NSGraphicsContext::graphicsContextWithBitmapImageRep(&thumbnail)?;
+        let previous = NSGraphicsContext::currentContext();
+        let bounds = NSRect::new(NSPoint::ZERO, NSSize::new(SIZE as f64, SIZE as f64));
+        NSGraphicsContext::setCurrentContext(Some(&context));
+        NSRectFillUsingOperation(bounds, NSCompositingOperation::Clear);
+        icon.drawInRect(bounds);
+        NSGraphicsContext::setCurrentContext(previous.as_deref());
+
+        // An empty property dictionary uses the default PNG encoder options.
+        let png =
+            unsafe { thumbnail.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }?;
+        Some(
+            png.base64EncodedStringWithOptions(NSDataBase64EncodingOptions::empty())
+                .to_string(),
+        )
     })
 }
 

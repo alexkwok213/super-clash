@@ -7,6 +7,8 @@ use std::{
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::macos_process_icons;
 
 #[derive(Clone, Default, serde::Deserialize, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -40,8 +42,7 @@ pub(crate) async fn installed_applications(include_icons: bool) -> anyhow::Resul
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = include_icons;
-        Ok(tokio::task::spawn_blocking(macos::installed_applications).await?)
+        Ok(tokio::task::spawn_blocking(move || macos::installed_applications(include_icons)).await?)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
