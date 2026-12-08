@@ -85,11 +85,13 @@ export function SmartRoutePanel({ profile }: { profile: string }) {
         spacing={1.5}
         sx={{
           alignItems: 'center',
-          mx: 1,
+          mx: 1.5,
           mb: 1.25,
           p: 1.5,
-          borderRadius: 3,
-          bgcolor: 'var(--card-surface)',
+          borderRadius: '16px',
+          background: 'var(--glass-surface)',
+          border: '1px solid var(--glass-outline)',
+          boxShadow: 'var(--glass-shadow)',
         }}
       >
         <Box

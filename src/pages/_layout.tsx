@@ -3,9 +3,10 @@ import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Outlet, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 
 import { BaseErrorBoundary } from '@/components/base'
+import { CommandPalette } from '@/components/layout/command-palette'
 import { LayoutSidebar } from '@/components/layout/layout-sidebar'
 import { NoticeManager } from '@/components/layout/notice-manager'
 import { ServiceMigrationDialog } from '@/components/layout/service-migration-dialog'
@@ -31,6 +32,7 @@ import {
   useLoadingOverlay,
   usePendingFailures,
 } from './_layout/hooks'
+import { KeepAliveOutlet } from './_layout/keep-alive-outlet'
 
 import 'dayjs/locale/ru'
 import 'dayjs/locale/zh-cn'
@@ -120,6 +122,7 @@ const Layout = () => {
   return (
     <ThemeProvider theme={theme}>
       <ApplicationRunHistory />
+      <CommandPalette />
       {/* 左侧底部窗口控制按钮 */}
       <NoticeManager position={verge?.notice_position} />
       <ServiceMigrationDialog />
@@ -181,7 +184,7 @@ const Layout = () => {
             <div className="the-bar"></div>
             <div className="the-content">
               <BaseErrorBoundary>
-                <Outlet />
+                <KeepAliveOutlet />
               </BaseErrorBoundary>
             </div>
           </div>

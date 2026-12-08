@@ -115,6 +115,13 @@ jobs:
             pnpm-shared-stable-${{ matrix.os }}-${{ matrix.target }}
           lookup-only: true
 
+      - name: Install Go (macOS only)
+        if: runner.os == 'macOS' && github.event.inputs[matrix.input] == 'true'
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.22.12'
+          cache: false
+
       - name: Pnpm install and check
         if: github.event.inputs[matrix.input] == 'true'
         run: |

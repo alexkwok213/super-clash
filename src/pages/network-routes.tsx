@@ -30,7 +30,13 @@ import {
   useTheme,
 } from '@mui/material'
 import { useLocalStorage } from 'foxact/use-local-storage'
-import { type FormEvent, useMemo, useRef, useState } from 'react'
+import {
+  type FormEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link } from 'react-router'
 
 import { BasePage } from '@/components/base/base-page'
@@ -63,6 +69,7 @@ import {
   targetKey,
   targetLabel,
 } from '@/components/network/route-options'
+import { RouteResults } from '@/components/network/route-results'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useVerge } from '@/hooks/use-verge'
 import { useProxiesData } from '@/providers/app-data-context'
@@ -89,6 +96,7 @@ import { useQuery } from '@/services/query-client'
 import { DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 import { isValidUrl } from '@/utils/network'
 
+import { useIsTabActive } from './_layout/tab-active-context'
 import { navigationItems } from './_navigation-meta'
 
 import './network-routes.scss'
@@ -176,9 +184,17 @@ const connectionLine = (connection: Connection) =>
 
 function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const isApp = kind === 'application'
+  const tabActive = useIsTabActive()
   const Icon = isApp ? AppsRounded : LanguageRounded
   const { palette } = useTheme()
-  const { data, error: loadError, refetch } = useQuery(networkRoutesQuery)
+  const {
+    data,
+    error: loadError,
+    refetch,
+  } = useQuery({
+    ...networkRoutesQuery,
+    refetchInterval: tabActive ? networkRoutesQuery.refetchInterval : false,
+  })
   const {
     data: installedApps,
     isPending: installedAppsLoading,
@@ -192,8 +208,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     data: processes,
     error: processesError,
     refetch: refetchProcesses,
-  } = useQuery({ ...runningApplicationsQuery, enabled: isApp })
-  const { response } = useConnectionData()
+  } = useQuery({
+    ...runningApplicationsQuery,
+    enabled: isApp,
+    refetchInterval: tabActive
+      ? runningApplicationsQuery.refetchInterval
+      : false,
+  })
+  const { response } = useConnectionData({ enabled: tabActive })
   const connections = response.data?.activeConnections ?? noConnections
   const { proxyView } = useProxiesData()
   const { verge } = useVerge()
@@ -273,6 +295,18 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const [newTarget, setNewTarget] = useState<NetworkTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  useLayoutEffect(
+    () => () => {
+      setCategoryMenu(null)
+      setSelected(null)
+      setAppPickerOpen(false)
+      setLinkSource(null)
+      setNewRule(null)
+    },
+    [],
+  )
+
   const detail = selected
     ? (cards.find(({ key }) => key === selected.key) ?? {
         ...selected,
@@ -725,27 +759,49 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             {batchResult}
           </div>
         )}
-        <div
-          ref={resultRef}
-          className="network-route-results"
-          data-view={isApp ? view : 'list'}
+        <RouteResults
+          rows={visibleRows}
+          scrollRef={resultRef}
+          grid={isApp && view === 'grid'}
           id={isApp ? 'network-route-application-list' : undefined}
           role={isApp ? 'tabpanel' : 'region'}
-          tabIndex={0}
           aria-label={isApp ? undefined : '网站列表'}
           aria-labelledby={isApp ? 'network-route-tab-' + category : undefined}
-        >
-          {(!isApp || view === 'list') && (
-            <div
-              className="network-route-grid network-route-columns"
-              aria-hidden="true"
-            >
-              <span>{isApp ? '应用' : '域名'}</span>
-              <span>状态与当前线路</span>
-              <span>使用哪条线路</span>
+          header={
+            (!isApp || view === 'list') && (
+              <div
+                className="network-route-grid network-route-columns"
+                aria-hidden="true"
+              >
+                <span>{isApp ? '应用' : '域名'}</span>
+                <span>状态与当前线路</span>
+                <span>使用哪条线路</span>
+              </div>
+            )
+          }
+          empty={
+            <div className="network-route-empty">
+              <span className="network-route-icon">
+                <Icon />
+              </span>
+              <strong>
+                {!data && !loadError
+                  ? '读取网络状态中…'
+                  : isApp && category === 'installed' && installedAppsLoading
+                    ? '正在读取已安装应用…'
+                    : search
+                      ? '找不到匹配项'
+                      : isApp
+                        ? '此分类暂无应用'
+                        : '还没有网站活动'}
+              </strong>
+              {!isApp && !search && data?.active && (
+                <p>建立连接后会显示在这里。</p>
+              )}
             </div>
-          )}
-          {visibleRows.map((row) => {
+          }
+        >
+          {(row) => {
             const exits = [
               ...new Set(
                 row.connections
@@ -1003,29 +1059,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                 )}
               </div>
             )
-          })}
-          {visibleRows.length === 0 && (
-            <div className="network-route-empty">
-              <span className="network-route-icon">
-                <Icon />
-              </span>
-              <strong>
-                {!data && !loadError
-                  ? '读取网络状态中…'
-                  : isApp && category === 'installed' && installedAppsLoading
-                    ? '正在读取已安装应用…'
-                    : search
-                      ? '找不到匹配项'
-                      : isApp
-                        ? '此分类暂无应用'
-                        : '还没有网站活动'}
-              </strong>
-              {!isApp && !search && data?.active && (
-                <p>建立连接后会显示在这里。</p>
-              )}
-            </div>
-          )}
-        </div>
+          }}
+        </RouteResults>
       </section>
 
       {(appPickerOpen || linkSource) && (
@@ -1423,10 +1458,36 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     </Box>
   )
 
+  const segmentedTitle = (
+    <div
+      className="network-route-segmented"
+      role="tablist"
+      aria-label="分流方式"
+      data-tauri-drag-region="false"
+    >
+      <Link
+        to={navigationItems.applications.path}
+        role="tab"
+        aria-selected={isApp}
+        className={isApp ? 'is-active' : undefined}
+      >
+        应用联网
+      </Link>
+      <Link
+        to={navigationItems.websites.path}
+        role="tab"
+        aria-selected={!isApp}
+        className={!isApp ? 'is-active' : undefined}
+      >
+        网站联网
+      </Link>
+    </div>
+  )
+
   return (
     <BasePage
       full
-      title={isApp ? '应用联网' : '网站联网'}
+      title={segmentedTitle}
       contentStyle={{ height: '100%' }}
       header={header}
     >

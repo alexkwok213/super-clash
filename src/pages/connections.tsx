@@ -7,7 +7,6 @@ import {
 import {
   Box,
   Button,
-  ButtonGroup,
   Fab,
   IconButton,
   MenuItem,
@@ -186,13 +185,25 @@ const ConnectionsPage = () => {
         minHeight: 0,
       }}
       header={
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Box sx={{ mx: 1 }}>
-            {t('shared.labels.downloaded')}:{' '}
-            {parseTraffic(traffic?.downTotal || 0)}
-          </Box>
-          <Box sx={{ mx: 1 }}>
-            {t('shared.labels.uploaded')}: {parseTraffic(traffic?.upTotal || 0)}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
+          <Box
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 1.5,
+              px: 1.5,
+              py: 0.5,
+              borderRadius: '999px',
+              background: 'var(--glass-surface)',
+              border: '1px solid var(--divider-color)',
+              fontSize: '0.8rem',
+              fontVariantNumeric: 'tabular-nums',
+              color: 'text.secondary',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <span>↓ {parseTraffic(traffic?.downTotal || 0).join(' ')}</span>
+            <span>↑ {parseTraffic(traffic?.upTotal || 0).join(' ')}</span>
           </Box>
           <IconButton
             color="inherit"
@@ -211,7 +222,12 @@ const ConnectionsPage = () => {
               <TableChartRounded titleAccess={t('shared.actions.tableView')} />
             )}
           </IconButton>
-          <Button size="small" variant="contained" onClick={onCloseAll}>
+          <Button
+            size="small"
+            variant="contained"
+            onClick={onCloseAll}
+            sx={{ borderRadius: '999px', px: 1.75 }}
+          >
             <span style={{ whiteSpace: 'nowrap' }}>
               {t('shared.actions.closeAll')}
             </span>
@@ -219,7 +235,9 @@ const ConnectionsPage = () => {
         </Box>
       }
     >
-      <Box sx={{ mx: 2, mt: 1.5, color: 'text.secondary', fontSize: '0.85rem' }}>
+      <Box
+        sx={{ mx: 2, mt: 1.5, color: 'text.secondary', fontSize: '0.85rem' }}
+      >
         {t('connections.page.hint')}
       </Box>
       <Box
@@ -237,24 +255,81 @@ const ConnectionsPage = () => {
           zIndex: 2,
         }}
       >
-        <ButtonGroup sx={{ mr: 1, flexBasis: 'content' }}>
-          <Button
-            size="small"
-            variant={connectionsType === 'active' ? 'contained' : 'outlined'}
-            onClick={() => selectConnectionsType('active')}
-          >
-            {t('connections.components.actions.active')}{' '}
-            {connections?.activeConnections.length}
-          </Button>
-          <Button
-            size="small"
-            variant={connectionsType === 'closed' ? 'contained' : 'outlined'}
-            onClick={() => selectConnectionsType('closed')}
-          >
-            {t('connections.components.actions.closed')}{' '}
-            {connections?.closedConnections.length}
-          </Button>
-        </ButtonGroup>
+        <Box
+          role="tablist"
+          sx={(theme) => ({
+            display: 'inline-flex',
+            alignItems: 'center',
+            p: '3px',
+            mr: 0.5,
+            borderRadius: '999px',
+            bgcolor:
+              theme.palette.mode === 'light'
+                ? 'rgba(15, 23, 42, 0.06)'
+                : 'rgba(255, 255, 255, 0.07)',
+            border: '1px solid var(--divider-color)',
+            flexShrink: 0,
+          })}
+        >
+          {(
+            [
+              {
+                key: 'active',
+                label: t('connections.components.actions.active'),
+                count: connections?.activeConnections.length ?? 0,
+              },
+              {
+                key: 'closed',
+                label: t('connections.components.actions.closed'),
+                count: connections?.closedConnections.length ?? 0,
+              },
+            ] as const
+          ).map((tab) => {
+            const active = connectionsType === tab.key
+            return (
+              <Button
+                key={tab.key}
+                role="tab"
+                aria-selected={active}
+                size="small"
+                onClick={() => selectConnectionsType(tab.key)}
+                sx={(theme) => ({
+                  minWidth: 0,
+                  px: 1.4,
+                  py: 0.35,
+                  borderRadius: '999px',
+                  fontSize: '0.78rem',
+                  fontVariantNumeric: 'tabular-nums',
+                  fontWeight: active ? 620 : 500,
+                  color: active
+                    ? theme.palette.mode === 'light'
+                      ? 'text.primary'
+                      : '#fff'
+                    : 'text.secondary',
+                  bgcolor: active
+                    ? theme.palette.mode === 'light'
+                      ? 'rgba(255, 255, 255, 0.92)'
+                      : 'rgba(255, 255, 255, 0.14)'
+                    : 'transparent',
+                  boxShadow: active
+                    ? theme.palette.mode === 'light'
+                      ? '0 2px 8px rgba(15, 23, 42, 0.08)'
+                      : '0 2px 8px rgba(0, 0, 0, 0.35)'
+                    : 'none',
+                  '&:hover': {
+                    bgcolor: active
+                      ? theme.palette.mode === 'light'
+                        ? 'rgba(255, 255, 255, 0.96)'
+                        : 'rgba(255, 255, 255, 0.18)'
+                      : 'transparent',
+                  },
+                })}
+              >
+                {tab.label} {tab.count}
+              </Button>
+            )
+          })}
+        </Box>
         {!isTableLayout && (
           <BaseStyledSelect
             value={curOrderOpt}

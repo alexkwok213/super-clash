@@ -16,6 +16,28 @@ const shared = 'C:\\Program Files\\nodejs\\node.exe'
 const key = (value: string) => selectorKey({ kind: 'application', value })
 const installed = [{ path: main, name: 'UU远程', iconPng: null, system: false }]
 
+it('shows a macOS app and traffic from its bundled helper on one card', () => {
+  const bundle = '/Applications/Example Browser.app'
+  const helper = `${bundle}/Contents/Frameworks/Helper.app/Contents/MacOS/Helper`
+  const connection = {
+    metadata: { processPath: helper, process: 'Helper' },
+  } as IConnectionsItem
+  const rows = makeRouteRows(
+    'application',
+    [],
+    [connection],
+    [{ path: bundle, name: 'Example Browser', iconPng: null, system: false }],
+    undefined,
+  )
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({
+    name: 'Example Browser',
+    selector: { kind: 'application', value: bundle },
+    connections: [connection],
+  })
+  expect(key('/usr/local/bin/Tool')).not.toBe(key('/usr/local/bin/tool'))
+})
+
 it('shows each member once under its installed application, including stopped programs and saved paths', () => {
   const processes: RunningApplications = {
     windowsDirectory: 'C:\\Windows',

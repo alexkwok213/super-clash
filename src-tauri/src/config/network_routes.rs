@@ -1,5 +1,6 @@
 use crate::utils::application_inventory::{
-    ApplicationLinks, application_catalog, application_key, replace_directory, running_applications,
+    ApplicationLinks, application_catalog, application_key, macos_application_bundle, replace_directory,
+    running_applications,
 };
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -42,10 +43,27 @@ impl NetworkSelector {
                 Ok(Self::Group { profile, name })
             }
             Self::Application(ref path) | Self::ApplicationGroup(ref path) => {
-                let path = path.trim().replace('/', "\\");
-                if !Path::new(&path).is_absolute() || !path.to_ascii_lowercase().ends_with(".exe") {
-                    bail!("Select a Windows executable with an absolute path");
-                }
+                let path = path.trim();
+                let path = if cfg!(target_os = "macos") {
+                    let path = path.trim_end_matches('/');
+                    if !Path::new(path).is_absolute()
+                        || Path::new(path).file_name().is_none()
+                        || path.contains(['\0', '\n', '\r'])
+                    {
+                        bail!("Select a macOS application or executable with an absolute path");
+                    }
+                    let path = macos_application_bundle(path).unwrap_or(path);
+                    std::fs::canonicalize(path)
+                        .ok()
+                        .and_then(|path| path.into_os_string().into_string().ok())
+                        .unwrap_or_else(|| path.to_owned())
+                } else {
+                    let path = path.replace('/', "\\");
+                    if !Path::new(&path).is_absolute() || !path.to_ascii_lowercase().ends_with(".exe") {
+                        bail!("Select a Windows executable with an absolute path");
+                    }
+                    path
+                };
                 Ok(if matches!(self, Self::ApplicationGroup(_)) {
                     Self::ApplicationGroup(path)
                 } else {
@@ -92,6 +110,18 @@ impl NetworkSelector {
         match self {
             Self::Application(path) if is_chatgpt_process(path) => {
                 format!("PROCESS-PATH-REGEX,(?i)^{CHATGPT_PROCESS_PATHS}$")
+            }
+            Self::Application(path) if path.starts_with('/') => {
+                let escaped = regex::escape(path)
+                    .replace(',', r"\x2c")
+                    .replace(r"\(", r"\x28")
+                    .replace(r"\)", r"\x29");
+                let contents = if macos_application_bundle(path) == Some(path) {
+                    "/Contents/.+"
+                } else {
+                    ""
+                };
+                format!("PROCESS-PATH-REGEX,^{escaped}{contents}$")
             }
             Self::Application(path) if path.contains(',') => {
                 let escaped = regex::escape(path).replace(',', r"\x2c");
@@ -570,6 +600,47 @@ pub(crate) fn list_route_adapters() -> Result<Vec<RouteAdapter>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_application_rule_matches_the_bundle_and_its_helpers_after_website_rules() {
+        let bundle = "/Applications/Test (Work), Inc.app";
+        let helper = format!("{bundle}/Contents/Frameworks/Helper.app/Contents/MacOS/Helper");
+        let application = NetworkSelector::Application(helper.clone()).normalized().unwrap();
+        assert_eq!(application, NetworkSelector::Application(bundle.into()));
+        assert!(
+            NetworkSelector::Application("relative.app".into())
+                .normalized()
+                .is_err()
+        );
+
+        let rules = [
+            NetworkRule {
+                selector: application,
+                target: NetworkTarget::Direct,
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::Website("test.example".into()),
+                target: NetworkTarget::Direct,
+                fallbacks: None,
+            },
+        ];
+        let mut config = Mapping::new();
+        compile_rules(&mut config, &rules, &[], None);
+        assert_eq!(config["rules"][0], "DOMAIN-SUFFIX,test.example,DIRECT");
+        let rule = config["rules"][1].as_str().unwrap();
+        let pattern = rule
+            .strip_prefix("PROCESS-PATH-REGEX,")
+            .unwrap()
+            .strip_suffix(",DIRECT")
+            .unwrap();
+        assert!(!pattern.contains(','));
+        let matcher = regex::Regex::new(pattern).unwrap();
+        assert!(matcher.is_match(&format!("{bundle}/Contents/MacOS/Test")));
+        assert!(matcher.is_match(&helper));
+        assert!(!matcher.is_match(&format!("{bundle}.old/Contents/MacOS/Test")));
+    }
 
     #[test]
     fn relocated_application_uses_the_same_explicit_rule_for_both_paths() {

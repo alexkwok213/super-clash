@@ -202,15 +202,53 @@ export const useCustomTheme = () => {
     const rootEle = document.documentElement
     if (rootEle) {
       const backgroundColor = dt.background_color
-      const selectColor = mode === 'light' ? '#f5f5f5' : '#3E3E3E'
+      const selectColor =
+        mode === 'light' ? 'rgba(0, 0, 0, 0.045)' : 'rgba(255, 255, 255, 0.07)'
       const scrollColor = mode === 'light' ? '#90939980' : '#555555'
       const dividerColor =
-        mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.06)'
+        mode === 'light' ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.08)'
+      rootEle.setAttribute('data-theme', mode)
       rootEle.style.setProperty('--divider-color', dividerColor)
       rootEle.style.setProperty('--background-color', backgroundColor)
       rootEle.style.setProperty(
         '--card-surface',
-        mode === 'light' ? '#ffffff' : '#2c2c2e',
+        mode === 'light'
+          ? 'rgba(255, 255, 255, 0.92)'
+          : 'rgba(28, 31, 38, 0.92)',
+      )
+      rootEle.style.setProperty(
+        '--glass-surface',
+        mode === 'light' ? 'rgba(255, 255, 255, 0.9)' : 'rgba(28, 31, 38, 0.9)',
+      )
+      rootEle.style.setProperty(
+        '--glass-surface-hover',
+        mode === 'light'
+          ? 'rgba(255, 255, 255, 0.98)'
+          : 'rgba(40, 44, 54, 0.96)',
+      )
+      rootEle.style.setProperty(
+        '--glass-border',
+        mode === 'light'
+          ? 'rgba(255, 255, 255, 0.85)'
+          : 'rgba(255, 255, 255, 0.11)',
+      )
+      rootEle.style.setProperty(
+        '--glass-outline',
+        mode === 'light'
+          ? 'rgba(15, 23, 42, 0.07)'
+          : 'rgba(255, 255, 255, 0.08)',
+      )
+      rootEle.style.setProperty(
+        '--glass-shadow',
+        mode === 'light'
+          ? '0 10px 30px -10px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9)'
+          : '0 14px 36px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.09)',
+      )
+      rootEle.style.setProperty(
+        '--sidebar-surface',
+        mode === 'light'
+          ? 'linear-gradient(180deg, rgba(246, 247, 250, 0.92) 0%, rgba(238, 241, 247, 0.88) 100%)'
+          : 'linear-gradient(180deg, rgba(22, 24, 29, 0.96) 0%, rgba(16, 18, 23, 0.96) 100%)',
       )
       rootEle.style.setProperty(
         '--secondary-text',
@@ -233,13 +271,10 @@ export const useCustomTheme = () => {
         '--window-border-color',
         mode === 'light' ? '#cccccc' : '#1E1E1E',
       )
-      rootEle.style.setProperty(
-        '--scrollbar-bg',
-        mode === 'light' ? '#f1f1f1' : '#2E303D',
-      )
+      rootEle.style.setProperty('--scrollbar-bg', 'transparent')
       rootEle.style.setProperty(
         '--scrollbar-thumb',
-        mode === 'light' ? '#c1c1c1' : '#555555',
+        mode === 'light' ? 'rgba(0, 0, 0, 0.16)' : 'rgba(255, 255, 255, 0.18)',
       )
       rootEle.style.setProperty(
         '--user-background-image',
@@ -272,24 +307,25 @@ export const useCustomTheme = () => {
       }
       const effectiveInjectedCss = scopedCss ?? setting.css_injection ?? ''
       const globalStyles = `
-        /* 修复滚动条样式 */
+        /* 极简原生滚动条 */
         ::-webkit-scrollbar {
-          width: 8px;
-          height: 8px;
-          background-color: var(--scrollbar-bg);
+          width: 6px;
+          height: 6px;
+          background-color: transparent;
         }
         ::-webkit-scrollbar-thumb {
           background-color: var(--scrollbar-thumb);
-          border-radius: 4px;
+          border-radius: 999px;
         }
         ::-webkit-scrollbar-thumb:hover {
-          background-color: ${mode === 'light' ? '#a1a1a1' : '#666666'};
+          background-color: ${mode === 'light' ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.3)'};
         }
 
         /* 背景图处理 */
         body {
           font-family: ${dt.font_family};
           background-color: var(--background-color);
+          -webkit-font-smoothing: antialiased;
           ${
             hasUserBackground
               ? `
@@ -309,15 +345,14 @@ export const useCustomTheme = () => {
           border-color: var(--window-border-color) !important;
         }
 
-        /* 确保模态框和对话框也使用暗色主题 */
+        /* 确保模态框和对话框也使用毛玻璃暗色/浅色主题 */
         .MuiDialog-paper {
-          background-color: var(--card-surface) !important;
+          background-color: ${mode === 'light' ? 'rgba(255, 255, 255, 0.92)' : 'rgba(28, 30, 36, 0.92)'} !important;
+          backdrop-filter: blur(24px);
+          -webkit-backdrop-filter: blur(24px);
+          border-radius: 16px !important;
         }
 
-        /* 移除可能的白色点或线条 */
-        * {
-          box-shadow: none !important;
-        }
         :focus-visible {
           outline: 2px solid var(--primary-main) !important;
           outline-offset: -2px;

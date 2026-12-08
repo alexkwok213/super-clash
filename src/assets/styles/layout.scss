@@ -12,11 +12,11 @@
     overflow: hidden;
 
     &__left {
-      flex: 0 0 clamp(144px, 19vw, 204px);
+      flex: 0 0 clamp(168px, 19vw, 212px);
       display: flex;
       height: 100%;
       min-width: 0;
-      padding: 0 0 8px;
+      padding: 0 0 12px;
       flex-direction: column;
       align-self: stretch;
       box-sizing: border-box;
@@ -25,19 +25,21 @@
       -moz-user-select: none;
       -ms-user-select: none;
       overflow: hidden;
+      background: var(--sidebar-surface);
       border-right: 1px solid var(--divider-color);
 
       .the-logo {
         position: relative;
-        flex: 0 0 58px;
+        flex: 0 0 60px;
         display: flex;
         height: 100%;
-        padding: 0 20px;
+        padding: 0 18px;
         flex-direction: column;
         justify-content: center;
         align-items: flex-start;
         align-self: stretch;
         box-sizing: border-box;
+        letter-spacing: -0.02em;
 
         img,
         svg {
@@ -60,13 +62,23 @@
         flex: 1 1 80%;
         overflow-y: auto;
         margin-bottom: 0px;
-        padding-top: 4px;
+        padding: 6px 0 4px;
         scrollbar-width: none;
 
         &::-webkit-scrollbar {
           width: 0;
           height: 0;
         }
+      }
+
+      .the-sidebar-dock {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 10px 14px 2px;
+        margin-top: auto;
+        border-top: 1px solid var(--divider-color);
       }
 
       .the-traffic {
@@ -249,11 +261,23 @@
     }
 
     .layout-content__left {
-      padding-top: 5px;
+      padding-top: 38px;
+      position: relative;
+
+      &::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 38px;
+        -webkit-app-region: drag;
+        pointer-events: none;
+      }
     }
 
     .layout-content__right .the-content {
-      top: 5px;
+      top: 0;
     }
 
     .layout-content__left .the-newbtn {
@@ -279,6 +303,11 @@
 
       .the-traffic {
         display: none !important;
+      }
+
+      .the-sidebar-dock {
+        justify-content: center !important;
+        padding: 10px 0 4px !important;
       }
 
       > .MuiBox-root {

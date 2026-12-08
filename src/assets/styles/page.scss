@@ -3,24 +3,41 @@
   height: 100%;
   display: flex;
   flex-direction: column;
+  background:
+    radial-gradient(
+      560px 300px at 85% 0%,
+      rgba(16, 185, 129, 0.06),
+      transparent 70%
+    ),
+    radial-gradient(
+      500px 280px at 12% 0%,
+      rgba(56, 189, 248, 0.06),
+      transparent 70%
+    ),
+    var(--background-color);
+
   > header {
-    flex: 0 0 58px;
+    flex: 0 0 60px;
     width: 100%;
-    // max-width: 850px;
     margin: 0 auto;
-    padding: 0 20px;
+    padding: 0 22px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     border-bottom: 1px solid var(--divider-color);
+    background: var(--glass-surface);
+
+    h1 {
+      letter-spacing: -0.025em;
+    }
   }
 
   .base-container {
     height: 100%;
     overflow: hidden;
-    // border-radius: 10px;
-    // border-top-left-radius: var(--border-radius);
+    background-color: transparent !important;
 
     > section {
       position: relative;
@@ -28,11 +45,11 @@
       width: 100%;
       height: 100%;
       overflow: auto;
-      padding: 10px 0;
+      padding: 14px 0;
       box-sizing: border-box;
       scrollbar-gutter: stable;
       .base-content {
-        width: calc(100% - 10px * 2);
+        width: calc(100% - 14px * 2);
         margin: 0 auto;
       }
     }
@@ -49,6 +66,16 @@
   }
 }
 
+:root[data-theme='dark'] .base-page {
+  background:
+    radial-gradient(
+      560px 320px at 82% 0%,
+      rgba(16, 185, 129, 0.08),
+      transparent 68%
+    ),
+    linear-gradient(180deg, #111318 0%, #0b0d11 100%);
+}
+
 .detail-disclosure {
   > button {
     display: flex;
@@ -57,15 +84,20 @@
     gap: 12px;
     width: 100%;
     min-height: 44px;
-    padding: 10px 2px;
+    padding: 10px 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 10px;
     background: transparent;
     color: inherit;
     text-align: start;
     font: inherit;
     font-weight: 600;
     cursor: pointer;
+    transition: background 0.16s ease;
+
+    &:hover {
+      background: var(--selection-color);
+    }
 
     small {
       display: block;
@@ -74,7 +106,12 @@
       font-weight: 400;
       color: var(--secondary-text);
     }
-    svg { color: var(--secondary-text); }
-    &[aria-expanded='true'] svg { transform: rotate(90deg); }
+    svg {
+      color: var(--secondary-text);
+      transition: transform 0.2s ease;
+    }
+    &[aria-expanded='true'] svg {
+      transform: rotate(90deg);
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { LanOutlined, LanRounded, WarningRounded } from '@mui/icons-material'
-import { Box, Button, ButtonGroup, Typography } from '@mui/material'
+import { Box, Button, Typography } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -181,18 +181,67 @@ const ProxyPage = () => {
         <MoreControls>
           <ProviderButton />
 
-          <ButtonGroup size="small">
-            {MODES.map((mode) => (
-              <Button
-                key={mode}
-                variant={mode === curMode ? 'contained' : 'outlined'}
-                onClick={() => onChangeMode(mode)}
-                sx={{ textTransform: 'capitalize' }}
-              >
-                {t(`proxies.page.modes.${mode}`)}
-              </Button>
-            ))}
-          </ButtonGroup>
+          <Box
+            role="tablist"
+            aria-label="代理模式"
+            sx={(theme) => ({
+              display: 'inline-flex',
+              alignItems: 'center',
+              p: '3px',
+              borderRadius: '999px',
+              bgcolor:
+                theme.palette.mode === 'light'
+                  ? 'rgba(15, 23, 42, 0.06)'
+                  : 'rgba(255, 255, 255, 0.07)',
+              border: '1px solid var(--divider-color)',
+            })}
+          >
+            {MODES.map((mode) => {
+              const active = mode === curMode
+              return (
+                <Button
+                  key={mode}
+                  role="tab"
+                  aria-selected={active}
+                  size="small"
+                  onClick={() => onChangeMode(mode)}
+                  sx={(theme) => ({
+                    minWidth: 0,
+                    px: 1.5,
+                    py: 0.45,
+                    borderRadius: '999px',
+                    textTransform: 'capitalize',
+                    fontSize: '0.8rem',
+                    fontWeight: active ? 620 : 500,
+                    color: active
+                      ? theme.palette.mode === 'light'
+                        ? 'text.primary'
+                        : '#fff'
+                      : 'text.secondary',
+                    bgcolor: active
+                      ? theme.palette.mode === 'light'
+                        ? 'rgba(255, 255, 255, 0.92)'
+                        : 'rgba(255, 255, 255, 0.14)'
+                      : 'transparent',
+                    boxShadow: active
+                      ? theme.palette.mode === 'light'
+                        ? '0 2px 8px rgba(15, 23, 42, 0.08)'
+                        : '0 2px 8px rgba(0, 0, 0, 0.35)'
+                      : 'none',
+                    '&:hover': {
+                      bgcolor: active
+                        ? theme.palette.mode === 'light'
+                          ? 'rgba(255, 255, 255, 0.96)'
+                          : 'rgba(255, 255, 255, 0.18)'
+                        : 'transparent',
+                    },
+                  })}
+                >
+                  {t(`proxies.page.modes.${mode}`)}
+                </Button>
+              )
+            })}
+          </Box>
 
           <Button
             size="small"

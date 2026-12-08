@@ -19,6 +19,19 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.1.1
+
+- 优化侧栏模块切换和长列表的滚动，保留应用筛选和滚动位置
+- 修复切换模块后弹窗残留，以及重复点击当前模块增加历史记录
+- 修复首次打开应用联网时已安装应用清单缺失
+- 修复命令面板结果获得焦点后无法用 Enter 或空格执行
+- 修复滚动位置记录损坏后线路页持续报错
+- 修复名称含空格的代理分组测速结果无法更新
+
+**🍎 macOS**
+
+- macOS：新增 Apple 芯片安装包，支持应用与网站分流，应用规则覆盖同一安装包中的辅助进程
+
 ## v1.1.0
 
 **🖥️ Windows**

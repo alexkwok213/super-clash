@@ -20,13 +20,13 @@ export const defaultTheme = {
 // dark mode
 export const defaultDarkTheme = {
   ...defaultTheme,
-  primary_color: '#0A84FF',
+  primary_color: '#10B981',
   secondary_color: '#FF9F0A',
-  primary_text: '#FFFFFF',
-  background_color: '#202023',
-  secondary_text: '#b5b5bc',
-  info_color: '#0A84FF',
+  primary_text: '#F8FAFC',
+  background_color: '#111318',
+  secondary_text: '#94A3B8',
+  info_color: '#38BDF8',
   error_color: '#FF453A',
   warning_color: '#FF9F0A',
-  success_color: '#30D158',
+  success_color: '#34D399',
 }

@@ -1,14 +1,174 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <linearGradient id="tile" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop stop-color="#15386B"/>
-      <stop offset="1" stop-color="#071C31"/>
+    <!-- Deep Obsidian macOS Base Gradient -->
+    <linearGradient id="bgBase" x1="15%" y1="5%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#1E2631" />
+      <stop offset="48%" stop-color="#11161E" />
+      <stop offset="100%" stop-color="#080B10" />
     </linearGradient>
+
+    <!-- Top Specular Glass Rim -->
+    <linearGradient id="rimHighlight" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34" />
+      <stop offset="28%" stop-color="#A7F3D0" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04" />
+    </linearGradient>
+
+    <!-- Ambient Emerald-Cyan Aura behind Portal Ring -->
+    <radialGradient id="ambientGlow" cx="50%" cy="48%" r="44%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.46" />
+      <stop offset="45%" stop-color="#06B6D4" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#080B10" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Sculptural Portal Ring Gradient -->
+    <linearGradient id="ringOuter" x1="18%" y1="14%" x2="84%" y2="86%">
+      <stop offset="0%" stop-color="#A7F3D0" />
+      <stop offset="38%" stop-color="#34D399" />
+      <stop offset="72%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+
+    <!-- Inner Glass Specular Arc -->
+    <linearGradient id="ringHighlight" x1="25%" y1="10%" x2="75%" y2="90%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="45%" stop-color="#D1FAE5" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.1" />
+    </linearGradient>
+
+    <!-- Center Core Portal Gradient -->
+    <radialGradient id="coreGlass" cx="42%" cy="35%" r="60%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18" />
+      <stop offset="55%" stop-color="#10B981" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#05080D" stop-opacity="0.72" />
+    </radialGradient>
+
+    <!-- Subtle Drop Shadow for the Ring -->
+    <filter id="ringShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="18" stdDeviation="24" flood-color="#000000" flood-opacity="0.58" />
+    </filter>
+
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16" />
+    </filter>
   </defs>
-  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#tile)"/>
-  <path d="M15 39h8c4 0 6-2 9-5l14-14m-10 0h10v10"
-        fill="none" stroke="#F5FCFF" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M29 45h3c4 0 7-2 10-5l5-5m-8 0h8v8"
-        fill="none" stroke="#61DCDE" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="17" cy="28" r="2.6" fill="#61DCDE"/>
+
+  <!-- Apple HIG macOS Squircle Base (824x824 centered with 100px safe margin) -->
+  <rect
+    x="100"
+    y="100"
+    width="824"
+    height="824"
+    rx="186"
+    ry="186"
+    fill="url(#bgBase)"
+  />
+
+  <!-- Subtle Radial Aurora Glow inside Squircle -->
+  <rect
+    x="100"
+    y="100"
+    width="824"
+    height="824"
+    rx="186"
+    ry="186"
+    fill="url(#ambientGlow)"
+  />
+
+  <!-- Crisp 1px-equivalent Specular Border -->
+  <rect
+    x="104"
+    y="104"
+    width="816"
+    height="816"
+    rx="182"
+    ry="182"
+    fill="none"
+    stroke="url(#rimHighlight)"
+    stroke-width="6"
+  />
+
+  <!-- Poetic Fine Orbital Meridian Lines -->
+  <circle
+    cx="512"
+    cy="512"
+    r="312"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-opacity="0.06"
+    stroke-width="3"
+  />
+  <ellipse
+    cx="512"
+    cy="512"
+    rx="312"
+    ry="128"
+    transform="rotate(-28 512 512)"
+    fill="none"
+    stroke="#6EE7B7"
+    stroke-opacity="0.12"
+    stroke-width="3"
+  />
+
+  <!-- Luminous Halo Behind Sculptural Ring -->
+  <circle
+    cx="512"
+    cy="512"
+    r="214"
+    fill="none"
+    stroke="#34D399"
+    stroke-opacity="0.42"
+    stroke-width="46"
+    filter="url(#softGlow)"
+  />
+
+  <!-- Inner Glass Core Cavity -->
+  <circle cx="512" cy="512" r="186" fill="url(#coreGlass)" />
+
+  <!-- Hero Sculptural Liquid-Glass Portal Ring -->
+  <g filter="url(#ringShadow)">
+    <circle
+      cx="512"
+      cy="512"
+      r="214"
+      fill="none"
+      stroke="url(#ringOuter)"
+      stroke-width="68"
+    />
+    <!-- Top Specular Highlight Crest -->
+    <path
+      d="M 358 364 A 214 214 0 0 1 666 364"
+      fill="none"
+      stroke="url(#ringHighlight)"
+      stroke-width="18"
+      stroke-linecap="round"
+    />
+    <!-- Inner Precision Glass Rim -->
+    <circle
+      cx="512"
+      cy="512"
+      r="180"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-opacity="0.32"
+      stroke-width="4"
+    />
+    <!-- Outer Precision Glass Rim -->
+    <circle
+      cx="512"
+      cy="512"
+      r="248"
+      fill="none"
+      stroke="#FFFFFF"
+      stroke-opacity="0.18"
+      stroke-width="4"
+    />
+  </g>
+
+  <!-- Minimalist Luminous North-Star / Portal Spark at Center -->
+  <path
+    d="M 512 426 C 517 480, 544 507, 598 512 C 544 517, 517 544, 512 598 C 507 544, 480 517, 426 512 C 480 507, 507 480, 512 426 Z"
+    fill="#ECFEFF"
+    fill-opacity="0.94"
+  />
 </svg>

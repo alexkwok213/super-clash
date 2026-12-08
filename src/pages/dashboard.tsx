@@ -7,7 +7,7 @@ import {
   VerifiedOutlined,
 } from '@mui/icons-material'
 import { Button, Switch } from '@mui/material'
-import { useInterval, useLockFn, useUnmountedRef } from 'ahooks'
+import { useInterval, useLockFn } from 'ahooks'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -216,7 +216,6 @@ export default function DashboardPage() {
     Object.fromEntries(lastMeasurements),
   )
   const [busy, setBusy] = useState(false)
-  const unmountedRef = useUnmountedRef()
   const services = useServiceTests()
   const checked = services.items.filter(
     (item) => !item.pending && item.status !== 'Pending',
@@ -285,7 +284,7 @@ export default function DashboardPage() {
     setBusy(true)
     const queue = [...targets]
     const worker = async () => {
-      while (queue.length && !unmountedRef.current) {
+      while (queue.length) {
         const target = queue.shift()!
         const prior = lastMeasurements.get(target.key)?.history ?? []
         setSamples((prev) => ({
@@ -293,7 +292,6 @@ export default function DashboardPage() {
           [target.key]: { delay: -2, time: '', history: prior },
         }))
         const delay = await target.measure().catch(() => 1e6)
-        if (unmountedRef.current) return
         const value =
           classifyDelay(delay, target.timeout) === 'measured' ? delay : 0
         const sample = {
@@ -310,7 +308,7 @@ export default function DashboardPage() {
         Array.from({ length: Math.min(6, targets.length) }, worker),
       )
     } finally {
-      if (!unmountedRef.current) setBusy(false)
+      setBusy(false)
     }
   })
   const measureAll = () => run([...sites, ...routes])

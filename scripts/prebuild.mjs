@@ -244,6 +244,7 @@ function clashMetaAlpha() {
   const urlExt = isWin ? 'zip' : 'gz'
   return {
     name: 'super-clash-mihomo-alpha',
+    version: META_ALPHA_VERSION,
     targetFile: `super-clash-mihomo-alpha-${SIDECAR_HOST}${isWin ? '.exe' : ''}`,
     exeFile: `${name}${isWin ? '.exe' : ''}`,
     zipFile: `${name}-${META_ALPHA_VERSION}.${urlExt}`,
@@ -257,6 +258,7 @@ function clashMeta() {
   const urlExt = isWin ? 'zip' : 'gz'
   return {
     name: 'super-clash-mihomo',
+    version: META_VERSION,
     targetFile: `super-clash-mihomo-${SIDECAR_HOST}${isWin ? '.exe' : ''}`,
     exeFile: `${name}${isWin ? '.exe' : ''}`,
     zipFile: `${name}-${META_VERSION}.${urlExt}`,
@@ -308,10 +310,99 @@ async function downloadFile(url, outPath) {
   log_success(`download finished: ${url}`)
 }
 
+async function buildDarwinCore(version, sidecarPath) {
+  const processFiles = ['sockets_darwin.c', 'sockets_darwin.go']
+  const sources = await Promise.all(
+    processFiles.map((file) =>
+      fsp.readFile(path.join(cwd, 'scripts/mihomo', file)),
+    ),
+  )
+  const digest = createHash('sha256').update(version)
+  for (const source of sources) digest.update(source)
+  const cacheKey = `${sidecarPath}:${digest.digest('hex')}`
+  const cache = await loadHashCache()
+  if (
+    !FORCE &&
+    cache[cacheKey] &&
+    cache[cacheKey] === (await calculateFileHash(sidecarPath))
+  ) {
+    log_success(`"${path.basename(sidecarPath)}" already built`)
+    return
+  }
+
+  await fsp.mkdir(TEMP_DIR, { recursive: true })
+  const staging = await fsp.mkdtemp(path.join(TEMP_DIR, 'mihomo-darwin-'))
+  try {
+    const archive = path.join(staging, 'source.tar.gz')
+    const ref = version.replace(/^alpha-/, '')
+    await downloadFile(
+      `https://codeload.github.com/MetaCubeX/mihomo/tar.gz/${ref}`,
+      archive,
+    )
+    await extract({ cwd: staging, file: archive, strip: 1 })
+    const processDir = path.join(staging, 'component/process')
+    const darwin = path.join(processDir, 'process_darwin.go')
+    const source = await fsp.readFile(darwin, 'utf8')
+    const original = 'return 0, "", ErrNotFound\n}\n\nfunc getExecPathFromPID'
+    if (!source.includes(original))
+      throw new Error(`Unexpected Darwin process source in Mihomo ${version}`)
+    await fsp.writeFile(
+      darwin,
+      source.replace(
+        original,
+        'return findProcessBySocketOwner(network, ip, port)\n}\n\nfunc getExecPathFromPID',
+      ),
+    )
+    await Promise.all(
+      processFiles.map((file, i) =>
+        fsp.writeFile(path.join(processDir, file), sources[i]),
+      ),
+    )
+    const binary = path.join(staging, 'mihomo')
+    execFileSync(
+      'go',
+      [
+        'build',
+        '-mod=readonly',
+        '-tags',
+        'with_gvisor,netgo,osusergo',
+        '-trimpath',
+        '-ldflags',
+        `-s -w -buildid= -X github.com/metacubex/mihomo/constant.Version=${version}`,
+        '-o',
+        binary,
+        '.',
+      ],
+      {
+        cwd: staging,
+        env: {
+          ...process.env,
+          CGO_ENABLED: '1',
+          GOOS: 'darwin',
+          GOARCH: arch === 'arm64' ? 'arm64' : 'amd64',
+          MACOSX_DEPLOYMENT_TARGET: '12.0',
+        },
+        stdio: 'inherit',
+      },
+    )
+    await fsp.rename(binary, sidecarPath)
+    const updated = await loadHashCache()
+    updated[cacheKey] = await calculateFileHash(sidecarPath)
+    await saveHashCache(updated)
+    log_success(`Mihomo ${version} built for ${SIDECAR_HOST}`)
+  } finally {
+    await fsp.rm(staging, { recursive: true, force: true })
+  }
+}
+
 async function resolveSidecar(binInfo) {
   const { name, targetFile, zipFile, exeFile, downloadURL } = binInfo
   const sidecarPath = path.join(SIDECAR_DIR, targetFile)
   await fsp.mkdir(SIDECAR_DIR, { recursive: true })
+  if (platform === 'darwin') {
+    await buildDarwinCore(binInfo.version, sidecarPath)
+    return
+  }
 
   if (!FORCE && fs.existsSync(sidecarPath)) {
     log_success(`"${name}" already exists, skipping download`)

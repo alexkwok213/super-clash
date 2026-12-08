@@ -54,19 +54,28 @@ export const ProxyItemMini = (props: Props) => {
       onClick={unresolved ? undefined : () => onClick?.(member)}
       sx={[
         {
-          height: 56,
-          borderRadius: 1.5,
-          pl: 1.5,
-          pr: 1,
+          height: 60,
+          borderRadius: '14px',
+          pl: 1.75,
+          pr: 1.25,
           justifyContent: 'space-between',
           alignItems: 'center',
+          border: '1px solid var(--glass-outline)',
+          background: 'var(--glass-surface)',
+          transition: 'background 0.14s ease, border-color 0.14s ease',
         },
-        ({ palette: { mode, primary } }) => {
-          const bgcolor = mode === 'light' ? '#ffffff' : '#24252f'
+        ({ palette: { mode } }) => {
+          const isLight = mode === 'light'
           const showDelay = delayValue > 0
-          const selectColor = mode === 'light' ? primary.main : primary.light
 
           return {
+            '&:hover': {
+              background: 'var(--glass-surface-hover)',
+              transform: 'translateY(-1px)',
+              boxShadow: isLight
+                ? '0 8px 20px -10px rgba(15, 23, 42, 0.14)'
+                : '0 10px 24px -10px rgba(0, 0, 0, 0.55)',
+            },
             '&:hover .the-check': { display: !showDelay ? 'block' : 'none' },
             '&:hover .the-delay': { display: showDelay ? 'block' : 'none' },
             '&:hover .the-icon': { display: 'none' },
@@ -78,15 +87,21 @@ export const ProxyItemMini = (props: Props) => {
             },
             '& .the-unpin': { filter: 'grayscale(1)' },
             '&.Mui-selected': {
-              width: `calc(100% + 3px)`,
-              marginLeft: `-3px`,
-              borderLeft: `3px solid ${selectColor}`,
-              bgcolor:
-                mode === 'light'
-                  ? alpha(primary.main, 0.15)
-                  : alpha(primary.main, 0.35),
+              borderColor: isLight
+                ? 'rgba(16, 185, 129, 0.55)'
+                : 'rgba(52, 211, 153, 0.52)',
+              background: isLight
+                ? 'rgba(16, 185, 129, 0.1)'
+                : 'rgba(16, 185, 129, 0.16)',
+              boxShadow: isLight
+                ? '0 8px 22px -10px rgba(16, 185, 129, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.85)'
+                : '0 10px 26px -10px rgba(16, 185, 129, 0.38), inset 0 1px 0 rgba(110, 231, 183, 0.2)',
             },
-            backgroundColor: bgcolor,
+            '&.Mui-selected:hover': {
+              background: isLight
+                ? 'rgba(16, 185, 129, 0.14)'
+                : 'rgba(16, 185, 129, 0.22)',
+            },
           }
         },
       ]}
@@ -236,24 +251,29 @@ export const ProxyItemMini = (props: Props) => {
 }
 
 const Widget = styled(Box)(({ theme: { typography } }) => ({
-  padding: '2px 4px',
-  fontSize: 14,
+  padding: '3px 8px',
+  fontSize: 12.5,
+  fontWeight: 600,
+  fontVariantNumeric: 'tabular-nums',
   fontFamily: typography.fontFamily,
-  borderRadius: '4px',
+  borderRadius: '999px',
 }))
 
 const TypeBox = styled(Box, {
   shouldForwardProp: (prop) => prop !== 'component',
-})<{ component?: React.ElementType }>(({ theme: { typography } }) => ({
+})<{ component?: React.ElementType }>(({ theme }) => ({
   display: 'inline-block',
-  border: '1px solid #ccc',
-  borderColor: 'text.secondary',
-  color: 'text.secondary',
-  borderRadius: 4,
+  backgroundColor:
+    theme.palette.mode === 'light'
+      ? 'rgba(15, 23, 42, 0.055)'
+      : 'rgba(255, 255, 255, 0.08)',
+  color: theme.palette.text.secondary,
+  borderRadius: 6,
   fontSize: 10,
-  fontFamily: typography.fontFamily,
+  fontWeight: 550,
+  fontFamily: theme.typography.fontFamily,
   marginRight: '4px',
   marginTop: 'auto',
-  padding: '0 4px',
+  padding: '1px 6px',
   lineHeight: 1.5,
 }))
