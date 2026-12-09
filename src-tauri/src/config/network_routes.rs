@@ -513,7 +513,7 @@ fn collect_l4_preset_apps(
         let target = if let Some(region) = effective_region {
             routing_presets::resolve_app_preset_target(region, probe_hint, defaults)
         } else if defaults.system_background_default == SystemDefaultPolicy::Direct
-            && app.path.starts_with('/')
+            && macos_application_bundle(trimmed).is_some()
             && ((app.system && !is_excluded_system_app(app)) || app.background_service)
         {
             Some(NetworkTarget::Direct)
@@ -1640,6 +1640,68 @@ mod tests {
             .collect();
         assert!(!sub_rules.iter().any(|r| r.contains("HelperAgent")));
         assert!(!sub_rules.iter().any(|r| r.contains("Finder")));
+    }
+
+    #[test]
+    fn macos_system_direct_never_emits_direct_for_non_bundle_cli_or_daemons() {
+        use super::super::verge::RoutingDefaults;
+        use crate::utils::application_inventory::InstalledApplication;
+
+        let installed = vec![
+            InstalledApplication {
+                name: "git".into(),
+                path: "/usr/bin/git".into(),
+                system: true,
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "claude".into(),
+                path: "/opt/homebrew/bin/claude".into(),
+                background_service: true,
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "nsurlsessiond".into(),
+                path: "/usr/libexec/nsurlsessiond".into(),
+                system: true,
+                background_service: true,
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "Finder".into(),
+                path: "/System/Library/CoreServices/Finder.app".into(),
+                system: true,
+                ..Default::default()
+            },
+        ];
+
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        compile_layered_rules(
+            &mut config,
+            &[],
+            &[],
+            &installed,
+            &RoutingDefaults::default(),
+            &BTreeMap::new(),
+            None,
+        );
+        let rules: Vec<&str> = config["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(!rules.iter().any(|r| r.contains("/usr/bin/git")));
+        assert!(!rules.iter().any(|r| r.contains("/opt/homebrew/bin/claude")));
+        assert!(!rules.iter().any(|r| r.contains("/usr/libexec/nsurlsessiond")));
+        assert!(
+            rules
+                .iter()
+                .any(|r| r.contains(r"Finder\.app") && r.ends_with(",DIRECT"))
+        );
     }
 
     #[test]

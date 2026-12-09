@@ -72,7 +72,11 @@ fn validate_and_normalize_mutations(mutations: Vec<NetworkRuleMutation>) -> Resu
                     ),
                 "Only applications support ordered fallback routes"
             );
-            if matches!(selector, NetworkSelector::Group { .. }) {
+            if let NetworkSelector::Group { name, .. } = &selector {
+                ensure!(
+                    !name.eq_ignore_ascii_case("GLOBAL"),
+                    "Global group does not support automatic routing"
+                );
                 ensure!(
                     matches!(mutation.target, None | Some(NetworkTarget::Smart(_))),
                     "Groups only accept automatic routing"
@@ -170,13 +174,16 @@ pub(crate) async fn set_network_rules_batch(mutations: Vec<NetworkRuleMutation>)
     let aliases = catalog.as_ref().map_or(&empty_aliases, |c| &c.path_aliases);
 
     let mutated_selectors: Vec<NetworkSelector> = mutations.iter().map(|m| m.selector.clone()).collect();
-    let mut group_targets: Vec<(String, String, SmartRoute)> = Vec::new();
+    let mut group_targets: Vec<(String, String, Option<SmartRoute>)> = Vec::new();
     for mutation in &mutations {
         if let NetworkSelector::Group { profile, name } = &mutation.selector {
             group_targets.retain(|(p, n, _)| !(p == profile && n == name));
-            if let Some(NetworkTarget::Smart(route)) = &mutation.target {
-                group_targets.push((profile.clone(), name.clone(), route.clone()));
-            }
+            let next_route = match &mutation.target {
+                Some(NetworkTarget::Smart(route)) => Some(route.clone()),
+                None => None,
+                Some(_) => continue,
+            };
+            group_targets.push((profile.clone(), name.clone(), next_route));
         }
     }
 
@@ -199,11 +206,45 @@ pub(crate) async fn set_network_rules_batch(mutations: Vec<NetworkRuleMutation>)
     Ok(saved)
 }
 
+fn is_smart_group_member(name: &str) -> bool {
+    name.starts_with("Smart · ") || smart_routes::parse_smart_group_name(name).is_some()
+}
+
+fn first_manual_group_member(
+    live_members: Option<&[String]>,
+    runtime_config: &serde_yaml_ng::Mapping,
+    group_name: &str,
+) -> Option<String> {
+    if let Some(members) = live_members
+        && let Some(member) = members.iter().find(|member| !is_smart_group_member(member))
+    {
+        return Some(member.clone());
+    }
+    runtime_config
+        .get("proxy-groups")
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .and_then(|groups| {
+            groups
+                .iter()
+                .find(|group| group.get("name").and_then(serde_yaml_ng::Value::as_str) == Some(group_name))
+        })
+        .and_then(|group| group.get("proxies"))
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .and_then(|proxies| {
+            proxies
+                .iter()
+                .filter_map(serde_yaml_ng::Value::as_str)
+                .find(|member| !is_smart_group_member(member))
+                .map(str::to_owned)
+        })
+}
+
 fn resolve_mutated_group_selections(
     active: bool,
     current_uid: Option<&str>,
     runtime_config: Option<&serde_yaml_ng::Mapping>,
-    group_targets: &[(String, String, SmartRoute)],
+    live_proxies: Option<&tauri_plugin_mihomo::models::Proxies>,
+    group_targets: &[(String, String, Option<SmartRoute>)],
     fallback_enabled: bool,
 ) -> Vec<(String, String)> {
     if !active {
@@ -218,21 +259,42 @@ fn resolve_mutated_group_selections(
         if profile != current_uid {
             continue;
         }
-        let resolved = smart_routes::resolve_smart_route(&nodes, route, fallback_enabled);
-        let Some(effective) = resolved.effective else {
-            continue;
-        };
-        let target_node = if resolved.candidate_count == 0 {
-            "REJECT".to_owned()
-        } else {
-            smart_routes::smart_group_name(&effective)
-        };
-        resolved_targets.push((group_name.clone(), target_node));
+        match route {
+            Some(route) => {
+                let resolved = smart_routes::resolve_smart_route(&nodes, route, fallback_enabled);
+                let Some(effective) = resolved.effective else {
+                    continue;
+                };
+                let target_node = if resolved.candidate_count == 0 {
+                    "REJECT".to_owned()
+                } else {
+                    smart_routes::smart_group_name(&effective)
+                };
+                resolved_targets.push((group_name.clone(), target_node));
+            }
+            None => {
+                let (currently_on_smart, live_members) = match live_proxies {
+                    Some(proxies) => match proxies.proxies.get(group_name.as_str()) {
+                        Some(group) => (
+                            group.now.as_deref().is_none_or(is_smart_group_member),
+                            group.all.as_deref(),
+                        ),
+                        None => continue,
+                    },
+                    None => (true, None),
+                };
+                if currently_on_smart
+                    && let Some(manual_member) = first_manual_group_member(live_members, runtime_config, group_name)
+                {
+                    resolved_targets.push((group_name.clone(), manual_member));
+                }
+            }
+        }
     }
     resolved_targets
 }
 
-async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRoute)]) {
+async fn sync_mutated_group_selections(group_targets: &[(String, String, Option<SmartRoute>)]) {
     let active = !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
     if !active {
         return;
@@ -245,11 +307,17 @@ async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRo
         .routing_defaults
         .as_ref()
         .is_none_or(|defaults| defaults.smart_region_fallback);
+    let live_proxies = if group_targets.iter().any(|(_, _, route)| route.is_none()) {
+        Handle::mihomo().get_proxies().await.ok()
+    } else {
+        None
+    };
 
     let targets = resolve_mutated_group_selections(
         active,
         current_uid.as_deref(),
         runtime.config.as_ref(),
+        live_proxies.as_ref(),
         group_targets,
         fallback_enabled,
     );
@@ -401,7 +469,12 @@ pub(crate) async fn set_app_region_override(
 }
 
 fn clear_network_routing_overrides(config: &mut IVerge) {
-    config.network_rules = None;
+    if let Some(rules) = config.network_rules.as_mut() {
+        rules.retain(|rule| matches!(rule.selector, NetworkSelector::Group { .. }));
+        if rules.is_empty() {
+            config.network_rules = None;
+        }
+    }
     config.app_region_overrides.clear();
 }
 
@@ -420,17 +493,49 @@ fn host_matches_domain(raw_host: &str, domain: &str) -> bool {
             && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
 }
 
+fn expand_application_group_keys(
+    main: &str,
+    members: &BTreeMap<String, String>,
+    links: &ApplicationLinks,
+    aliases: &BTreeMap<String, String>,
+) -> HashSet<String> {
+    let identity = |path: &str| normalized_app_route_key(path, aliases);
+    let owner = identity(main);
+    let normalized_links: ApplicationLinks = links
+        .iter()
+        .map(|(source, target)| (identity(source), target.as_deref().map(identity)))
+        .collect();
+    let mut keys = HashSet::from([owner.clone()]);
+    for (path, group) in members {
+        let member_key = identity(path);
+        if identity(group) == owner && !normalized_links.contains_key(&member_key) {
+            keys.insert(member_key);
+        }
+    }
+    for (path, target) in &normalized_links {
+        if target.as_deref() == Some(owner.as_str()) {
+            keys.insert(path.clone());
+        }
+    }
+    keys
+}
+
 fn matching_connection_ids(
     connections: &[Connection],
     selectors: &[NetworkSelector],
+    members: &BTreeMap<String, String>,
+    links: &ApplicationLinks,
     aliases: &BTreeMap<String, String>,
 ) -> Vec<String> {
     let mut app_keys = HashSet::new();
     let mut domains = Vec::new();
     for selector in selectors {
         match selector {
-            NetworkSelector::Application(path) | NetworkSelector::ApplicationGroup(path) => {
+            NetworkSelector::Application(path) => {
                 app_keys.insert(normalized_app_route_key(path, aliases));
+            }
+            NetworkSelector::ApplicationGroup(main) => {
+                app_keys.extend(expand_application_group_keys(main, members, links, aliases));
             }
             NetworkSelector::Website(domain) => {
                 let normalized = domain.trim().trim_end_matches('.').to_ascii_lowercase();
@@ -474,6 +579,9 @@ pub(crate) async fn close_connections_for_selectors(selectors: &[NetworkSelector
     if matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning) {
         return Ok(0);
     }
+    let has_app_group = selectors
+        .iter()
+        .any(|selector| matches!(selector, NetworkSelector::ApplicationGroup(_)));
     let catalog = if cfg!(windows)
         && selectors.iter().any(|selector| {
             matches!(
@@ -487,12 +595,25 @@ pub(crate) async fn close_connections_for_selectors(selectors: &[NetworkSelector
     };
     let empty_aliases = BTreeMap::new();
     let aliases = catalog.as_ref().map_or(&empty_aliases, |c| &c.path_aliases);
+    let members = if has_app_group && let Some(catalog) = &catalog {
+        running_applications()
+            .await
+            .map(|running| catalog.members(&running))
+            .unwrap_or_default()
+    } else {
+        BTreeMap::new()
+    };
+    let links = if has_app_group {
+        Config::verge().await.data_arc().application_links.clone()
+    } else {
+        ApplicationLinks::new()
+    };
 
     let snapshot = Handle::mihomo().get_connections().await?;
     let Some(connections) = snapshot.connections else {
         return Ok(0);
     };
-    let ids = matching_connection_ids(&connections, selectors, aliases);
+    let ids = matching_connection_ids(&connections, selectors, &members, &links, aliases);
     let mut closed = 0usize;
     for id in ids {
         match Handle::mihomo().close_connection(&id).await {
@@ -667,8 +788,8 @@ mod tests {
         AppRegionClass,
         smart_routes::{SmartProbe, SmartRoute},
     };
-    use std::collections::BTreeMap;
-    use tauri_plugin_mihomo::models::{Connection, ConnectionMetaData};
+    use std::collections::{BTreeMap, HashMap};
+    use tauri_plugin_mihomo::models::{Connection, ConnectionMetaData, Proxies, Proxy};
 
     #[test]
     fn batch_mutations_validate_dedupe_and_clear_atomically() {
@@ -726,6 +847,36 @@ mod tests {
             }])
             .is_err()
         );
+
+        // GLOBAL group does not support automatic routing (case-insensitive)
+        for global_name in ["GLOBAL", "global"] {
+            assert!(
+                validate_and_normalize_mutations(vec![NetworkRuleMutation {
+                    selector: NetworkSelector::Group {
+                        profile: "a".into(),
+                        name: global_name.into(),
+                    },
+                    target: Some(NetworkTarget::Smart(SmartRoute {
+                        region: "us".into(),
+                        probe: SmartProbe::Web,
+                        allow_fallback: false,
+                    })),
+                    fallbacks: None,
+                }])
+                .is_err()
+            );
+            assert!(
+                validate_and_normalize_mutations(vec![NetworkRuleMutation {
+                    selector: NetworkSelector::Group {
+                        profile: "a".into(),
+                        name: global_name.into(),
+                    },
+                    target: None,
+                    fallbacks: None,
+                }])
+                .is_err()
+            );
+        }
     }
 
     #[test]
@@ -808,7 +959,7 @@ mod tests {
         let cleared = apply_app_region_override_key(&mut verge, key.clone(), None);
         assert!(cleared.is_empty());
 
-        apply_app_region_override_key(&mut verge, key, Some(AppRegionClass::Domestic));
+        apply_app_region_override_key(&mut verge, key.clone(), Some(AppRegionClass::Domestic));
         verge.network_rules = Some(vec![NetworkRule {
             selector: NetworkSelector::Website("example.com".into()),
             target: NetworkTarget::Direct,
@@ -816,6 +967,42 @@ mod tests {
         }]);
         clear_network_routing_overrides(&mut verge);
         assert!(verge.network_rules.is_none());
+        assert!(verge.app_region_overrides.is_empty());
+
+        // Clearing overrides preserves Group smart rules while removing app/website rules and region overrides.
+        let group_rule = NetworkRule {
+            selector: NetworkSelector::Group {
+                profile: "p1".into(),
+                name: "Main".into(),
+            },
+            target: NetworkTarget::Smart(SmartRoute {
+                region: "noHk".into(),
+                probe: SmartProbe::Web,
+                allow_fallback: false,
+            }),
+            fallbacks: None,
+        };
+        apply_app_region_override_key(&mut verge, key, Some(AppRegionClass::Ai));
+        verge.network_rules = Some(vec![
+            group_rule.clone(),
+            NetworkRule {
+                selector: NetworkSelector::Application(app_path.into()),
+                target: NetworkTarget::Direct,
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::ApplicationGroup(app_path.into()),
+                target: NetworkTarget::Subscription,
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::Website("example.com".into()),
+                target: NetworkTarget::Direct,
+                fallbacks: None,
+            },
+        ]);
+        clear_network_routing_overrides(&mut verge);
+        assert_eq!(verge.network_rules.as_deref(), Some([group_rule].as_slice()));
         assert!(verge.app_region_overrides.is_empty());
     }
 
@@ -868,8 +1055,75 @@ mod tests {
             NetworkSelector::Application("/Applications/ChatGPT.app".into()),
             NetworkSelector::Website("claude.ai".into()),
         ];
-        let ids = matching_connection_ids(&connections, &selectors, &BTreeMap::new());
+        let ids = matching_connection_ids(
+            &connections,
+            &selectors,
+            &BTreeMap::new(),
+            &ApplicationLinks::new(),
+            &BTreeMap::new(),
+        );
         assert_eq!(ids, vec!["c1", "c2", "c3", "c6"]);
+    }
+
+    #[test]
+    fn matching_connection_ids_expands_application_group_links_and_members() {
+        let conn = |id: &str, process_path: &str| Connection {
+            id: id.into(),
+            metadata: ConnectionMetaData {
+                process_path: process_path.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let main = r"C:\Apps\Viewer\Viewer.exe";
+        let auto_member = r"C:\Apps\Viewer\bin\ViewerServer.exe";
+        let split_member = r"C:\Apps\Viewer\bin\Standalone.exe";
+        let linked_child = r"C:\Extras\ViewerHelper.exe";
+        let unrelated = r"C:\Apps\Other\Other.exe";
+        let owner = application_key(main);
+
+        let members = BTreeMap::from([
+            (auto_member.into(), owner.clone()),
+            (split_member.into(), owner.clone()),
+        ]);
+        let links = ApplicationLinks::from([
+            (application_key(split_member), None),
+            (linked_child.into(), Some(owner)),
+        ]);
+        let connections = vec![
+            conn("main", main),
+            conn("auto", auto_member),
+            conn("split", split_member),
+            conn("linked", linked_child),
+            conn("other", unrelated),
+        ];
+        let selectors = vec![NetworkSelector::ApplicationGroup(main.into())];
+        let ids = matching_connection_ids(&connections, &selectors, &members, &links, &BTreeMap::new());
+        assert_eq!(ids, vec!["main", "auto", "linked"]);
+    }
+
+    #[test]
+    fn first_manual_group_member_skips_smart_entries_across_live_and_runtime_configs() {
+        let runtime: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(
+            "proxy-groups:\n  - name: Main\n    type: select\n    proxies: ['Smart · Web · Exclude HK', 'Smart · Web · US only', '🇺🇸 US-01', '🇸🇬 SG-01']\n  - name: ProviderGroup\n    type: select\n    proxies: ['Smart · Web · Exclude HK']\n    include-all: true\n  - name: OnlySmart\n    type: select\n    proxies: ['Smart · Web · Exclude HK']\n",
+        )
+        .unwrap();
+
+        // Runtime config fallback finds first non-Smart member
+        assert_eq!(
+            first_manual_group_member(None, &runtime, "Main"),
+            Some("🇺🇸 US-01".to_owned())
+        );
+
+        // Live Mihomo members handle include-all/provider-backed groups whose YAML proxies only contain Smart entries
+        let live_provider_members = vec!["Smart · Web · Exclude HK".to_owned(), "🇯🇵 JP-01".to_owned()];
+        assert_eq!(
+            first_manual_group_member(Some(&live_provider_members), &runtime, "ProviderGroup"),
+            Some("🇯🇵 JP-01".to_owned())
+        );
+
+        // All-smart group returns None
+        assert_eq!(first_manual_group_member(None, &runtime, "OnlySmart"), None);
     }
 
     #[test]
@@ -878,47 +1132,112 @@ mod tests {
             (
                 "p1".to_owned(),
                 "Main".to_owned(),
-                SmartRoute {
+                Some(SmartRoute {
                     region: "us".to_owned(),
                     probe: SmartProbe::Web,
                     allow_fallback: false,
-                },
+                }),
             ),
             (
                 "other".to_owned(),
                 "Backup".to_owned(),
-                SmartRoute {
+                Some(SmartRoute {
                     region: "jp".to_owned(),
                     probe: SmartProbe::Web,
                     allow_fallback: false,
-                },
+                }),
             ),
         ];
         let empty_runtime: serde_yaml_ng::Mapping = serde_yaml_ng::from_str("proxies: []\n").unwrap();
-        let populated_runtime: serde_yaml_ng::Mapping =
-            serde_yaml_ng::from_str("proxies:\n  - {name: 'US-01', type: http}\n").unwrap();
+        let populated_runtime: serde_yaml_ng::Mapping = serde_yaml_ng::from_str(
+            "proxies:\n  - {name: 'US-01', type: http}\nproxy-groups:\n  - name: Main\n    type: select\n    proxies: ['Smart · Web · Exclude HK', 'US-01', 'SG-01']\n",
+        )
+        .unwrap();
 
         // NotRunning must skip even when runtime config is missing or empty (never emit REJECT)
-        assert!(resolve_mutated_group_selections(false, Some("p1"), None, &targets, true).is_empty());
-        assert!(resolve_mutated_group_selections(false, Some("p1"), Some(&empty_runtime), &targets, true).is_empty());
+        assert!(resolve_mutated_group_selections(false, Some("p1"), None, None, &targets, true).is_empty());
         assert!(
-            resolve_mutated_group_selections(false, Some("p1"), Some(&populated_runtime), &targets, true).is_empty()
+            resolve_mutated_group_selections(false, Some("p1"), Some(&empty_runtime), None, &targets, true).is_empty()
+        );
+        assert!(
+            resolve_mutated_group_selections(false, Some("p1"), Some(&populated_runtime), None, &targets, true)
+                .is_empty()
         );
 
         // Active core with missing runtime config must also skip rather than writing REJECT
-        assert!(resolve_mutated_group_selections(true, Some("p1"), None, &targets, true).is_empty());
-        assert!(resolve_mutated_group_selections(true, None, Some(&populated_runtime), &targets, true).is_empty());
+        assert!(resolve_mutated_group_selections(true, Some("p1"), None, None, &targets, true).is_empty());
+        assert!(
+            resolve_mutated_group_selections(true, None, Some(&populated_runtime), None, &targets, true).is_empty()
+        );
 
         // Active core with populated runtime config resolves only current profile
         assert_eq!(
-            resolve_mutated_group_selections(true, Some("p1"), Some(&populated_runtime), &targets, true),
+            resolve_mutated_group_selections(true, Some("p1"), Some(&populated_runtime), None, &targets, true),
             vec![("Main".to_owned(), "Smart · Web · US only".to_owned())]
         );
 
         // Active core with genuine empty proxies on strict route still resolves to REJECT
         assert_eq!(
-            resolve_mutated_group_selections(true, Some("p1"), Some(&empty_runtime), &targets, true),
+            resolve_mutated_group_selections(true, Some("p1"), Some(&empty_runtime), None, &targets, true),
             vec![("Main".to_owned(), "REJECT".to_owned())]
+        );
+
+        // Clearing a Group smart rule switches off a Smart member to the first manual member
+        let clear_targets = vec![("p1".to_owned(), "Main".to_owned(), None)];
+        let smart_live_proxies = Proxies {
+            proxies: HashMap::from([(
+                "Main".to_owned(),
+                Proxy {
+                    name: "Main".to_owned(),
+                    now: Some("Smart · Web · US only".to_owned()),
+                    all: Some(vec![
+                        "Smart · Web · Exclude HK".to_owned(),
+                        "Smart · Web · US only".to_owned(),
+                        "US-01".to_owned(),
+                        "SG-01".to_owned(),
+                    ]),
+                    ..Proxy::default()
+                },
+            )]),
+        };
+        assert_eq!(
+            resolve_mutated_group_selections(
+                true,
+                Some("p1"),
+                Some(&populated_runtime),
+                Some(&smart_live_proxies),
+                &clear_targets,
+                true,
+            ),
+            vec![("Main".to_owned(), "US-01".to_owned())]
+        );
+
+        // Clearing a Group smart rule when already on a manual node preserves that manual choice
+        let manual_live_proxies = Proxies {
+            proxies: HashMap::from([(
+                "Main".to_owned(),
+                Proxy {
+                    name: "Main".to_owned(),
+                    now: Some("SG-01".to_owned()),
+                    all: Some(vec![
+                        "Smart · Web · Exclude HK".to_owned(),
+                        "US-01".to_owned(),
+                        "SG-01".to_owned(),
+                    ]),
+                    ..Proxy::default()
+                },
+            )]),
+        };
+        assert!(
+            resolve_mutated_group_selections(
+                true,
+                Some("p1"),
+                Some(&populated_runtime),
+                Some(&manual_live_proxies),
+                &clear_targets,
+                true,
+            )
+            .is_empty()
         );
     }
 }
