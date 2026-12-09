@@ -15,8 +15,15 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded'
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded'
 import LanguageRounded from '@mui/icons-material/LanguageRounded'
 import SearchRounded from '@mui/icons-material/SearchRounded'
-import { Popover } from '@mui/material'
-import { type MouseEvent, useCallback, useMemo, useRef, useState } from 'react'
+import { Popover, type PopoverActions } from '@mui/material'
+import {
+  type MouseEvent,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
 import type {
   NetworkTarget,
@@ -44,7 +51,9 @@ import {
   defaultSmartTargetForRow,
   isRowConfigurable,
   regionClassBadgeLabel,
+  resolveConnectedAnchor as pickConnectedAnchor,
   summarizeRowPolicy,
+  updateAnchorElementMap,
 } from './route-policy-actions'
 import type { EnrichedRouteRow } from './routing-view-model'
 
@@ -110,6 +119,7 @@ type BoardPopover = {
   kind: 'smart' | 'custom' | 'quick'
   rowKey: string
   anchorEl: HTMLElement
+  anchorKind: 'chip' | 'card'
 }
 
 function getCardChipLabel(
@@ -154,6 +164,11 @@ interface KanbanCardContentProps {
   iconPng?: string | null
   disabled: boolean
   isOverlay?: boolean
+  registerChipElement?: (
+    rowKey: string,
+    el: HTMLElement | null,
+    prevEl?: HTMLElement | null,
+  ) => void
   onChipClick?: (
     row: EnrichedRouteRow,
     event: MouseEvent<HTMLButtonElement>,
@@ -169,6 +184,7 @@ function KanbanCardContent({
   iconPng,
   disabled,
   isOverlay = false,
+  registerChipElement,
   onChipClick,
   onSelectRow,
 }: KanbanCardContentProps) {
@@ -177,6 +193,21 @@ function KanbanCardContent({
   const chipLabel = getCardChipLabel(row, isApp, defaults, options)
   const configurable = isRowConfigurable(row)
   const policyTitle = summarizeRowPolicy(row, options.adapters)
+  const chipElRef = useRef<HTMLButtonElement | null>(null)
+
+  const setChipRef = useCallback(
+    (element: HTMLButtonElement | null) => {
+      if (!registerChipElement) return
+      if (element) {
+        chipElRef.current = element
+        registerChipElement(row.key, element)
+      } else if (chipElRef.current) {
+        registerChipElement(row.key, null, chipElRef.current)
+        chipElRef.current = null
+      }
+    },
+    [registerChipElement, row.key],
+  )
 
   return (
     <>
@@ -238,6 +269,7 @@ function KanbanCardContent({
 
       <div className="network-route-kanban-card__footer">
         <button
+          ref={isOverlay ? undefined : setChipRef}
           type="button"
           className="network-route-kanban-chip"
           data-policy={row.effectivePolicy}
@@ -277,7 +309,16 @@ interface KanbanCardProps {
   options: RouteOptions
   iconPng?: string | null
   disabled: boolean
-  registerCardElement: (rowKey: string, el: HTMLElement | null) => void
+  registerCardElement: (
+    rowKey: string,
+    el: HTMLElement | null,
+    prevEl?: HTMLElement | null,
+  ) => void
+  registerChipElement: (
+    rowKey: string,
+    el: HTMLElement | null,
+    prevEl?: HTMLElement | null,
+  ) => void
   onChipClick: (
     row: EnrichedRouteRow,
     event: MouseEvent<HTMLButtonElement>,
@@ -293,6 +334,7 @@ function KanbanCard({
   iconPng,
   disabled,
   registerCardElement,
+  registerChipElement,
   onChipClick,
   onSelectRow,
 }: KanbanCardProps) {
@@ -302,14 +344,18 @@ function KanbanCard({
     data: { row },
     disabled: disabled || !configurable,
   })
+  const cardElRef = useRef<HTMLElement | null>(null)
 
   const setRef = useCallback(
     (element: Element | null) => {
       draggableRef(element)
-      registerCardElement(
-        row.key,
-        element instanceof HTMLElement ? element : null,
-      )
+      if (element instanceof HTMLElement) {
+        cardElRef.current = element
+        registerCardElement(row.key, element)
+      } else if (cardElRef.current) {
+        registerCardElement(row.key, null, cardElRef.current)
+        cardElRef.current = null
+      }
     },
     [draggableRef, registerCardElement, row.key],
   )
@@ -329,6 +375,7 @@ function KanbanCard({
         options={options}
         iconPng={iconPng}
         disabled={disabled}
+        registerChipElement={registerChipElement}
         onChipClick={onChipClick}
         onSelectRow={onSelectRow}
       />
@@ -346,7 +393,16 @@ interface KanbanColumnProps {
   options: RouteOptions
   processIcons?: Record<string, string | null>
   disabled: boolean
-  registerCardElement: (rowKey: string, el: HTMLElement | null) => void
+  registerCardElement: (
+    rowKey: string,
+    el: HTMLElement | null,
+    prevEl?: HTMLElement | null,
+  ) => void
+  registerChipElement: (
+    rowKey: string,
+    el: HTMLElement | null,
+    prevEl?: HTMLElement | null,
+  ) => void
   onChipClick: (
     row: EnrichedRouteRow,
     event: MouseEvent<HTMLButtonElement>,
@@ -365,6 +421,7 @@ function KanbanColumn({
   processIcons,
   disabled,
   registerCardElement,
+  registerChipElement,
   onChipClick,
   onSelectRow,
 }: KanbanColumnProps) {
@@ -423,6 +480,7 @@ function KanbanColumn({
                 iconPng={iconPng}
                 disabled={disabled}
                 registerCardElement={registerCardElement}
+                registerChipElement={registerChipElement}
                 onChipClick={onChipClick}
                 onSelectRow={onSelectRow}
               />
@@ -455,12 +513,39 @@ export function RouteKanbanBoard({
   const [search, setSearch] = useState('')
   const [activeDragKey, setActiveDragKey] = useState<string | null>(null)
   const cardElementsRef = useRef(new Map<string, HTMLElement>())
+  const chipElementsRef = useRef(new Map<string, HTMLElement>())
+  const popoverActionRef = useRef<PopoverActions | null>(null)
+  const lastPopoverPolicyRef = useRef<{
+    rowKey: string
+    policy: ApplicationPolicy
+  } | null>(null)
 
   const registerCardElement = useCallback(
-    (rowKey: string, el: HTMLElement | null) => {
-      if (el) cardElementsRef.current.set(rowKey, el)
-      else cardElementsRef.current.delete(rowKey)
+    (rowKey: string, el: HTMLElement | null, prevEl?: HTMLElement | null) => {
+      updateAnchorElementMap(cardElementsRef.current, rowKey, el, prevEl)
     },
+    [],
+  )
+
+  const registerChipElement = useCallback(
+    (rowKey: string, el: HTMLElement | null, prevEl?: HTMLElement | null) => {
+      updateAnchorElementMap(chipElementsRef.current, rowKey, el, prevEl)
+    },
+    [],
+  )
+
+  const resolveConnectedAnchor = useCallback(
+    (
+      rowKey: string,
+      preferred: 'chip' | 'card',
+      fallback?: HTMLElement | null,
+    ): HTMLElement | null =>
+      pickConnectedAnchor(
+        chipElementsRef.current.get(rowKey),
+        cardElementsRef.current.get(rowKey),
+        preferred,
+        fallback,
+      ),
     [],
   )
 
@@ -490,7 +575,12 @@ export function RouteKanbanBoard({
         setPopover((current) =>
           current?.rowKey === row.key && current.kind === 'smart'
             ? null
-            : { kind: 'smart', rowKey: row.key, anchorEl },
+            : {
+                kind: 'smart',
+                rowKey: row.key,
+                anchorEl,
+                anchorKind: 'chip',
+              },
         )
         return
       }
@@ -499,14 +589,24 @@ export function RouteKanbanBoard({
         setPopover((current) =>
           current?.rowKey === row.key && current.kind === 'custom'
             ? null
-            : { kind: 'custom', rowKey: row.key, anchorEl },
+            : {
+                kind: 'custom',
+                rowKey: row.key,
+                anchorEl,
+                anchorKind: 'chip',
+              },
         )
         return
       }
       setPopover((current) =>
         current?.rowKey === row.key && current.kind === 'quick'
           ? null
-          : { kind: 'quick', rowKey: row.key, anchorEl },
+          : {
+              kind: 'quick',
+              rowKey: row.key,
+              anchorEl,
+              anchorKind: 'chip',
+            },
       )
     },
     [disabled],
@@ -555,13 +655,19 @@ export function RouteKanbanBoard({
       }
 
       const anchorEl =
-        cardElementsRef.current.get(sourceRow.key) ??
-        (operation.source.element instanceof HTMLElement
+        resolveConnectedAnchor(sourceRow.key, 'card') ??
+        (operation.source.element instanceof HTMLElement &&
+        operation.source.element.isConnected
           ? operation.source.element
           : null)
       if (anchorEl) {
         setSearch('')
-        setPopover({ kind: 'custom', rowKey: sourceRow.key, anchorEl })
+        setPopover({
+          kind: 'custom',
+          rowKey: sourceRow.key,
+          anchorEl,
+          anchorKind: 'card',
+        })
       } else if (isApp && onOpenAdvanced) {
         onOpenAdvanced(sourceRow)
       }
@@ -572,6 +678,7 @@ export function RouteKanbanBoard({
       onOpenAdvanced,
       onSelectTarget,
       options.smartCandidates,
+      resolveConnectedAnchor,
       rowByKey,
     ],
   )
@@ -585,6 +692,41 @@ export function RouteKanbanBoard({
     : null
 
   const popoverRow = popover ? rowByKey.get(popover.rowKey) : undefined
+
+  const getPopoverAnchor = useCallback((): HTMLElement | null => {
+    if (!popover) return null
+    return resolveConnectedAnchor(
+      popover.rowKey,
+      popover.anchorKind,
+      popover.anchorEl,
+    )
+  }, [popover, resolveConnectedAnchor])
+
+  // Re-position Popover after commit whenever a policy change moves the card across columns.
+  useLayoutEffect(() => {
+    if (!popover || !popoverRow) {
+      lastPopoverPolicyRef.current = null
+      return
+    }
+    const prev = lastPopoverPolicyRef.current
+    const movedColumns =
+      prev !== null &&
+      prev.rowKey === popover.rowKey &&
+      prev.policy !== popoverRow.effectivePolicy
+    lastPopoverPolicyRef.current = {
+      rowKey: popover.rowKey,
+      policy: popoverRow.effectivePolicy,
+    }
+    if (movedColumns) {
+      const liveAnchor = resolveConnectedAnchor(
+        popover.rowKey,
+        popover.anchorKind,
+        popover.anchorEl,
+      )
+      liveAnchor?.scrollIntoView?.({ block: 'nearest' })
+    }
+    popoverActionRef.current?.updatePosition()
+  }, [columns, popover, popoverRow, resolveConnectedAnchor])
   const activeSmart = popoverRow
     ? popoverRow.effectiveTarget?.kind === 'smart'
       ? popoverRow.effectiveTarget.value
@@ -735,6 +877,7 @@ export function RouteKanbanBoard({
               processIcons={processIcons}
               disabled={disabled}
               registerCardElement={registerCardElement}
+              registerChipElement={registerChipElement}
               onChipClick={handleChipClick}
               onSelectRow={onSelectRow}
             />
@@ -759,8 +902,9 @@ export function RouteKanbanBoard({
       </DragDropProvider>
 
       <Popover
+        action={popoverActionRef}
         open={Boolean(popover && popoverRow) && !disabled}
-        anchorEl={popover?.anchorEl ?? null}
+        anchorEl={popover ? getPopoverAnchor : null}
         onClose={() => setPopover(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
@@ -1030,6 +1174,7 @@ export function RouteKanbanBoard({
                     kind: 'smart',
                     rowKey: popoverRow.key,
                     anchorEl: popover.anchorEl,
+                    anchorKind: popover.anchorKind,
                   })
                 }}
               >
@@ -1046,6 +1191,7 @@ export function RouteKanbanBoard({
                     kind: 'custom',
                     rowKey: popoverRow.key,
                     anchorEl: popover.anchorEl,
+                    anchorKind: popover.anchorKind,
                   })
                 }}
               >

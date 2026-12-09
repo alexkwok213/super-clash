@@ -347,6 +347,35 @@ export function buildAnomalyFixMutations(
   return mutations
 }
 
+export function updateAnchorElementMap<T>(
+  map: Map<string, T>,
+  key: string,
+  element: T | null,
+  previousElement?: T | null,
+): void {
+  if (element !== null) {
+    map.set(key, element)
+  } else if (
+    previousElement === undefined ||
+    map.get(key) === previousElement
+  ) {
+    map.delete(key)
+  }
+}
+
+export function resolveConnectedAnchor<T extends { isConnected: boolean }>(
+  chip: T | undefined,
+  card: T | undefined,
+  preferred: 'chip' | 'card',
+  fallback?: T | null,
+): T | null {
+  const ordered = preferred === 'card' ? [card, chip] : [chip, card]
+  for (const candidate of ordered) {
+    if (candidate?.isConnected) return candidate
+  }
+  return fallback?.isConnected ? fallback : null
+}
+
 export function summarizeRowPolicy(
   row: EnrichedRouteRow,
   adapters: Parameters<typeof targetLabel>[1],

@@ -9,6 +9,8 @@ import {
   buildVirtualBlocks,
   canRestoreGroupPreset,
   hasGroupPresetOverrides,
+  resolveConnectedAnchor,
+  updateAnchorElementMap,
 } from './route-policy-actions'
 import type { EnrichedRouteRow, VirtualEntry } from './routing-view-model'
 
@@ -267,5 +269,34 @@ describe('route policy mutations', () => {
         fallbacks: null,
       },
     ])
+  })
+})
+
+describe('kanban anchor resolution', () => {
+  it('preserves newly mounted destination anchor even if old anchor unmounts afterward, and rejects detached elements', () => {
+    const map = new Map<string, { id: string; isConnected: boolean }>()
+    const oldChip = { id: 'direct-chip', isConnected: true }
+    const newChip = { id: 'smart-chip', isConnected: true }
+    const newCard = { id: 'smart-card', isConnected: true }
+
+    updateAnchorElementMap(map, 'row-1', oldChip)
+    // Simulate cross-column remount: new column mounts before old column's detach runs.
+    updateAnchorElementMap(map, 'row-1', newChip)
+    oldChip.isConnected = false
+    updateAnchorElementMap(map, 'row-1', null, oldChip)
+
+    expect(map.get('row-1')).toBe(newChip)
+    expect(resolveConnectedAnchor(newChip, newCard, 'chip', oldChip)).toBe(
+      newChip,
+    )
+
+    // Falls back to connected card if chip is detached, and never returns a disconnected element.
+    newChip.isConnected = false
+    expect(resolveConnectedAnchor(newChip, newCard, 'chip', oldChip)).toBe(
+      newCard,
+    )
+
+    newCard.isConnected = false
+    expect(resolveConnectedAnchor(newChip, newCard, 'chip', oldChip)).toBeNull()
   })
 })
