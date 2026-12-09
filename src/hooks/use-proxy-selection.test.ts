@@ -1,6 +1,8 @@
 import { selectNodeForGroup } from 'tauri-plugin-mihomo-api'
 import { expect, it, vi } from 'vitest'
 
+import { revalidateQueries } from '@/services/query-client'
+
 import { useProxySelection } from './use-proxy-selection'
 
 const record = vi.hoisted(() => vi.fn())
@@ -18,6 +20,9 @@ vi.mock('tauri-plugin-mihomo-api', () => ({
   unfixedProxy: vi.fn(),
 }))
 vi.mock('@/services/cmds', () => ({ syncTrayProxySelection: vi.fn() }))
+vi.mock('@/services/network-routes', () => ({
+  networkRoutesKey: ['networkRoutes'],
+}))
 vi.mock('@/services/notice-service', () => ({ showNotice: { error: vi.fn() } }))
 vi.mock('@/services/query-client', () => ({ revalidateQueries: vi.fn() }))
 
@@ -48,4 +53,5 @@ it('applies and records independent group selections while another group is pend
     expect(record).toHaveBeenCalledWith('Group A', 'Node A'),
   )
   expect(firstSuccess).toHaveBeenCalledOnce()
+  expect(revalidateQueries).toHaveBeenCalledWith([['networkRoutes']])
 })

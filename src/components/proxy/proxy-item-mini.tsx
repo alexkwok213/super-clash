@@ -3,6 +3,7 @@ import { alpha, Box, ListItemButton, styled, Typography } from '@mui/material'
 import { useTranslation } from 'react-i18next'
 
 import { BaseLoading } from '@/components/base'
+import { localizeSmartGroupName } from '@/components/network/route-options'
 import { useProxyDelayState } from '@/hooks/use-proxy-delay-state'
 import delayManager from '@/services/delay'
 import {
@@ -34,10 +35,11 @@ export const ProxyItemMini = (props: Props) => {
     member.kind === 'group' &&
     member.group.hidden &&
     name.startsWith('Smart · ')
+  const nodeCount = automatic
+    ? t('proxies.page.labels.nodeCount', { count: member.group.members.length })
+    : undefined
   const label = automatic
-    ? t('proxies.page.labels.smart') +
-      ' · ' +
-      t('proxies.page.labels.nodeCount', { count: member.group.members.length })
+    ? (localizeSmartGroupName(name) ?? t('proxies.page.labels.smart'))
     : name
 
   // -1/<=0 为不显示，-2 为 loading
@@ -103,7 +105,14 @@ export const ProxyItemMini = (props: Props) => {
         },
       ]}
     >
-      <Box title={`${label}\n${now ?? ''}`} sx={{ overflow: 'hidden' }}>
+      <Box
+        title={
+          nodeCount
+            ? `${label} · ${nodeCount}\n${now ?? ''}`
+            : `${label}\n${now ?? ''}`
+        }
+        sx={{ overflow: 'hidden' }}
+      >
         <Typography
           variant="body2"
           component="div"
@@ -148,6 +157,11 @@ export const ProxyItemMini = (props: Props) => {
             <TypeBox color="text.secondary" component="span">
               {automatic ? t('proxies.page.labels.auto') : type}
             </TypeBox>
+            {nodeCount && (
+              <TypeBox color="text.secondary" component="span">
+                {nodeCount}
+              </TypeBox>
+            )}
             {!unresolved && details?.udp && (
               <TypeBox color="text.secondary" component="span">
                 UDP
@@ -175,6 +189,20 @@ export const ProxyItemMini = (props: Props) => {
             )}
           </Box>
         )}
+        {showType ? null : nodeCount ? (
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'nowrap',
+              flex: 'none',
+              marginTop: '4px',
+            }}
+          >
+            <TypeBox color="text.secondary" component="span">
+              {nodeCount}
+            </TypeBox>
+          </Box>
+        ) : null}
       </Box>
       <Box
         sx={{ ml: 0.5, color: 'primary.main', display: isPreset ? 'none' : '' }}

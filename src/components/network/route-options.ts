@@ -2,10 +2,25 @@ import type {
   NetworkRule,
   NetworkTarget,
   RouteAdapter,
+  RoutingDefaults,
   SmartCandidate,
   SmartRoute,
 } from '@/services/bindings'
 import type { InteractableProxyMember, ProxyViewV1 } from '@/types/proxy-view'
+
+export const DEFAULT_ROUTING_DEFAULTS: Required<RoutingDefaults> = {
+  defaultSmartRegion: 'us',
+  defaultSmartProbe: 'web',
+  autoAiProbe: true,
+  defaultAiRegion: 'us',
+  smartRegionFallback: true,
+  presetDomesticAppsDirect: true,
+  presetDomesticWebsitesDirect: true,
+  presetAiSmart: true,
+  presetOverseasIndependentSmart: false,
+  systemBackgroundDefault: 'direct',
+  autoCloseTargetConnections: true,
+}
 
 export type RouteOptions = {
   adapters: RouteAdapter[]
@@ -169,4 +184,150 @@ export function targetLineName(
   return Array.from(members.keys()).find((name) =>
     isAdapterLine(name, target.value),
   )
+}
+
+const COMPACT_SMART_REGIONS: Record<string, string> = {
+  any: '全球',
+  noHk: '非港',
+  hk: '香港',
+  mo: '澳门',
+  tw: '台湾',
+  us: '美国',
+  jp: '日本',
+  sg: '新加坡',
+  kr: '韩国',
+  gb: '英国',
+  de: '德国',
+}
+
+const COMPACT_SMART_PROBES: Record<SmartRoute['probe'], string> = {
+  web: '智能',
+  website: '智能',
+  chatgpt: 'GPT',
+  claude: 'Claude',
+  gemini: 'Gemini',
+}
+
+export function compactSmartLabel(route: SmartRoute): string {
+  const prefix = COMPACT_SMART_PROBES[route.probe] ?? '智能'
+  const shortRegion =
+    COMPACT_SMART_REGIONS[route.region] ??
+    smartRegionLabel(route.region).replace(/^仅/, '')
+  return `${prefix}·${shortRegion}`
+}
+
+const SMART_GROUP_SERVICES: Record<string, SmartRoute['probe']> = {
+  Web: 'web',
+  ChatGPT: 'chatgpt',
+  Claude: 'claude',
+  Gemini: 'gemini',
+  Website: 'website',
+}
+
+const LOCALIZED_SMART_PREFIX: Record<SmartRoute['probe'], string> = {
+  web: '智能',
+  website: '智能',
+  chatgpt: 'ChatGPT',
+  claude: 'Claude',
+  gemini: 'Gemini',
+}
+
+export function localizeSmartGroupName(name: string): string | null {
+  if (!name.startsWith('Smart · ')) return null
+  const parts = name.slice('Smart · '.length).split(' · ')
+  if (parts.length !== 2) return null
+  const [service, regionLabel] = parts
+  const probe = SMART_GROUP_SERVICES[service]
+  if (!probe) return null
+
+  let region: string
+  if (regionLabel === 'All') {
+    region = 'any'
+  } else if (regionLabel === 'Exclude HK') {
+    region = 'noHk'
+  } else {
+    const match = /^([A-Za-z]{2}) only$/.exec(regionLabel)
+    if (!match) return null
+    region = match[1].toLowerCase()
+  }
+
+  return `${LOCALIZED_SMART_PREFIX[probe]} · ${smartRegionLabel(region)}`
+}
+
+export function smartTargetKey(route: SmartRoute): string {
+  return `smart:${route.probe}:${route.region}:${Boolean(route.allowFallback)}`
+}
+
+function detectAiProbe(
+  name: string,
+  path?: string,
+  probeHint?: SmartRoute['probe'],
+): 'chatgpt' | 'claude' | 'gemini' | undefined {
+  if (probeHint) {
+    return probeHint === 'chatgpt' ||
+      probeHint === 'claude' ||
+      probeHint === 'gemini'
+      ? probeHint
+      : undefined
+  }
+  const leaf = path ? (path.split(/[\\/]/).pop() ?? '') : ''
+  const subject = `${name} ${leaf}`
+  if (/chatgpt|codex|openai/i.test(subject)) return 'chatgpt'
+  if (/claude/i.test(subject)) return 'claude'
+  if (/gemini|antigravity/i.test(subject)) return 'gemini'
+  return undefined
+}
+
+export function defaultSmartRouteFor({
+  name,
+  path,
+  isWebsite = false,
+  probeHint,
+  defaults,
+}: {
+  name: string
+  path?: string
+  isWebsite?: boolean
+  probeHint?: SmartRoute['probe']
+  defaults: RoutingDefaults
+  candidates?: SmartCandidate[]
+}): SmartRoute {
+  const autoAiProbe =
+    defaults.autoAiProbe ?? DEFAULT_ROUTING_DEFAULTS.autoAiProbe
+  const defaultAiRegion =
+    defaults.defaultAiRegion || DEFAULT_ROUTING_DEFAULTS.defaultAiRegion
+  const defaultSmartRegion =
+    defaults.defaultSmartRegion || DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion
+  const defaultSmartProbe =
+    defaults.defaultSmartProbe ?? DEFAULT_ROUTING_DEFAULTS.defaultSmartProbe
+  const smartRegionFallback =
+    defaults.smartRegionFallback ?? DEFAULT_ROUTING_DEFAULTS.smartRegionFallback
+
+  const aiProbe = autoAiProbe ? detectAiProbe(name, path, probeHint) : undefined
+  if (aiProbe) {
+    return {
+      probe: aiProbe,
+      region: defaultAiRegion,
+      allowFallback: smartRegionFallback,
+    }
+  }
+
+  const probe = isWebsite
+    ? 'website'
+    : defaultSmartProbe === 'website'
+      ? 'web'
+      : defaultSmartProbe
+  return {
+    probe,
+    region: defaultSmartRegion,
+    allowFallback: smartRegionFallback,
+  }
+}
+
+export function compactProxyLabel(name: string, maxChars = 10): string {
+  const display =
+    name === 'DIRECT' ? '直连' : (localizeSmartGroupName(name) ?? name.trim())
+  const units = display.match(/[\u{1F1E6}-\u{1F1FF}]{2}|./gu) ?? []
+  if (units.length <= maxChars) return display
+  return `${units.slice(0, maxChars).join('').trimEnd()}…`
 }

@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { BaseLoading } from '@/components/base'
+import { localizeSmartGroupName } from '@/components/network/route-options'
 import { useProxyDelayState } from '@/hooks/use-proxy-delay-state'
 import delayManager from '@/services/delay'
 import {
@@ -66,10 +67,11 @@ export const ProxyItem = (props: Props) => {
     member.kind === 'group' &&
     member.group.hidden &&
     name.startsWith('Smart · ')
+  const nodeCount = automatic
+    ? t('proxies.page.labels.nodeCount', { count: member.group.members.length })
+    : undefined
   const label = automatic
-    ? t('proxies.page.labels.smart') +
-      ' · ' +
-      t('proxies.page.labels.nodeCount', { count: member.group.members.length })
+    ? (localizeSmartGroupName(name) ?? t('proxies.page.labels.smart'))
     : name
 
   // -1/<=0 为不显示，-2 为 loading
@@ -127,7 +129,7 @@ export const ProxyItem = (props: Props) => {
         ]}
       >
         <ListItemText
-          title={label}
+          title={nodeCount ? `${label} · ${nodeCount}` : label}
           secondary={
             <>
               <Box
@@ -146,6 +148,7 @@ export const ProxyItem = (props: Props) => {
                   {automatic ? t('proxies.page.labels.auto') : type}
                 </TypeBox>
               )}
+              {nodeCount && <TypeBox>{nodeCount}</TypeBox>}
               {!unresolved && showType && details?.udp && (
                 <TypeBox>UDP</TypeBox>
               )}

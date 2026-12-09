@@ -1,0 +1,176 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  compactProxyLabel,
+  compactSmartLabel,
+  DEFAULT_ROUTING_DEFAULTS,
+  defaultSmartRouteFor,
+  localizeSmartGroupName,
+  smartTargetKey,
+} from './route-options'
+
+describe('compactSmartLabel', () => {
+  it('produces concise 5-7 char labels without truncation', () => {
+    expect(
+      compactSmartLabel({ probe: 'web', region: 'us', allowFallback: true }),
+    ).toBe('智能·美国')
+    expect(
+      compactSmartLabel({
+        probe: 'web',
+        region: 'noHk',
+        allowFallback: false,
+      }),
+    ).toBe('智能·非港')
+    expect(
+      compactSmartLabel({ probe: 'web', region: 'any', allowFallback: false }),
+    ).toBe('智能·全球')
+    expect(
+      compactSmartLabel({
+        probe: 'website',
+        region: 'sg',
+        allowFallback: false,
+      }),
+    ).toBe('智能·新加坡')
+    expect(
+      compactSmartLabel({
+        probe: 'chatgpt',
+        region: 'us',
+        allowFallback: true,
+      }),
+    ).toBe('GPT·美国')
+    expect(
+      compactSmartLabel({
+        probe: 'claude',
+        region: 'noHk',
+        allowFallback: false,
+      }),
+    ).toBe('Claude·非港')
+    expect(
+      compactSmartLabel({
+        probe: 'gemini',
+        region: 'jp',
+        allowFallback: false,
+      }),
+    ).toBe('Gemini·日本')
+    expect(
+      compactSmartLabel({ probe: 'web', region: 'fr', allowFallback: false }),
+    ).toBe('智能·法国')
+  })
+})
+
+describe('localizeSmartGroupName', () => {
+  it('translates internal Mihomo smart group names to Chinese', () => {
+    expect(localizeSmartGroupName('Smart · Web · Exclude HK')).toBe(
+      '智能 · 排除香港',
+    )
+    expect(localizeSmartGroupName('Smart · Web · US only')).toBe(
+      '智能 · 仅美国',
+    )
+    expect(localizeSmartGroupName('Smart · Web · All')).toBe('智能 · 不限地区')
+    expect(localizeSmartGroupName('Smart · ChatGPT · JP only')).toBe(
+      'ChatGPT · 仅日本',
+    )
+    expect(localizeSmartGroupName('Smart · Claude · SG only')).toBe(
+      'Claude · 仅新加坡',
+    )
+    expect(localizeSmartGroupName('🇺🇸 美国洛杉矶')).toBeNull()
+  })
+})
+
+describe('smartTargetKey', () => {
+  it('formats canonical smart route keys matching backend resolved_smart_rules', () => {
+    expect(
+      smartTargetKey({ probe: 'chatgpt', region: 'us', allowFallback: true }),
+    ).toBe('smart:chatgpt:us:true')
+    expect(smartTargetKey({ probe: 'web', region: 'noHk' })).toBe(
+      'smart:web:noHk:false',
+    )
+  })
+})
+
+describe('defaultSmartRouteFor', () => {
+  it('uses AI probe and defaultAiRegion with allowFallback for AI apps', () => {
+    const route = defaultSmartRouteFor({
+      name: 'ChatGPT',
+      defaults: {
+        ...DEFAULT_ROUTING_DEFAULTS,
+        defaultSmartRegion: 'noHk',
+        defaultAiRegion: 'us',
+        smartRegionFallback: true,
+      },
+      candidates: [{ name: 'US-1', region: 'us', ai: true }],
+    })
+    expect(route).toEqual({
+      probe: 'chatgpt',
+      region: 'us',
+      allowFallback: true,
+    })
+  })
+
+  it('respects probeHint, autoAiProbe: false, website probe, and app probe sanitization', () => {
+    expect(
+      defaultSmartRouteFor({
+        name: 'Custom AI Tool',
+        probeHint: 'claude',
+        defaults: {
+          ...DEFAULT_ROUTING_DEFAULTS,
+          defaultAiRegion: 'jp',
+          smartRegionFallback: false,
+        },
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'claude', region: 'jp', allowFallback: false })
+
+    expect(
+      defaultSmartRouteFor({
+        name: 'ChatGPT',
+        defaults: {
+          ...DEFAULT_ROUTING_DEFAULTS,
+          autoAiProbe: false,
+          defaultSmartRegion: 'noHk',
+          defaultSmartProbe: 'web',
+        },
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'web', region: 'noHk', allowFallback: true })
+
+    expect(
+      defaultSmartRouteFor({
+        name: 'GitHub',
+        isWebsite: true,
+        defaults: {
+          ...DEFAULT_ROUTING_DEFAULTS,
+          defaultSmartRegion: 'sg',
+          defaultSmartProbe: 'web',
+        },
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'website', region: 'sg', allowFallback: true })
+
+    expect(
+      defaultSmartRouteFor({
+        name: 'Telegram',
+        isWebsite: false,
+        defaults: {
+          ...DEFAULT_ROUTING_DEFAULTS,
+          defaultSmartRegion: 'jp',
+          defaultSmartProbe: 'website',
+        },
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'web', region: 'jp', allowFallback: true })
+  })
+})
+
+describe('compactProxyLabel', () => {
+  it('truncates long proxy names cleanly without splitting flag pairs', () => {
+    expect(compactProxyLabel('DIRECT')).toBe('直连')
+    expect(compactProxyLabel('Smart · Web · Exclude HK')).toBe(
+      '智能 · 排除香港',
+    )
+    expect(compactProxyLabel('🇺🇸 US-1')).toBe('🇺🇸 US-1')
+    expect(compactProxyLabel('🇺🇸 美国洛杉矶 CN2 GIA 01', 8)).toBe(
+      '🇺🇸 美国洛杉矶…',
+    )
+  })
+})

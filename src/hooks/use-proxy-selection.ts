@@ -13,6 +13,8 @@ import {
 import { useVerge } from '@/hooks/use-verge'
 import { syncTrayProxySelection } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
+import { networkRoutesKey } from '@/services/network-routes'
+import { revalidateQueries } from '@/services/query-client'
 import { debugLog } from '@/utils/debug'
 
 // 缓存连接清理
@@ -90,9 +92,11 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
         syncTraySelection()
         if (isFixedProxy) {
           await forgetSelection(groupName)
+          void revalidateQueries([networkRoutesKey])
           debugLog(`[ProxySelection] 代理和状态同步完成: ${groupName}`)
         } else {
           await recordSelection(groupName, proxyName)
+          void revalidateQueries([networkRoutesKey])
           debugLog(
             `[ProxySelection] 代理和状态同步完成: ${groupName} -> ${proxyName}`,
           )
