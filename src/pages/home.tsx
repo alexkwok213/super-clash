@@ -9,11 +9,9 @@ import {
   Alert,
   Box,
   Button,
-  Divider,
   Drawer,
   IconButton,
-  Menu,
-  MenuItem,
+  Popover,
   Typography,
 } from '@mui/material'
 import { useLockFn } from 'ahooks'
@@ -26,8 +24,13 @@ import {
   OpticalSignalStage,
   type OpticalSignalStageProps,
 } from '@/components/home/optical-signal-stage'
+import { resolveLiveAppRouteState } from '@/components/network/app-preset-policy'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
+import {
+  MainExitSwitcher,
+  resolveMainExitView,
+} from '@/components/network/main-exit-switcher'
 import {
   groupApplications,
   makeRouteRows,
@@ -37,12 +40,12 @@ import {
   type RouteRow,
 } from '@/components/network/network-route-rows'
 import {
-  applicationPolicy,
+  DEFAULT_ROUTING_DEFAULTS,
   isApplicationRouteGroup,
   lineLabel,
   routeMembers,
-  targetLabel,
 } from '@/components/network/route-options'
+import { RoutePolicyStrip } from '@/components/network/route-policy-strip'
 import { useAppIcons } from '@/hooks/use-app-icons'
 import {
   type AutopilotResult,
@@ -62,25 +65,22 @@ import {
   useClashConfigData,
   useProxiesData,
 } from '@/providers/app-data-context'
-import type {
-  NetworkRule,
-  NetworkTarget,
-  RouteAdapter,
-} from '@/services/bindings'
+import type { NetworkTarget, RouteAdapter } from '@/services/bindings'
 import delayManager from '@/services/delay'
 import {
+  enqueueNetworkRuleChange,
   installedApplicationsQuery,
   isConfigUpdateBusy,
   networkRouteError,
   networkRoutesQuery,
   runningApplicationsQuery,
   saveNetworkRule,
+  useOptimisticNetworkRules,
 } from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
 import { useQuery } from '@/services/query-client'
 import { requestService } from '@/services/service-request'
 import { useThemeMode } from '@/services/states'
-import { resolveMember } from '@/types/proxy-view'
 import { DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 import { isValidUrl } from '@/utils/network'
 import parseTraffic from '@/utils/parse-traffic'
@@ -92,7 +92,6 @@ import './home.scss'
 
 const WAVE_POINTS = 32
 const NO_CONNECTIONS: Connection[] = []
-const NO_RULES: NetworkRule[] = []
 const NO_APPLICATION_LINKS: ApplicationLinks = {}
 const BUILTIN_TARGETS = new Set([
   'DIRECT',
@@ -292,19 +291,6 @@ const LiveThroughputCard = memo(
 )
 LiveThroughputCard.displayName = 'LiveThroughputCard'
 
-function formatAppCustomLabel(row: RouteRow, adapters: RouteAdapter[]) {
-  const defaultDirect =
-    OS_PLATFORM === 'win32' &&
-    row.selector?.kind === 'application' &&
-    (!row.installed || row.installed.system || row.installed.backgroundService)
-  const rule = row.rule ?? row.inheritedRule
-  const policy = applicationPolicy(rule, defaultDirect)
-  if ((policy === 'custom' || policy === 'smart') && rule) {
-    return targetLabel(rule.target, adapters)
-  }
-  return '节点'
-}
-
 function summarizeAppActivity(row: RouteRow, adapters: RouteAdapter[]) {
   if (row.connections.length > 0) {
     const exits = [
@@ -351,11 +337,9 @@ const HomePage = () => {
     useState<AutopilotResult | null>(null)
   const autopilotTimerRef = useRef<number | null>(null)
 
-  const [savingRowKey, setSavingRowKey] = useState<string | null>(null)
-  const [quickMenu, setQuickMenu] = useState<{
-    row: RouteRow
-    anchorEl: HTMLElement
-  } | null>(null)
+  const [routeMenuAnchor, setRouteMenuAnchor] = useState<HTMLElement | null>(
+    null,
+  )
   const [editingRow, setEditingRow] = useState<RouteRow | null>(null)
   const [editingError, setEditingError] = useState('')
   const [editingSaving, setEditingSaving] = useState(false)
@@ -399,44 +383,15 @@ const HomePage = () => {
     useSlidingLens(activeMode)
 
   const clashMode = clashConfig?.mode?.toLowerCase()
-  const group =
-    clashMode === 'global'
-      ? proxyView?.global
-      : clashMode === 'rule'
-        ? proxyView?.groups.find(
-            (item) =>
-              !item.hidden &&
-              item.now &&
-              (item.type === 'Selector' || item.type === 'URLTest'),
-          )
-        : undefined
-
-  const activeExit = useMemo(() => {
-    if (!proxyView || !group?.now) return undefined
-    const targetGroup = group.now.startsWith('Smart · ')
-      ? proxyView.groups.find((child) => child.name === group.now)
-      : group
-    if (!targetGroup?.now) return undefined
-    const ref = targetGroup.members.find((m) => m.name === targetGroup.now)
-    if (!ref) return undefined
-    const resolved = resolveMember(proxyView, ref)
-    return resolved.kind === 'unresolved'
-      ? undefined
-      : { groupName: targetGroup.name, member: resolved }
-  }, [group, proxyView])
+  const mainExit = useMemo(
+    () => resolveMainExitView(proxyView, clashMode),
+    [proxyView, clashMode],
+  )
+  const activeExit = mainExit.activeExit ?? undefined
 
   const activeExitKey = activeExit
     ? `${activeExit.groupName}:${activeExit.member.ref.name}`
     : ''
-
-  const activeNodeLabel = useMemo(() => {
-    if (!current || !group?.now) return null
-    const resolvedLine = group.now.startsWith('Smart · ')
-      ? (proxyView?.groups.find((child) => child.name === group.now)?.now ??
-        t('proxies.page.labels.auto'))
-      : group.now
-    return `${group.name} · ${resolvedLine}`
-  }, [current, group, proxyView?.groups, t])
 
   const currentExitDelay = useMemo(() => {
     if (!activeExit) return null
@@ -508,7 +463,7 @@ const HomePage = () => {
   })
   const connections =
     connectionResponse.data?.activeConnections ?? NO_CONNECTIONS
-  const rules = routesData?.rules ?? NO_RULES
+  const { effectiveRules } = useOptimisticNetworkRules(routesData?.rules)
   const adapters = useMemo(
     () => (routesData?.adapters ?? []).filter((item) => !item.clashTunnel),
     [routesData?.adapters],
@@ -524,14 +479,14 @@ const HomePage = () => {
   const appCards = useMemo(() => {
     const rows = makeRouteRows(
       'application',
-      rules,
+      effectiveRules,
       connections,
       installedApps,
       processes,
       links,
     )
     return groupApplications(rows, links, processes)
-  }, [rules, connections, installedApps, processes, links])
+  }, [effectiveRules, connections, installedApps, processes, links])
 
   const liveApps = useMemo(() => {
     const candidates = appCards.filter(
@@ -609,25 +564,6 @@ const HomePage = () => {
     verge?.default_latency_test,
     verge?.default_latency_timeout,
   ])
-
-  const applyQuickRule = useLockFn(
-    async (
-      row: RouteRow,
-      target: NetworkTarget | null,
-      fallbacks: NetworkTarget[] | null = null,
-    ) => {
-      if (!row.selector || savingRowKey === row.key) return
-      setQuickMenu(null)
-      setSavingRowKey(row.key)
-      try {
-        await saveNetworkRule(row.selector, target, fallbacks)
-      } catch (reason) {
-        showNotice.error(networkRouteError(reason))
-      } finally {
-        setSavingRowKey((prev) => (prev === row.key ? null : prev))
-      }
-    },
-  )
 
   const saveEditedRule = useLockFn(
     async (target: NetworkTarget | null, fallbacks: NetworkTarget[] | null) => {
@@ -772,13 +708,25 @@ const HomePage = () => {
           ? 'ok'
           : 'warn'
 
+  const currentEditingRow = editingRow
+    ? (appCards.find((card) => card.key === editingRow.key) ?? editingRow)
+    : null
+  const editingRouteState = currentEditingRow
+    ? resolveLiveAppRouteState({
+        row: currentEditingRow,
+        appPresets: routesData?.presets.apps,
+        appRegionOverrides: routesData?.app_region_overrides,
+        defaults: routesData?.routing_defaults,
+        resolvedSmartRules: routesData?.resolved_smart_rules,
+      })
+    : null
   const editingDefaultDirect = Boolean(
-    editingRow &&
+    currentEditingRow &&
       OS_PLATFORM === 'win32' &&
-      editingRow.selector?.kind === 'application' &&
-      (!editingRow.installed ||
-        editingRow.installed.system ||
-        editingRow.installed.backgroundService),
+      currentEditingRow.selector?.kind === 'application' &&
+      (!currentEditingRow.installed ||
+        currentEditingRow.installed.system ||
+        currentEditingRow.installed.backgroundService),
   )
 
   return (
@@ -830,9 +778,16 @@ const HomePage = () => {
               </div>
 
               <div className="spatial-stage__route-row">
-                <Link
-                  to={navigationItems.proxies.path}
+                <button
+                  type="button"
                   className="spatial-route-pill"
+                  aria-haspopup="dialog"
+                  aria-expanded={Boolean(routeMenuAnchor)}
+                  onClick={(event) =>
+                    setRouteMenuAnchor((prev) =>
+                      prev ? null : event.currentTarget,
+                    )
+                  }
                 >
                   <span className="spatial-route-pill__origin">本机</span>
                   <span
@@ -842,10 +797,10 @@ const HomePage = () => {
                     →
                   </span>
                   <span className="spatial-route-pill__target">
-                    {activeNodeLabel ?? t('home.page.daily.routeHint')}
+                    {mainExit.headlineLabel ?? t('home.page.daily.routeHint')}
                   </span>
-                  <ChevronRightRounded />
-                </Link>
+                  <ExpandMoreRounded className="spatial-route-pill__chevron" />
+                </button>
 
                 {activeExit && (
                   <button
@@ -997,23 +952,19 @@ const HomePage = () => {
             {liveApps.length > 0 ? (
               <div className="spatial-app-list">
                 {liveApps.map((row) => {
-                  const defaultDirect =
-                    OS_PLATFORM === 'win32' &&
-                    row.selector?.kind === 'application' &&
-                    (!row.installed ||
-                      row.installed.system ||
-                      row.installed.backgroundService)
-                  const rule = row.rule ?? row.inheritedRule
-                  const policy = applicationPolicy(rule, defaultDirect)
+                  const selector = row.selector
                   const path =
-                    row.selector?.kind === 'application'
-                      ? row.selector.value
-                      : ''
+                    selector?.kind === 'application' ? selector.value : ''
                   const iconPng =
                     row.installed?.iconPng ??
                     (path ? liveAppIcons[path] : undefined)
-                  const rowSaving = savingRowKey === row.key
-                  const isCustom = policy === 'custom' || policy === 'smart'
+                  const routeState = resolveLiveAppRouteState({
+                    row,
+                    appPresets: routesData?.presets.apps,
+                    appRegionOverrides: routesData?.app_region_overrides,
+                    defaults: routesData?.routing_defaults,
+                    resolvedSmartRules: routesData?.resolved_smart_rules,
+                  })
 
                   return (
                     <div key={row.key} className="spatial-app-row">
@@ -1042,56 +993,54 @@ const HomePage = () => {
                       </div>
 
                       <div className="spatial-app-row__actions">
-                        <div
-                          className="spatial-inline-switch"
-                          role="group"
-                          aria-label={`${row.name} 快捷分流`}
-                        >
-                          <button
-                            type="button"
-                            disabled={rowSaving}
-                            className={
-                              policy === 'subscription'
-                                ? 'is-active'
-                                : undefined
-                            }
-                            onClick={() =>
-                              void applyQuickRule(row, {
-                                kind: 'subscription',
-                              })
-                            }
-                          >
-                            订阅
-                          </button>
-                          <button
-                            type="button"
-                            disabled={rowSaving}
-                            className={
-                              policy === 'direct' ? 'is-active' : undefined
-                            }
-                            onClick={() =>
-                              void applyQuickRule(row, { kind: 'direct' })
-                            }
-                          >
-                            直连
-                          </button>
-                        </div>
-
-                        <button
-                          type="button"
-                          disabled={rowSaving}
-                          className="spatial-app-row__more"
-                          data-custom={isCustom}
-                          onClick={(event) =>
-                            setQuickMenu({
-                              row,
-                              anchorEl: event.currentTarget,
-                            })
+                        <RoutePolicyStrip
+                          compact
+                          label={row.name}
+                          policy={routeState.policy}
+                          target={routeState.target}
+                          isPreset={routeState.isPreset}
+                          fallbackCount={routeState.fallbackCount}
+                          resolvedFallbackNote={routeState.resolvedFallbackNote}
+                          disabled={!selector}
+                          probeHint={routeState.probeHint}
+                          defaults={
+                            routesData?.routing_defaults ??
+                            DEFAULT_ROUTING_DEFAULTS
                           }
-                        >
-                          <span>{formatAppCustomLabel(row, adapters)}</span>
-                          <ExpandMoreRounded />
-                        </button>
+                          options={routeOptions}
+                          measurements={measurements}
+                          onSelectTarget={(nextTarget) => {
+                            if (!selector) return
+                            const resolvedTarget =
+                              nextTarget?.kind === 'subscription' &&
+                              !routeState.hasPreset &&
+                              !row.inheritedRule
+                                ? null
+                                : nextTarget
+                            void enqueueNetworkRuleChange(
+                              selector,
+                              resolvedTarget,
+                            ).catch((reason) => {
+                              showNotice.error(networkRouteError(reason))
+                            })
+                          }}
+                          onRestorePreset={
+                            row.rule && routeState.hasPreset && selector
+                              ? () => {
+                                  void enqueueNetworkRuleChange(
+                                    selector,
+                                    null,
+                                  ).catch((reason) => {
+                                    showNotice.error(networkRouteError(reason))
+                                  })
+                                }
+                              : undefined
+                          }
+                          onOpenAdvanced={() => {
+                            setEditingError('')
+                            setEditingRow(row)
+                          }}
+                        />
                       </div>
                     </div>
                   )
@@ -1163,86 +1112,66 @@ const HomePage = () => {
           </section>
         </main>
 
-        {/* Quick Route Policy Menu */}
-        <Menu
-          open={Boolean(quickMenu)}
-          anchorEl={quickMenu?.anchorEl}
-          onClose={() => setQuickMenu(null)}
+        {/* Main Exit Hot-Switcher Liquid Glass Popover */}
+        <Popover
+          open={Boolean(routeMenuAnchor)}
+          anchorEl={routeMenuAnchor}
+          onClose={() => setRouteMenuAnchor(null)}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'left' }}
           slotProps={{
             paper: {
-              sx: { minWidth: 192, borderRadius: '14px' },
+              sx: { mt: 1 },
             },
           }}
         >
-          {quickMenu && (
-            <MenuItem
-              dense
-              onClick={() =>
-                void applyQuickRule(quickMenu.row, { kind: 'subscription' })
-              }
-            >
-              跟随订阅
-            </MenuItem>
-          )}
-          {quickMenu && (
-            <MenuItem
-              dense
-              onClick={() =>
-                void applyQuickRule(quickMenu.row, { kind: 'direct' })
-              }
-            >
-              直连
-            </MenuItem>
-          )}
-          {quickMenu && proxyChoices.length > 0 && <Divider sx={{ my: 0.5 }} />}
-          {quickMenu &&
-            proxyChoices.slice(0, 6).map((proxyName) => (
-              <MenuItem
-                key={proxyName}
-                dense
-                onClick={() =>
-                  void applyQuickRule(quickMenu.row, {
-                    kind: 'proxy',
-                    value: proxyName,
-                  })
-                }
-              >
-                {proxyName}
-              </MenuItem>
-            ))}
-          {quickMenu && <Divider sx={{ my: 0.5 }} />}
-          {quickMenu && (
-            <MenuItem
-              dense
-              onClick={() => {
-                const row = quickMenu.row
-                setQuickMenu(null)
-                setEditingError('')
-                setEditingRow(row)
-              }}
-            >
-              详细编辑（智能选线 / 备用）…
-            </MenuItem>
-          )}
-        </Menu>
-
-        {editingRow && editingRow.selector?.kind === 'application' && (
-          <ApplicationRouteEditor
-            name={editingRow.name}
-            path={editingRow.selector.value}
-            rule={editingRow.rule ?? editingRow.inheritedRule}
-            defaultDirect={editingDefaultDirect}
-            options={routeOptions}
-            measurements={measurements}
-            timeout={measurements.timeout}
-            saving={editingSaving}
-            error={editingError}
-            onClose={() => setEditingRow(null)}
-            onSave={(target, fallbacks) =>
-              void saveEditedRule(target, fallbacks)
-            }
+          <MainExitSwitcher
+            variant="popover"
+            onClose={() => setRouteMenuAnchor(null)}
+            onOpenAllProxies={() => {
+              setRouteMenuAnchor(null)
+              void navigate(navigationItems.proxies.path)
+            }}
           />
-        )}
+        </Popover>
+
+        {currentEditingRow &&
+          currentEditingRow.selector?.kind === 'application' && (
+            <ApplicationRouteEditor
+              name={currentEditingRow.name}
+              path={currentEditingRow.selector.value}
+              rule={
+                currentEditingRow.rule ??
+                currentEditingRow.inheritedRule ??
+                (editingRouteState?.presetTarget
+                  ? {
+                      selector: currentEditingRow.selector,
+                      target: editingRouteState.presetTarget,
+                    }
+                  : undefined)
+              }
+              defaultDirect={editingDefaultDirect}
+              explicitSubscription={Boolean(
+                currentEditingRow.inheritedRule || editingRouteState?.hasPreset,
+              )}
+              onClear={
+                currentEditingRow.rule &&
+                (editingRouteState?.hasPreset ||
+                  currentEditingRow.inheritedRule)
+                  ? () => void saveEditedRule(null, null)
+                  : undefined
+              }
+              options={routeOptions}
+              measurements={measurements}
+              timeout={measurements.timeout}
+              saving={editingSaving}
+              error={editingError}
+              onClose={() => setEditingRow(null)}
+              onSave={(target, fallbacks) =>
+                void saveEditedRule(target, fallbacks)
+              }
+            />
+          )}
 
         {/* Right-side Liquid Glass Subscription Drawer */}
         <Drawer

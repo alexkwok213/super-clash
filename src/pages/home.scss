@@ -184,13 +184,16 @@
   box-shadow: var(--glass-rim);
   color: var(--text-primary);
   text-decoration: none;
+  font: inherit;
   font-size: 0.8125rem;
   font-weight: 540;
+  cursor: pointer;
   transition:
     background-color 160ms ease,
     border-color 160ms ease;
 
-  &:hover {
+  &:hover,
+  &[aria-expanded='true'] {
     background: var(--surface-elevated);
     border-color: var(--hairline-strong);
   }
@@ -215,6 +218,11 @@
     font-size: 16px;
     color: var(--text-secondary);
     flex-shrink: 0;
+    transition: transform 160ms ease;
+  }
+
+  &[aria-expanded='true'] .spatial-route-pill__chevron {
+    transform: rotate(180deg);
   }
 }
 
@@ -565,97 +573,6 @@
     align-items: center;
     gap: 8px;
     flex-shrink: 0;
-  }
-
-  &__more {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    height: 28px;
-    max-width: 150px;
-    padding: 0 8px 0 10px;
-    border-radius: 999px;
-    border: 1px solid var(--hairline);
-    background: var(--surface-subtle);
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: 0.76rem;
-    font-weight: 540;
-    cursor: pointer;
-    transition:
-      background-color 150ms ease,
-      border-color 150ms ease,
-      color 150ms ease;
-
-    &:hover:not(:disabled) {
-      background: var(--surface-hover);
-      border-color: var(--hairline-strong);
-      color: var(--text-primary);
-    }
-
-    &[data-custom='true'] {
-      border-color: color-mix(
-        in srgb,
-        var(--primary-main) 34%,
-        var(--hairline)
-      );
-      background: color-mix(in srgb, var(--primary-main) 12%, transparent);
-      color: var(--primary-main);
-      font-weight: 600;
-    }
-
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    svg {
-      font-size: 15px;
-      flex-shrink: 0;
-    }
-  }
-}
-
-.spatial-inline-switch {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--hairline);
-
-  button {
-    border: 0;
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: 0.75rem;
-    font-weight: 520;
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 999px;
-    cursor: pointer;
-    transition:
-      background-color 150ms ease,
-      color 150ms ease,
-      box-shadow 150ms ease;
-
-    &:hover:not(.is-active):not(:disabled) {
-      color: var(--text-primary);
-    }
-
-    &.is-active {
-      background: var(--glass-lens);
-      box-shadow: var(--glass-rim);
-      color: var(--text-primary);
-      font-weight: 620;
-    }
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: progress;
-    }
   }
 }
 

@@ -1,30 +1,18 @@
 import {
-  AutoAwesomeRounded,
   BoltRounded,
-  CheckRounded,
   DesktopMacRounded,
-  OpenInNewRounded,
   PowerSettingsNewRounded,
 } from '@mui/icons-material'
-import {
-  Box,
-  IconButton,
-  Popover,
-  Switch,
-  ThemeProvider,
-  Tooltip,
-  Typography,
-} from '@mui/material'
+import { Box, Popover, Switch, ThemeProvider, Typography } from '@mui/material'
 import {
   getCurrentWebviewWindow,
   WebviewWindow,
 } from '@tauri-apps/api/webviewWindow'
 import { useLockFn } from 'ahooks'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 
-import { useAutopilotNode } from '@/hooks/use-autopilot-node'
-import { useProxySelection } from '@/hooks/use-proxy-selection'
+import { MainExitSwitcher } from '@/components/network/main-exit-switcher'
 import { useSlidingLens } from '@/hooks/use-sliding-lens'
 import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
 import { useSystemState } from '@/hooks/use-system-state'
@@ -36,12 +24,10 @@ import { navigationItems } from '@/pages/_navigation-meta'
 import {
   useAppRefreshers,
   useClashConfigData,
-  useProxiesData,
 } from '@/providers/app-data-context'
 import { exitApp, patchClashMode } from '@/services/cmds'
 import { showNotice } from '@/services/notice-service'
 import { requestService } from '@/services/service-request'
-import { isInteractableMember, resolveMember } from '@/types/proxy-view'
 import parseTraffic from '@/utils/parse-traffic'
 
 import brandIcon from '../../../src-tauri/icons/super-clash.svg?url'
@@ -63,8 +49,7 @@ export const ControlCenterCard = ({
   const pageVisible = useVisibility()
   const { patchVerge } = useVerge()
   const { clashConfig } = useClashConfigData()
-  const { proxyView } = useProxiesData()
-  const { refreshClashConfig, refreshProxy } = useAppRefreshers()
+  const { refreshClashConfig } = useAppRefreshers()
   const { indicator: systemProxyEnabled, toggleSystemProxy } =
     useSystemProxyState()
   const {
@@ -75,7 +60,6 @@ export const ControlCenterCard = ({
   const {
     response: { data: traffic },
   } = useTrafficData({ enabled: pageVisible })
-  const { canAutopilot, autopiloting, runAutopilot } = useAutopilotNode()
 
   const [pending, setPending] = useState(false)
 
@@ -87,44 +71,6 @@ export const ControlCenterCard = ({
   const { containerRef: modeRef, lensRef: modeLensRef } = useSlidingLens(
     MODE_OPTIONS.some((item) => item.key === clashMode) ? clashMode : null,
   )
-  const activeGroup = useMemo(() => {
-    if (!proxyView) return undefined
-    if (clashMode === 'global') return proxyView.global ?? undefined
-    return proxyView.groups.find(
-      (item) =>
-        !item.hidden &&
-        (item.type === 'Selector' || item.type === 'URLTest') &&
-        item.members.length > 0,
-    )
-  }, [clashMode, proxyView])
-
-  const quickNodes = useMemo(() => {
-    if (!proxyView || !activeGroup) return []
-    const resolved = activeGroup.members
-      .map((ref) => resolveMember(proxyView, ref))
-      .filter(isInteractableMember)
-    const currentIndex = resolved.findIndex(
-      (m) => m.ref.name === activeGroup.now,
-    )
-    const ordered =
-      currentIndex > 0
-        ? [
-            resolved[currentIndex],
-            ...resolved.slice(0, currentIndex),
-            ...resolved.slice(currentIndex + 1),
-          ]
-        : resolved
-    return ordered.slice(0, 4)
-  }, [activeGroup, proxyView])
-
-  const { handleProxyGroupChange } = useProxySelection({
-    onSuccess: () => {
-      void refreshProxy()
-    },
-    onError: (err) => {
-      showNotice.error(err)
-    },
-  })
 
   const toggleMain = useLockFn(async () => {
     if (pending) return
@@ -398,141 +344,19 @@ export const ControlCenterCard = ({
         </Typography>
       </Box>
 
-      {/* Quick Node Switcher + 1-Click Autopilot */}
-      {activeGroup && quickNodes.length > 0 && (
-        <Box
-          sx={{
-            p: 0.85,
-            borderRadius: '14px',
-            border: '1px solid var(--hairline)',
-            background: 'var(--surface-panel)',
-            boxShadow: 'var(--glass-rim)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 0.25,
-          }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              px: 0.75,
-              pb: 0.4,
-            }}
-          >
-            <Typography
-              sx={{
-                fontSize: '0.72rem',
-                fontWeight: 580,
-                color: 'var(--text-secondary)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {activeGroup.name} · 快捷线路
-            </Typography>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              {canAutopilot && (
-                <Box
-                  component="button"
-                  type="button"
-                  disabled={autopiloting}
-                  onClick={() => void runAutopilot()}
-                  sx={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 0.35,
-                    px: 0.8,
-                    py: 0.2,
-                    borderRadius: '999px',
-                    border:
-                      '1px solid color-mix(in srgb, var(--primary-main) 34%, var(--hairline))',
-                    background:
-                      'color-mix(in srgb, var(--primary-main) 14%, transparent)',
-                    color: 'var(--primary-main)',
-                    font: 'inherit',
-                    fontSize: '0.68rem',
-                    fontWeight: 600,
-                    cursor: autopiloting ? 'progress' : 'pointer',
-                  }}
-                >
-                  <AutoAwesomeRounded sx={{ fontSize: 11 }} />
-                  <span>{autopiloting ? '优选中…' : '优选'}</span>
-                </Box>
-              )}
-              {!standalone && (
-                <Tooltip title="全部线路">
-                  <IconButton
-                    size="small"
-                    onClick={() => {
-                      onNavigateAway?.()
-                      void navigate(navigationItems.proxies.path)
-                    }}
-                    sx={{ p: 0.25, color: 'var(--text-secondary)' }}
-                  >
-                    <OpenInNewRounded sx={{ fontSize: 14 }} />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </Box>
-          </Box>
-          {quickNodes.map((member) => {
-            const active = member.ref.name === activeGroup.now
-            return (
-              <Box
-                key={member.ref.name}
-                component="button"
-                type="button"
-                onClick={() =>
-                  handleProxyGroupChange(activeGroup, { name: member.ref.name })
-                }
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 1,
-                  width: '100%',
-                  px: 1,
-                  py: 0.65,
-                  borderRadius: '9px',
-                  border: 0,
-                  cursor: 'pointer',
-                  font: 'inherit',
-                  color: 'inherit',
-                  textAlign: 'left',
-                  background: active ? 'var(--surface-subtle)' : 'transparent',
-                  '&:hover': {
-                    background: 'var(--surface-hover)',
-                  },
-                }}
-              >
-                <Typography
-                  sx={{
-                    fontSize: '0.8rem',
-                    fontWeight: active ? 620 : 480,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {member.ref.name}
-                </Typography>
-                {active && (
-                  <CheckRounded
-                    sx={{
-                      fontSize: 15,
-                      color: 'var(--primary-main)',
-                      flexShrink: 0,
-                    }}
-                  />
-                )}
-              </Box>
-            )
-          })}
-        </Box>
-      )}
+      {/* Unified Main Exit Switcher (Smart Presets + Manual Nodes + Autopilot) */}
+      <MainExitSwitcher
+        variant="tray"
+        onClose={onNavigateAway}
+        onOpenAllProxies={
+          standalone
+            ? undefined
+            : () => {
+                onNavigateAway?.()
+                void navigate(navigationItems.proxies.path)
+              }
+        }
+      />
 
       {/* Compact Live Speed Footer */}
       <Box
