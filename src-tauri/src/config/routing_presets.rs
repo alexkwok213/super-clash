@@ -649,6 +649,9 @@ pub(crate) static SITE_SERVICE_PRESETS: &[SiteServicePreset] = &[
             "gemini.google.com",
             "aistudio.google.com",
             "generativelanguage.googleapis.com",
+            "aicode.googleapis.com",
+            "cloudcode-pa.googleapis.com",
+            "daily-cloudcode-pa.googleapis.com",
         ],
     },
     // Overseas

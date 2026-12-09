@@ -328,13 +328,19 @@ fn build_smart_group(
         return "REJECT".to_owned();
     };
     let name = reserve_proxy_name(names, smart_group_name(policy));
+    let is_ai_probe = matches!(
+        policy.probe,
+        SmartProbe::Chatgpt | SmartProbe::Claude | SmartProbe::Gemini
+    );
+    // Keep AI sessions sticky across minor latency jitter to avoid mid-stream IP hops.
+    let (interval, tolerance) = if is_ai_probe { (600, 80) } else { (300, 50) };
     generated.push(Value::Mapping(Mapping::from_iter([
         ("name".into(), name.as_str().into()),
         ("type".into(), "url-test".into()),
         ("proxies".into(), Value::Sequence(pool)),
         ("url".into(), url.into()),
-        ("interval".into(), 300.into()),
-        ("tolerance".into(), 0.into()),
+        ("interval".into(), interval.into()),
+        ("tolerance".into(), tolerance.into()),
         ("timeout".into(), 5000.into()),
         ("expected-status".into(), "200-399".into()),
         ("lazy".into(), true.into()),

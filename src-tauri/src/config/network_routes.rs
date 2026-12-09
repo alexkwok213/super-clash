@@ -705,7 +705,8 @@ fn compile_layered_rules_for_profile(
                 )
             }
         };
-        if rule.fallbacks.is_some() && matches!(rule.selector, NetworkSelector::Application(_)) {
+        let has_fallbacks = rule.fallbacks.as_ref().is_some_and(|list| !list.is_empty());
+        if has_fallbacks && matches!(rule.selector, NetworkSelector::Application(_)) {
             let mut seen = HashSet::new();
             let candidates: Vec<_> = rule
                 .targets()
@@ -744,7 +745,23 @@ fn compile_layered_rules_for_profile(
             }
             continue;
         }
-        let target = resolve(&rule.target).unwrap_or_else(|| "REJECT".to_owned());
+        let Some(target) = resolve(&rule.target) else {
+            // Preserve subscription fallback when an application rule's explicit proxy was removed.
+            if rule.fallbacks.is_some() && matches!(rule.selector, NetworkSelector::Application(_)) {
+                continue;
+            }
+            let target = "REJECT".to_owned();
+            if layer == RuleLayer::L5PresetWebsite
+                && let Some(excluded) = &l5_exclusion_pattern
+            {
+                generated_rules.push(Value::String(format!(
+                    "AND,(({selector}),(NOT,((PROCESS-PATH-REGEX,{excluded})))),{target}"
+                )));
+                continue;
+            }
+            generated_rules.push(Value::String(format!("{selector},{target}")));
+            continue;
+        };
         if layer == RuleLayer::L5PresetWebsite
             && let Some(excluded) = &l5_exclusion_pattern
         {
@@ -1245,7 +1262,8 @@ mod tests {
                     'PROCESS-PATH,C:\Tools\priority.exe,super-clash-app-routes-1',
                     'PROCESS-PATH,C:\Tools\priority.exe,super-clash-app-routes-2',
                     'PROCESS-PATH,C:\Tools\priority.exe,super-clash-app-routes-3',
-                    'PROCESS-PATH,C:\Tools\shared.exe,super-clash-app-routes-1',
+                    'PROCESS-PATH,C:\Tools\shared.exe,fast',
+                    'PROCESS-PATH,C:\Tools\shared.exe,REJECT',
                     'PROCESS-PATH,C:\Tools\legacy.exe,DIRECT',
                     'DOMAIN,example.com,fast',
                     'MATCH,slow'

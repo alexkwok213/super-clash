@@ -132,7 +132,7 @@ export function ApplicationRouteEditor({
             )
           else {
             const [primary, ...fallbacks] = targets
-            onSave(primary, fallbacks)
+            onSave(primary, fallbacks.length > 0 ? fallbacks : null)
           }
         }}
       >
