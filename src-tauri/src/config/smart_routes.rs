@@ -221,7 +221,68 @@ pub(crate) fn resolve_smart_route(
     }
 }
 
-pub(crate) fn expand(config: &mut Mapping, rules: &[NetworkRule], profile: Option<&str>) -> Vec<NetworkRule> {
+fn build_smart_group(
+    nodes: &[SmartCandidate],
+    policy: &SmartRoute,
+    url: Option<String>,
+    names: &mut HashSet<String>,
+    generated: &mut Vec<Value>,
+) -> String {
+    let pool: Vec<Value> = nodes
+        .iter()
+        .filter(|node| policy.accepts(node))
+        .map(|node| node.name.as_str().into())
+        .collect();
+    // Never let an empty filtered group inherit the core's DIRECT fallback.
+    let Some(url) = url.filter(|_| !pool.is_empty()) else {
+        return "REJECT".to_owned();
+    };
+    let service = match policy.probe {
+        SmartProbe::Web => "Web",
+        SmartProbe::Chatgpt => "ChatGPT",
+        SmartProbe::Claude => "Claude",
+        SmartProbe::Gemini => "Gemini",
+        SmartProbe::Website => "Website",
+    };
+    let region = match policy.region.as_str() {
+        "any" => "All".to_owned(),
+        "noHk" => "Exclude HK".to_owned(),
+        code => format!("{} only", code.to_ascii_uppercase()),
+    };
+    let name = reserve_proxy_name(names, format!("Smart · {service} · {region}"));
+    generated.push(Value::Mapping(Mapping::from_iter([
+        ("name".into(), name.as_str().into()),
+        ("type".into(), "url-test".into()),
+        ("proxies".into(), Value::Sequence(pool)),
+        ("url".into(), url.into()),
+        ("interval".into(), 300.into()),
+        ("tolerance".into(), 0.into()),
+        ("timeout".into(), 5000.into()),
+        ("expected-status".into(), "200-399".into()),
+        ("lazy".into(), true.into()),
+        ("hidden".into(), true.into()),
+    ])));
+    name
+}
+
+fn find_select_group<'a>(config: &'a mut Mapping, name: &str) -> Option<&'a mut Value> {
+    config
+        .get_mut("proxy-groups")
+        .and_then(Value::as_sequence_mut)
+        .and_then(|list| {
+            list.iter_mut().find(|g| {
+                g.get("name").and_then(Value::as_str) == Some(name)
+                    && g.get("type").and_then(Value::as_str) == Some("select")
+            })
+        })
+}
+
+pub(crate) fn expand_tagged<T>(
+    config: &mut Mapping,
+    items: impl IntoIterator<Item = (T, NetworkRule)>,
+    profile: Option<&str>,
+    fallback_enabled: bool,
+) -> Vec<(T, NetworkRule, bool)> {
     let nodes = candidates(config);
     let mut names: HashSet<_> = ["proxies", "proxy-groups"]
         .iter()
@@ -230,71 +291,33 @@ pub(crate) fn expand(config: &mut Mapping, rules: &[NetworkRule], profile: Optio
         .filter_map(|item| item.get("name")?.as_str().map(str::to_owned))
         .collect();
     let mut generated = Vec::new();
-    let mut groups = HashMap::new();
+    let mut groups: HashMap<(SmartProbe, String, Option<String>), String> = HashMap::new();
     let mut output = Vec::new();
-    for rule in rules {
+    for (tag, rule) in items {
         let NetworkTarget::Smart(policy) = &rule.target else {
-            output.push(rule.clone());
+            output.push((tag, rule, false));
+            continue;
+        };
+        let resolved = resolve_smart_route(&nodes, policy, fallback_enabled);
+        let Some(effective) = resolved.effective else {
+            // Only possible when allow_fallback && fallback_enabled with zero candidates: skip instead of REJECT.
             continue;
         };
         let parent = if let NetworkSelector::Group { profile: owner, name } = &rule.selector {
             if profile != Some(owner.as_str()) {
                 continue;
             }
-            let Some(parent) = config
-                .get_mut("proxy-groups")
-                .and_then(Value::as_sequence_mut)
-                .and_then(|list| {
-                    list.iter_mut().find(|g| {
-                        g.get("name").and_then(Value::as_str) == Some(name)
-                            && g.get("type").and_then(Value::as_str) == Some("select")
-                    })
-                })
-            else {
+            let Some(parent) = find_select_group(config, name) else {
                 continue;
             };
             Some(parent)
         } else {
             None
         };
-        let url = policy.url(&rule.selector);
-        let group = groups.entry((policy, url.clone())).or_insert_with(|| {
-            let pool: Vec<Value> = nodes
-                .iter()
-                .filter(|node| policy.accepts(node))
-                .map(|node| node.name.as_str().into())
-                .collect();
-            // Never let an empty filtered group inherit the core's DIRECT fallback.
-            let Some(url) = url.filter(|_| !pool.is_empty()) else {
-                return "REJECT".to_owned();
-            };
-            let service = match policy.probe {
-                SmartProbe::Web => "Web",
-                SmartProbe::Chatgpt => "ChatGPT",
-                SmartProbe::Claude => "Claude",
-                SmartProbe::Gemini => "Gemini",
-                SmartProbe::Website => "Website",
-            };
-            let region = match policy.region.as_str() {
-                "any" => "All".to_owned(),
-                "noHk" => "Exclude HK".to_owned(),
-                code => format!("{} only", code.to_ascii_uppercase()),
-            };
-            let name = reserve_proxy_name(&mut names, format!("Smart · {service} · {region}"));
-            generated.push(Value::Mapping(Mapping::from_iter([
-                ("name".into(), name.as_str().into()),
-                ("type".into(), "url-test".into()),
-                ("proxies".into(), Value::Sequence(pool)),
-                ("url".into(), url.into()),
-                ("interval".into(), 300.into()),
-                ("tolerance".into(), 0.into()),
-                ("timeout".into(), 5000.into()),
-                ("expected-status".into(), "200-399".into()),
-                ("lazy".into(), true.into()),
-                ("hidden".into(), true.into()),
-            ])));
-            name
-        });
+        let url = effective.url(&rule.selector);
+        let group = groups
+            .entry((effective.probe, effective.region.clone(), url.clone()))
+            .or_insert_with(|| build_smart_group(&nodes, &effective, url, &mut names, &mut generated));
         if let Some(parent) = parent {
             // A separate URLTest group cannot inherit a manual selection cached for the parent.
             for key in [
@@ -312,11 +335,15 @@ pub(crate) fn expand(config: &mut Mapping, rules: &[NetworkRule], profile: Optio
             }
             parent["proxies"] = Value::Sequence(vec![group.as_str().into()]);
         } else {
-            output.push(NetworkRule {
-                selector: rule.selector.clone(),
-                target: NetworkTarget::Proxy(group.clone()),
-                fallbacks: None,
-            });
+            output.push((
+                tag,
+                NetworkRule {
+                    selector: rule.selector.clone(),
+                    target: NetworkTarget::Proxy(group.clone()),
+                    fallbacks: None,
+                },
+                true,
+            ));
         }
     }
     if !generated.is_empty() {
@@ -327,6 +354,24 @@ pub(crate) fn expand(config: &mut Mapping, rules: &[NetworkRule], profile: Optio
         }
     }
     output
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn expand(
+    config: &mut Mapping,
+    rules: &[NetworkRule],
+    profile: Option<&str>,
+    fallback_enabled: bool,
+) -> Vec<NetworkRule> {
+    expand_tagged(
+        config,
+        rules.iter().cloned().map(|rule| ((), rule)),
+        profile,
+        fallback_enabled,
+    )
+    .into_iter()
+    .map(|(_, rule, _)| rule)
+    .collect()
 }
 
 #[cfg(test)]
@@ -416,9 +461,9 @@ proxy-groups:
             fallbacks: None,
         }];
         let mut data = config();
-        expand(&mut data, &rules, Some("b"));
+        expand(&mut data, &rules, Some("b"), false);
         assert_eq!(data, config());
-        expand(&mut data, &rules, Some("a"));
+        expand(&mut data, &rules, Some("a"), false);
         let groups = data["proxy-groups"].as_sequence().unwrap();
         assert_eq!(groups[0]["proxies"][0], groups[3]["name"]);
         assert!(groups[0].get("include-all").is_none());
@@ -426,7 +471,7 @@ proxy-groups:
         assert_eq!(groups[3]["proxies"].as_sequence().unwrap().len(), 2);
         let mut empty = config();
         empty.remove("proxies");
-        expand(&mut empty, &rules, Some("a"));
+        expand(&mut empty, &rules, Some("a"), false);
         assert_eq!(empty["proxy-groups"][0]["proxies"][0], "REJECT");
     }
 
@@ -446,7 +491,7 @@ proxy-groups:
             rule(NetworkSelector::Website("example.com".into()), SmartProbe::Website),
         ];
         let mut data = config();
-        let mapped = expand(&mut data, &rules, None);
+        let mapped = expand(&mut data, &rules, None, false);
         let groups = data["proxy-groups"].as_sequence().unwrap();
         assert_eq!(groups[3]["url"], "https://chatgpt.com/robots.txt");
         assert_eq!(groups[4]["url"], "https://example.com/");
@@ -492,5 +537,49 @@ proxy-groups:
         let res_strict = resolve_smart_route(&nodes, &strict_route, true);
         assert_eq!(res_strict.effective.as_ref().map(|r| r.region.as_str()), Some("us"));
         assert_eq!(res_strict.candidate_count, 0);
+    }
+
+    #[test]
+    fn expand_falls_back_dedupes_effective_groups_and_skips_empty_pool_for_fallback_routes() {
+        let mut data = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: '🇸🇬 SG1', type: http}\n  - {name: '🇭🇰 HK1', type: http}\n",
+        )
+        .unwrap();
+        let rules = [
+            NetworkRule {
+                selector: NetworkSelector::Application("ChatGPT.exe".into()),
+                target: NetworkTarget::Smart(SmartRoute {
+                    region: "us".into(),
+                    probe: SmartProbe::Chatgpt,
+                    allow_fallback: true,
+                }),
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::Website("chatgpt.com".into()),
+                target: NetworkTarget::Smart(SmartRoute {
+                    region: "noHk".into(),
+                    probe: SmartProbe::Chatgpt,
+                    allow_fallback: false,
+                }),
+                fallbacks: None,
+            },
+        ];
+        let expanded = expand(&mut data, &rules, None, true);
+        assert_eq!(expanded.len(), 2);
+        // Fallback-allowed (us -> noHk) and strict (noHk) share the exact same generated group.
+        assert_eq!(expanded[0].target, expanded[1].target);
+        assert_eq!(
+            expanded[0].target,
+            NetworkTarget::Proxy("Smart · ChatGPT · Exclude HK".into())
+        );
+        let groups = data["proxy-groups"].as_sequence().unwrap();
+        assert_eq!(groups.len(), 1);
+
+        // Empty pool omits fallback-allowed rule instead of emitting REJECT.
+        let mut empty = Mapping::new();
+        let omitted = expand(&mut empty, &rules[..1], None, true);
+        assert!(omitted.is_empty());
+        assert!(empty.get("proxy-groups").is_none());
     }
 }

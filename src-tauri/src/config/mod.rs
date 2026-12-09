@@ -8,6 +8,7 @@ pub(crate) mod network_routes;
 mod port;
 mod prfitem;
 pub mod profiles;
+pub(crate) mod routing_presets;
 pub mod runtime;
 pub(crate) mod smart_routes;
 pub(crate) mod snapshot;

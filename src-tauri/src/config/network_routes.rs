@@ -1,12 +1,16 @@
+use super::{
+    routing_presets,
+    verge::{AppRegionClass, RoutingDefaults, SystemDefaultPolicy},
+};
 use crate::utils::application_inventory::{
-    ApplicationLinks, application_catalog, application_key, macos_application_bundle, replace_directory,
-    running_applications,
+    ApplicationLinks, InstalledApplication, application_catalog, application_key, installed_applications,
+    macos_application_bundle, replace_directory, running_applications,
 };
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::Path,
     sync::LazyLock,
 };
@@ -31,6 +35,13 @@ pub(crate) enum NetworkSelector {
     ApplicationGroup(String),
     Website(String),
     Group { profile: String, name: String },
+}
+
+fn escape_mihomo_regex_literal(input: &str) -> String {
+    regex::escape(input)
+        .replace(',', r"\x2c")
+        .replace(r"\(", r"\x28")
+        .replace(r"\)", r"\x29")
 }
 
 impl NetworkSelector {
@@ -112,10 +123,7 @@ impl NetworkSelector {
                 format!("PROCESS-PATH-REGEX,(?i)^{CHATGPT_PROCESS_PATHS}$")
             }
             Self::Application(path) if path.starts_with('/') => {
-                let escaped = regex::escape(path)
-                    .replace(',', r"\x2c")
-                    .replace(r"\(", r"\x28")
-                    .replace(r"\)", r"\x29");
+                let escaped = escape_mihomo_regex_literal(path);
                 let contents = if macos_application_bundle(path) == Some(path) {
                     "/Contents/.+"
                 } else {
@@ -124,7 +132,7 @@ impl NetworkSelector {
                 format!("PROCESS-PATH-REGEX,^{escaped}{contents}$")
             }
             Self::Application(path) if path.contains(',') => {
-                let escaped = regex::escape(path).replace(',', r"\x2c");
+                let escaped = escape_mihomo_regex_literal(path);
                 format!("PROCESS-PATH-REGEX,(?i)^{escaped}$")
             }
             Self::Application(path) => format!("PROCESS-PATH,{path}"),
@@ -189,6 +197,8 @@ pub(crate) async fn apply_network_rules(
     rules: &[NetworkRule],
     profile: Option<&str>,
     links: &ApplicationLinks,
+    defaults: &RoutingDefaults,
+    region_overrides: &BTreeMap<String, AppRegionClass>,
 ) {
     #[cfg(windows)]
     if let Some(tun) = config.get_mut("tun").and_then(Value::as_mapping_mut) {
@@ -230,6 +240,7 @@ pub(crate) async fn apply_network_rules(
     } else {
         None
     };
+    let installed_apps = load_installed_apps_for_rules(catalog.as_deref()).await;
     let mut effective: Vec<_> = rules
         .iter()
         .filter(|rule| !matches!(rule.selector, NetworkSelector::ApplicationGroup(_)))
@@ -248,7 +259,7 @@ pub(crate) async fn apply_network_rules(
         let aliases = catalog.as_ref().map_or(&empty, |catalog| &catalog.path_aliases);
         effective.extend(inherited_rules(rules, &members, links, aliases));
     }
-    let installed = catalog.as_ref().map(|catalog| {
+    let windows_desktop_paths = catalog.as_ref().map(|catalog| {
         expand_rule_aliases(&mut effective, &catalog.path_aliases);
         let reverse = catalog
             .path_aliases
@@ -261,15 +272,61 @@ pub(crate) async fn apply_network_rules(
             .flat_map(|path| [path.clone(), replace_directory(path, &reverse)])
             .collect::<Vec<_>>()
     });
-    let rules = &effective[..];
-    let expanded;
-    let rules = if rules.iter().any(|r| matches!(r.target, NetworkTarget::Smart(_))) {
-        expanded = super::smart_routes::expand(config, rules, profile);
-        &expanded[..]
-    } else {
-        rules
-    };
-    compile_rules(config, rules, &adapters, installed.as_deref());
+    compile_layered_rules_for_profile(
+        config,
+        &effective,
+        profile,
+        &adapters,
+        &installed_apps,
+        defaults,
+        region_overrides,
+        windows_desktop_paths.as_deref(),
+    );
+}
+
+async fn load_installed_apps_for_rules(
+    catalog: Option<&crate::utils::application_inventory::ApplicationCatalog>,
+) -> Vec<InstalledApplication> {
+    #[cfg(windows)]
+    {
+        let _ = catalog;
+        if let Some(catalog) = catalog {
+            return catalog.applications.clone();
+        }
+        return installed_applications(false).await.unwrap_or_default();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = catalog;
+        let mut apps = installed_applications(false).await.unwrap_or_default();
+        if let Ok(running) = running_applications().await {
+            let mut index_by_key: HashMap<String, usize> = apps
+                .iter()
+                .enumerate()
+                .map(|(idx, app)| (normalized_app_key(&app.path), idx))
+                .collect();
+            for app in running.applications {
+                let key = normalized_app_key(&app.path);
+                if let Some(&idx) = index_by_key.get(&key) {
+                    if apps[idx].bundle_id.is_none() {
+                        apps[idx].bundle_id = app.bundle_id;
+                    }
+                    apps[idx].system |= app.system;
+                    apps[idx].background_service |= app.background_service;
+                } else {
+                    index_by_key.insert(key, apps.len());
+                    apps.push(app);
+                }
+            }
+        }
+        apps
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = catalog;
+        let _ = installed_applications(false).await;
+        Vec::new()
+    }
 }
 
 fn expand_rule_aliases(rules: &mut Vec<NetworkRule>, aliases: &BTreeMap<String, String>) {
@@ -351,10 +408,173 @@ pub(crate) fn inherited_rules(
     inherited
 }
 
-fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteAdapter], installed: Option<&[String]>) {
-    if rules.is_empty() && installed.is_none() {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RuleLayer {
+    Group,
+    L1UserWebsite,
+    L2DomesticWebsite,
+    L3UserApp,
+    L4PresetApp,
+    L5PresetWebsite,
+}
+
+fn normalized_app_key(path: &str) -> String {
+    let base = macos_application_bundle(path).unwrap_or(path).trim_end_matches('/');
+    application_key(base)
+}
+
+fn process_path_regex_branch(path: &str) -> String {
+    if is_chatgpt_process(path) {
+        return format!("(?i:^{CHATGPT_PROCESS_PATHS}$)");
+    }
+    if path.starts_with('/') {
+        let escaped = escape_mihomo_regex_literal(path);
+        let contents = if macos_application_bundle(path) == Some(path) {
+            "/Contents/.+"
+        } else {
+            ""
+        };
+        format!("^{escaped}{contents}$")
+    } else {
+        let escaped = escape_mihomo_regex_literal(&path.to_lowercase());
+        format!("(?i:^{escaped}$)")
+    }
+}
+
+fn is_excluded_system_app(app: &InstalledApplication) -> bool {
+    if app.bundle_id.as_deref().is_some_and(|id| {
+        id.eq_ignore_ascii_case("com.apple.Safari")
+            || id.eq_ignore_ascii_case("com.apple.SafariTechnologyPreview")
+            || id.eq_ignore_ascii_case("com.apple.AppStore")
+    }) {
+        return true;
+    }
+    let base = macos_application_bundle(&app.path).unwrap_or(&app.path);
+    let name = base.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    name.eq_ignore_ascii_case("Safari.app")
+        || name.eq_ignore_ascii_case("Safari Technology Preview.app")
+        || name.eq_ignore_ascii_case("App Store.app")
+}
+
+fn collect_l3_apps(user_rules: &[NetworkRule]) -> (Vec<NetworkRule>, HashSet<String>, Option<String>) {
+    let chatgpt_rule = user_rules
+        .iter()
+        .rfind(|rule| matches!(&rule.selector, NetworkSelector::Application(path) if is_chatgpt_process(path)));
+    let mut l3_rules = Vec::new();
+    let mut l3_app_keys = HashSet::new();
+    let mut subscription_branches = BTreeSet::new();
+
+    for rule in user_rules {
+        let NetworkSelector::Application(path) = &rule.selector else {
+            continue;
+        };
+        if is_chatgpt_process(path) && !chatgpt_rule.is_some_and(|selected| std::ptr::eq(rule, selected)) {
+            continue;
+        }
+        l3_app_keys.insert(normalized_app_key(path));
+        if rule.target == NetworkTarget::Subscription {
+            subscription_branches.insert(process_path_regex_branch(path));
+        }
+        l3_rules.push(rule.clone());
+    }
+
+    let exclusion_pattern = (!subscription_branches.is_empty()).then(|| {
+        format!(
+            "(?:{})",
+            subscription_branches.into_iter().collect::<Vec<_>>().join("|")
+        )
+    });
+    (l3_rules, l3_app_keys, exclusion_pattern)
+}
+
+fn collect_l4_preset_apps(
+    installed_apps: &[InstalledApplication],
+    l3_app_keys: &HashSet<String>,
+    defaults: &RoutingDefaults,
+    region_overrides: &BTreeMap<String, AppRegionClass>,
+) -> Vec<NetworkRule> {
+    let mut seen = HashSet::new();
+    let mut rules = Vec::new();
+    for app in installed_apps {
+        let trimmed = if app.path.starts_with('/') {
+            app.path.trim_end_matches('/')
+        } else {
+            app.path.as_str()
+        };
+        let selector_path = macos_application_bundle(trimmed).unwrap_or(trimmed).to_owned();
+        let app_key = normalized_app_key(&selector_path);
+        if l3_app_keys.contains(&app_key) || !seen.insert(app_key.clone()) {
+            continue;
+        }
+        let preset = routing_presets::match_app_preset(app);
+        let override_region = region_overrides.get(&app_key).copied();
+        let effective_region = override_region.or_else(|| preset.map(|entry| entry.region_class));
+        let probe_hint = preset.and_then(|entry| entry.probe_hint);
+        let target = if let Some(region) = effective_region {
+            routing_presets::resolve_app_preset_target(region, probe_hint, defaults)
+        } else if defaults.system_background_default == SystemDefaultPolicy::Direct
+            && app.path.starts_with('/')
+            && ((app.system && !is_excluded_system_app(app)) || app.background_service)
+        {
+            Some(NetworkTarget::Direct)
+        } else {
+            None
+        };
+        if let Some(target) = target {
+            rules.push(NetworkRule {
+                selector: NetworkSelector::Application(selector_path),
+                target,
+                fallbacks: None,
+            });
+        }
+    }
+    rules
+}
+
+fn collect_windows_fallback_rule(
+    desktop_paths: &[String],
+    l3_rules: &[NetworkRule],
+    l4_rules: &[NetworkRule],
+) -> String {
+    let exceptions = desktop_paths
+        .iter()
+        .chain(
+            l3_rules
+                .iter()
+                .chain(l4_rules.iter())
+                .filter_map(|rule| match &rule.selector {
+                    NetworkSelector::Application(path) => Some(path),
+                    _ => None,
+                }),
+        )
+        .map(|path| {
+            if is_chatgpt_process(path) {
+                CHATGPT_PROCESS_PATHS.to_owned()
+            } else {
+                escape_mihomo_regex_literal(&path.to_lowercase())
+            }
+        })
+        .collect::<BTreeSet<_>>();
+    let patterns = exceptions.into_iter().collect::<Vec<_>>().join("|");
+    if patterns.is_empty() {
+        "PROCESS-PATH-REGEX,.+,DIRECT".to_owned()
+    } else {
+        format!("AND,((PROCESS-PATH-REGEX,.+),(NOT,((PROCESS-PATH-REGEX,(?i)^(?:{patterns})$)))),DIRECT")
+    }
+}
+
+fn append_yaml_list(config: &mut Mapping, key: &str, mut items: Vec<Value>) {
+    if items.is_empty() {
         return;
     }
+    if let Some(existing) = config.get_mut(key).and_then(Value::as_sequence_mut) {
+        existing.append(&mut items);
+    } else {
+        config.insert(key.into(), Value::Sequence(items));
+    }
+}
+
+fn collect_proxy_names(config: &Mapping) -> HashSet<String> {
     let mut proxy_names: HashSet<String> = ["GLOBAL".to_owned()].into();
     for key in ["proxies", "proxy-groups"] {
         if let Some(entries) = config.get(key).and_then(Value::as_sequence) {
@@ -365,24 +585,101 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
             );
         }
     }
+    proxy_names
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compile_layered_rules_for_profile(
+    config: &mut Mapping,
+    user_rules: &[NetworkRule],
+    profile: Option<&str>,
+    adapters: &[RouteAdapter],
+    installed_apps: &[InstalledApplication],
+    defaults: &RoutingDefaults,
+    region_overrides: &BTreeMap<String, AppRegionClass>,
+    windows_desktop_paths: Option<&[String]>,
+) {
+    let mut l1_rules = Vec::new();
+    let mut l1_domains = HashSet::new();
+    let mut group_rules = Vec::new();
+    for rule in user_rules {
+        match &rule.selector {
+            NetworkSelector::Website(domain) => {
+                l1_domains.insert(domain.to_ascii_lowercase());
+                l1_rules.push(rule.clone());
+            }
+            NetworkSelector::Group { .. } => group_rules.push(rule.clone()),
+            NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_) => {}
+        }
+    }
+    l1_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
+
+    let (raw_l2, raw_l5) = routing_presets::preset_website_rules(defaults);
+    let mut l2_rules: Vec<_> = raw_l2
+        .into_iter()
+        .filter(|rule| match &rule.selector {
+            NetworkSelector::Website(domain) => !l1_domains.contains(&domain.to_ascii_lowercase()),
+            _ => false,
+        })
+        .collect();
+    l2_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
+
+    let (l3_rules, l3_app_keys, l5_exclusion_pattern) = collect_l3_apps(user_rules);
+    let l4_rules = collect_l4_preset_apps(installed_apps, &l3_app_keys, defaults, region_overrides);
+
+    let mut l5_rules: Vec<_> = raw_l5
+        .into_iter()
+        .filter(|rule| match &rule.selector {
+            NetworkSelector::Website(domain) => !l1_domains.contains(&domain.to_ascii_lowercase()),
+            _ => false,
+        })
+        .collect();
+    l5_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
+
+    let windows_fallback =
+        windows_desktop_paths.filter(|_| defaults.system_background_default == SystemDefaultPolicy::Direct);
+    if group_rules.is_empty()
+        && l1_rules.is_empty()
+        && l2_rules.is_empty()
+        && l3_rules.is_empty()
+        && l4_rules.is_empty()
+        && l5_rules.is_empty()
+        && windows_fallback.is_none()
+    {
+        return;
+    }
+
+    let staged: Vec<(RuleLayer, NetworkRule)> = group_rules
+        .into_iter()
+        .map(|rule| (RuleLayer::Group, rule))
+        .chain(l1_rules.into_iter().map(|rule| (RuleLayer::L1UserWebsite, rule)))
+        .chain(l2_rules.into_iter().map(|rule| (RuleLayer::L2DomesticWebsite, rule)))
+        .chain(l3_rules.iter().cloned().map(|rule| (RuleLayer::L3UserApp, rule)))
+        .chain(l4_rules.iter().cloned().map(|rule| (RuleLayer::L4PresetApp, rule)))
+        .chain(l5_rules.into_iter().map(|rule| (RuleLayer::L5PresetWebsite, rule)))
+        .collect();
+
+    let expanded = if staged
+        .iter()
+        .any(|(_, rule)| matches!(rule.target, NetworkTarget::Smart(_)))
+    {
+        super::smart_routes::expand_tagged(config, staged, profile, defaults.smart_region_fallback)
+    } else {
+        staged
+            .into_iter()
+            .filter(|(layer, _)| *layer != RuleLayer::Group)
+            .map(|(layer, rule)| (layer, rule, false))
+            .collect()
+    };
+
+    let mut proxy_names = collect_proxy_names(config);
     let mut bindings = HashMap::new();
     let mut checked_exits = HashMap::new();
     let mut generated_proxies = Vec::new();
     let mut generated_groups = Vec::new();
     let mut generated_rules = Vec::new();
-    let chatgpt_rule = rules
-        .iter()
-        .rfind(|rule| matches!(&rule.selector, NetworkSelector::Application(path) if is_chatgpt_process(path)));
-    let mut ordered: Vec<_> = rules
-        .iter()
-        .filter(|rule| {
-            !matches!(&rule.selector, NetworkSelector::Application(path) if is_chatgpt_process(path))
-                || chatgpt_rule.is_some_and(|selected| std::ptr::eq(*rule, selected))
-        })
-        .collect();
-    ordered.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
 
-    for rule in ordered {
+    for (layer, rule, was_smart) in expanded {
         if rule.target == NetworkTarget::Subscription || matches!(rule.selector, NetworkSelector::Group { .. }) {
             continue;
         }
@@ -454,52 +751,26 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
             continue;
         }
         let target = resolve(&rule.target).unwrap_or_else(|| "REJECT".to_owned());
+        if layer == RuleLayer::L5PresetWebsite
+            && let Some(excluded) = &l5_exclusion_pattern
+        {
+            generated_rules.push(Value::String(format!(
+                "AND,(({selector}),(NOT,((PROCESS-PATH-REGEX,{excluded})))),{target}"
+            )));
+            continue;
+        }
         generated_rules.push(Value::String(format!("{selector},{target}")));
-        if matches!(rule.target, NetworkTarget::Proxy(_)) && target != "REJECT" {
+        if !was_smart && matches!(rule.target, NetworkTarget::Proxy(_)) && target != "REJECT" {
             // Mihomo continues matching after a proxy that does not support UDP.
             generated_rules.push(Value::String(format!("{selector},REJECT")));
         }
     }
 
-    if !generated_proxies.is_empty() {
-        if let Some(proxies) = config.get_mut("proxies").and_then(Value::as_sequence_mut) {
-            proxies.append(&mut generated_proxies);
-        } else {
-            config.insert("proxies".into(), Value::Sequence(generated_proxies));
-        }
-    }
-    if !generated_groups.is_empty() {
-        if let Some(groups) = config.get_mut("proxy-groups").and_then(Value::as_sequence_mut) {
-            groups.append(&mut generated_groups);
-        } else {
-            config.insert("proxy-groups".into(), Value::Sequence(generated_groups));
-        }
-    }
-    if let Some(installed) = installed {
-        let exceptions = installed
-            .iter()
-            .chain(rules.iter().filter_map(|rule| match &rule.selector {
-                NetworkSelector::Application(path) => Some(path),
-                _ => None,
-            }));
-        let exceptions = exceptions
-            .map(|path| {
-                if is_chatgpt_process(path) {
-                    return CHATGPT_PROCESS_PATHS.to_owned();
-                }
-                regex::escape(&path.to_lowercase())
-                    .replace(',', r"\x2c")
-                    .replace(r"\(", r"\x28")
-                    .replace(r"\)", r"\x29")
-            })
-            .collect::<std::collections::BTreeSet<_>>();
-        let patterns = exceptions.into_iter().collect::<Vec<_>>().join("|");
-        let default_rule = if patterns.is_empty() {
-            "PROCESS-PATH-REGEX,.+,DIRECT".to_owned()
-        } else {
-            format!("AND,((PROCESS-PATH-REGEX,.+),(NOT,((PROCESS-PATH-REGEX,(?i)^(?:{patterns})$)))),DIRECT")
-        };
-        generated_rules.push(default_rule.into());
+    append_yaml_list(config, "proxies", generated_proxies);
+    append_yaml_list(config, "proxy-groups", generated_groups);
+
+    if let Some(desktop_paths) = windows_fallback {
+        generated_rules.push(collect_windows_fallback_rule(desktop_paths, &l3_rules, &l4_rules).into());
     }
     if let Some(upstream) = config.get("rules").and_then(Value::as_sequence) {
         generated_rules.extend(upstream.iter().cloned());
@@ -507,6 +778,41 @@ fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteA
         generated_rules.push("MATCH,DIRECT".into());
     }
     config.insert("rules".into(), Value::Sequence(generated_rules));
+}
+
+#[cfg(test)]
+fn compile_layered_rules(
+    config: &mut Mapping,
+    user_rules: &[NetworkRule],
+    adapters: &[RouteAdapter],
+    installed_apps: &[InstalledApplication],
+    defaults: &RoutingDefaults,
+    region_overrides: &BTreeMap<String, AppRegionClass>,
+    windows_desktop_paths: Option<&[String]>,
+) {
+    compile_layered_rules_for_profile(
+        config,
+        user_rules,
+        None,
+        adapters,
+        installed_apps,
+        defaults,
+        region_overrides,
+        windows_desktop_paths,
+    );
+}
+
+#[cfg(test)]
+fn compile_rules(config: &mut Mapping, rules: &[NetworkRule], adapters: &[RouteAdapter], installed: Option<&[String]>) {
+    let defaults = RoutingDefaults {
+        preset_domestic_apps_direct: false,
+        preset_domestic_websites_direct: false,
+        preset_ai_smart: false,
+        preset_overseas_independent_smart: false,
+        system_background_default: SystemDefaultPolicy::Direct,
+        ..Default::default()
+    };
+    compile_layered_rules(config, rules, adapters, &[], &defaults, &BTreeMap::new(), installed);
 }
 
 pub(super) fn reserve_proxy_name(names: &mut HashSet<String>, base: String) -> String {
@@ -598,6 +904,11 @@ pub(crate) fn list_route_adapters() -> Result<Vec<RouteAdapter>> {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test fixtures and assertions fail by panicking"
+)]
 mod tests {
     use super::*;
 
@@ -754,7 +1065,23 @@ mod tests {
                 fallbacks: None,
             },
         ];
-        apply_network_rules(&mut config, &rules, None, &ApplicationLinks::new()).await;
+        let defaults = RoutingDefaults {
+            preset_domestic_apps_direct: false,
+            preset_domestic_websites_direct: false,
+            preset_ai_smart: false,
+            preset_overseas_independent_smart: false,
+            system_background_default: SystemDefaultPolicy::Subscription,
+            ..Default::default()
+        };
+        apply_network_rules(
+            &mut config,
+            &rules,
+            None,
+            &ApplicationLinks::new(),
+            &defaults,
+            &BTreeMap::new(),
+        )
+        .await;
         assert!(is_rule_mode(&config));
         assert_eq!(config["tun"]["enable"], false);
         assert_eq!(config["find-process-mode"], "always");
@@ -929,5 +1256,334 @@ mod tests {
             )?
         );
         Ok(())
+    }
+
+    #[test]
+    fn six_layer_precedence_protects_domestic_sites_user_apps_and_subscription_exclusions() {
+        use super::super::smart_routes::{SmartProbe, SmartRoute};
+        use super::super::verge::{AppRegionClass, RoutingDefaults};
+        use crate::utils::application_inventory::InstalledApplication;
+
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\n  - {name: 'US-SanJose', type: http}\n  - {name: '🇯🇵 JP-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        let installed = vec![
+            InstalledApplication {
+                name: "WeChat".into(),
+                path: "/Applications/WeChat.app".into(),
+                bundle_id: Some("com.tencent.xinWeChat".into()),
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "ChatGPT".into(),
+                path: "/Applications/ChatGPT.app".into(),
+                bundle_id: Some("com.openai.chat".into()),
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "Google Chrome".into(),
+                path: "/Applications/Google Chrome.app".into(),
+                bundle_id: Some("com.google.Chrome".into()),
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "CustomCN".into(),
+                path: "/Applications/CustomCN.app".into(),
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "Finder".into(),
+                path: "/System/Library/CoreServices/Finder.app".into(),
+                system: true,
+                ..Default::default()
+            },
+        ];
+        let rules = vec![
+            // L1: user manually overrides taobao.com to JP-01
+            NetworkRule {
+                selector: NetworkSelector::Website("taobao.com".into()),
+                target: NetworkTarget::Proxy("🇯🇵 JP-01".into()),
+                fallbacks: None,
+            },
+            // L3: user pins Chrome to Smart(noHk)
+            NetworkRule {
+                selector: NetworkSelector::Application("/Applications/Google Chrome.app".into()),
+                target: NetworkTarget::Smart(SmartRoute {
+                    region: "noHk".into(),
+                    probe: SmartProbe::Web,
+                    allow_fallback: false,
+                }),
+                fallbacks: None,
+            },
+            // L3: user explicitly sets ChatGPT.app to Subscription (must bypass L5 chatgpt.com)
+            NetworkRule {
+                selector: NetworkSelector::Application("/Applications/ChatGPT.app".into()),
+                target: NetworkTarget::Subscription,
+                fallbacks: None,
+            },
+        ];
+        let overrides = BTreeMap::from([(application_key("/Applications/CustomCN.app"), AppRegionClass::Domestic)]);
+        let defaults = RoutingDefaults::default();
+        compile_layered_rules(&mut config, &rules, &[], &installed, &defaults, &overrides, None);
+        let out: Vec<&str> = config["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+
+        // L1 taobao.com -> JP-01 appears before L2 domestic preset (e.g. bilibili.com -> DIRECT)
+        let pos_l1 = out
+            .iter()
+            .position(|r| r.contains("DOMAIN-SUFFIX,taobao.com,🇯🇵 JP-01"))
+            .unwrap();
+        let pos_l2 = out
+            .iter()
+            .position(|r| r.contains("DOMAIN-SUFFIX,bilibili.com,DIRECT"))
+            .unwrap();
+        // L2 domestic preset appears before L3 Chrome smart rule
+        let pos_l3_chrome = out
+            .iter()
+            .position(|r| r.contains("Google Chrome") && r.contains("Smart · Web · Exclude HK"))
+            .unwrap();
+        // L4 WeChat & CustomCN (via region override) & Finder (/System/) -> DIRECT appear after L3
+        let pos_l4_wechat = out
+            .iter()
+            .position(|r| r.contains("WeChat") && r.ends_with(",DIRECT"))
+            .unwrap();
+        let pos_l4_custom = out
+            .iter()
+            .position(|r| r.contains("CustomCN") && r.ends_with(",DIRECT"))
+            .unwrap();
+        let pos_l4_finder = out
+            .iter()
+            .position(|r| r.contains("Finder") && r.ends_with(",DIRECT"))
+            .unwrap();
+        // L5 chatgpt.com excludes ChatGPT.app because user set ChatGPT.app to Subscription at L3
+        let pos_l5_gpt = out
+            .iter()
+            .position(|r| {
+                r.contains("DOMAIN-SUFFIX,chatgpt.com")
+                    && r.contains("NOT,((PROCESS-PATH-REGEX")
+                    && r.contains("ChatGPT")
+            })
+            .unwrap();
+        let pos_l6 = out.iter().position(|r| *r == "MATCH,US-01").unwrap();
+
+        assert!(pos_l1 < pos_l2 && pos_l2 < pos_l3_chrome);
+        assert!(pos_l3_chrome < pos_l4_wechat && pos_l3_chrome < pos_l4_custom && pos_l3_chrome < pos_l4_finder);
+        assert!(pos_l4_wechat < pos_l5_gpt && pos_l5_gpt < pos_l6);
+        // macOS never emits blanket NOT(installed) DIRECT rule that breaks git/curl/claude CLI
+        assert!(!out.iter().any(|r| r.starts_with("AND,((PROCESS-PATH-REGEX,.+),(NOT")));
+    }
+
+    #[test]
+    fn preset_ai_app_degrades_gracefully_without_us_nodes_and_never_emits_reject() {
+        use super::super::verge::RoutingDefaults;
+        use crate::utils::application_inventory::InstalledApplication;
+
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: '🇯🇵 JP-01', type: http}\nrules:\n  - 'MATCH,🇯🇵 JP-01'\n",
+        )
+        .unwrap();
+        let installed = vec![InstalledApplication {
+            name: "Claude".into(),
+            path: "/Applications/Claude.app".into(),
+            bundle_id: Some("com.anthropic.claudefordesktop".into()),
+            ..Default::default()
+        }];
+        compile_layered_rules(
+            &mut config,
+            &[],
+            &[],
+            &installed,
+            &RoutingDefaults::default(),
+            &BTreeMap::new(),
+            None,
+        );
+        let out: Vec<&str> = config["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(!out.iter().any(|r| r.ends_with(",REJECT")));
+        assert!(
+            out.iter()
+                .any(|r| r.contains("Claude") && r.contains("Smart · Claude · Exclude HK"))
+        );
+    }
+
+    #[test]
+    fn l5_subscription_exclusion_escapes_special_chars_and_omits_not_when_empty() {
+        use super::super::verge::RoutingDefaults;
+
+        let mut plain_config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        compile_layered_rules(
+            &mut plain_config,
+            &[],
+            &[],
+            &[],
+            &RoutingDefaults::default(),
+            &BTreeMap::new(),
+            None,
+        );
+        let plain_rules: Vec<&str> = plain_config["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(plain_rules.contains(&"DOMAIN-SUFFIX,chatgpt.com,Smart · ChatGPT · US only"));
+        assert!(!plain_rules.iter().any(|r| r.contains("NOT,((PROCESS-PATH-REGEX")));
+
+        let mut excluded_config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        let special_bundle = "/Applications/Test (Work), Inc.app";
+        let rules = vec![
+            NetworkRule {
+                selector: NetworkSelector::Application("/Applications/ChatGPT.app".into()),
+                target: NetworkTarget::Subscription,
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::Application(special_bundle.into()),
+                target: NetworkTarget::Subscription,
+                fallbacks: None,
+            },
+        ];
+        compile_layered_rules(
+            &mut excluded_config,
+            &rules,
+            &[],
+            &[],
+            &RoutingDefaults::default(),
+            &BTreeMap::new(),
+            None,
+        );
+        let out: Vec<&str> = excluded_config["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let gpt_rule = out
+            .iter()
+            .find(|r| r.starts_with("AND,((DOMAIN-SUFFIX,chatgpt.com),(NOT,((PROCESS-PATH-REGEX,"))
+            .expect("L5 chatgpt.com should wrap L3 Subscription apps in NOT");
+        let pattern = gpt_rule
+            .strip_prefix("AND,((DOMAIN-SUFFIX,chatgpt.com),(NOT,((PROCESS-PATH-REGEX,")
+            .unwrap()
+            .strip_suffix(")))),Smart · ChatGPT · US only")
+            .unwrap();
+        assert!(!pattern.contains(','));
+        let matcher = regex::Regex::new(pattern).unwrap();
+        assert!(matcher.is_match("/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"));
+        assert!(matcher.is_match(&format!("{special_bundle}/Contents/MacOS/Test")));
+        assert!(!matcher.is_match("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+    }
+
+    #[test]
+    fn macos_system_direct_excludes_safari_and_app_store_and_honors_policy_toggle() {
+        use super::super::verge::{RoutingDefaults, SystemDefaultPolicy};
+        use crate::utils::application_inventory::InstalledApplication;
+
+        let installed = vec![
+            InstalledApplication {
+                name: "Safari".into(),
+                path: "/System/Applications/Safari.app".into(),
+                bundle_id: Some("com.apple.Safari".into()),
+                system: true,
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "App Store".into(),
+                path: "/System/Applications/App Store.app".into(),
+                bundle_id: Some("com.apple.AppStore".into()),
+                system: true,
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "HelperAgent".into(),
+                path: "/Applications/HelperAgent.app".into(),
+                background_service: true,
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "Finder".into(),
+                path: "/System/Library/CoreServices/Finder.app".into(),
+                system: true,
+                ..Default::default()
+            },
+        ];
+
+        let mut direct_cfg = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        compile_layered_rules(
+            &mut direct_cfg,
+            &[],
+            &[],
+            &installed,
+            &RoutingDefaults::default(),
+            &BTreeMap::new(),
+            None,
+        );
+        let direct_rules: Vec<&str> = direct_cfg["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(!direct_rules.iter().any(|r| r.contains("Safari")));
+        assert!(!direct_rules.iter().any(|r| r.contains("App Store")));
+        assert!(
+            direct_rules
+                .iter()
+                .any(|r| r.contains("HelperAgent") && r.ends_with(",DIRECT"))
+        );
+        assert!(
+            direct_rules
+                .iter()
+                .any(|r| r.contains("Finder") && r.ends_with(",DIRECT"))
+        );
+        assert!(
+            !direct_rules
+                .iter()
+                .any(|r| r.starts_with("AND,((PROCESS-PATH-REGEX,.+)"))
+        );
+
+        let mut sub_cfg = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        let sub_defaults = RoutingDefaults {
+            system_background_default: SystemDefaultPolicy::Subscription,
+            ..Default::default()
+        };
+        compile_layered_rules(
+            &mut sub_cfg,
+            &[],
+            &[],
+            &installed,
+            &sub_defaults,
+            &BTreeMap::new(),
+            None,
+        );
+        let sub_rules: Vec<&str> = sub_cfg["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(!sub_rules.iter().any(|r| r.contains("HelperAgent")));
+        assert!(!sub_rules.iter().any(|r| r.contains("Finder")));
     }
 }
