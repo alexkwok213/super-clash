@@ -25,17 +25,18 @@
 
   &__slot {
     display: flex;
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 0 auto;
+    min-width: max-content;
     height: 100%;
 
     &[data-active='true'][data-policy='smart'] {
       flex: 0 0 auto;
+      min-width: max-content;
     }
 
     &[data-active='true'][data-policy='custom'] {
-      flex: 1.45 1 auto;
-      min-width: 58px;
+      flex: 1 1 auto;
+      min-width: 0;
     }
   }
 
@@ -142,7 +143,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 
-    [data-policy='smart'] & {
+    [data-policy='smart'][data-active='true'] & {
       overflow: visible;
       text-overflow: clip;
     }
