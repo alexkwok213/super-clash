@@ -199,28 +199,23 @@ pub(crate) async fn set_network_rules_batch(mutations: Vec<NetworkRuleMutation>)
     Ok(saved)
 }
 
-async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRoute)]) {
-    let Some(current_uid) = Config::profiles().await.latest_arc().current.clone() else {
-        return;
+fn resolve_mutated_group_selections(
+    active: bool,
+    current_uid: Option<&str>,
+    runtime_config: Option<&serde_yaml_ng::Mapping>,
+    group_targets: &[(String, String, SmartRoute)],
+    fallback_enabled: bool,
+) -> Vec<(String, String)> {
+    if !active {
+        return Vec::new();
+    }
+    let (Some(current_uid), Some(runtime_config)) = (current_uid, runtime_config) else {
+        return Vec::new();
     };
-    let nodes = Config::runtime()
-        .await
-        .data_arc()
-        .config
-        .as_ref()
-        .map(smart_routes::candidates)
-        .unwrap_or_default();
-    let fallback_enabled = Config::verge()
-        .await
-        .data_arc()
-        .routing_defaults
-        .as_ref()
-        .is_none_or(|defaults| defaults.smart_region_fallback);
-    let active = !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
-
-    let mut switched = false;
+    let nodes = smart_routes::candidates(runtime_config);
+    let mut resolved_targets = Vec::new();
     for (profile, group_name, route) in group_targets {
-        if profile != current_uid.as_str() {
+        if profile != current_uid {
             continue;
         }
         let resolved = smart_routes::resolve_smart_route(&nodes, route, fallback_enabled);
@@ -232,19 +227,49 @@ async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRo
         } else {
             smart_routes::smart_group_name(&effective)
         };
-        if active {
-            if let Err(error) = Handle::mihomo().select_node_for_group(group_name, &target_node).await {
-                tracing::warn!(
-                    %error,
-                    group = %group_name,
-                    node = %target_node,
-                    "could not select smart group node after reload"
-                );
-            } else {
-                switched = true;
-            }
+        resolved_targets.push((group_name.clone(), target_node));
+    }
+    resolved_targets
+}
+
+async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRoute)]) {
+    let active = !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
+    if !active {
+        return;
+    }
+    let current_uid = Config::profiles().await.latest_arc().current.clone();
+    let runtime = Config::runtime().await.data_arc();
+    let fallback_enabled = Config::verge()
+        .await
+        .data_arc()
+        .routing_defaults
+        .as_ref()
+        .is_none_or(|defaults| defaults.smart_region_fallback);
+
+    let targets = resolve_mutated_group_selections(
+        active,
+        current_uid.as_deref(),
+        runtime.config.as_ref(),
+        group_targets,
+        fallback_enabled,
+    );
+    if targets.is_empty() {
+        return;
+    }
+
+    let mut switched = false;
+    for (group_name, target_node) in targets {
+        if let Err(error) = Handle::mihomo().select_node_for_group(&group_name, &target_node).await {
+            tracing::warn!(
+                %error,
+                group = %group_name,
+                node = %target_node,
+                "could not select smart group node after reload"
+            );
+        } else {
+            switched = true;
         }
-        if let Err(error) = crate::config::profiles::record_selected_node(group_name, &target_node).await {
+        if let Err(error) = crate::config::profiles::record_selected_node(&group_name, &target_node).await {
             tracing::warn!(
                 %error,
                 group = %group_name,
@@ -256,6 +281,22 @@ async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRo
     if switched {
         crate::core::notify::announce(crate::core::notify::Refresh::Proxies);
         let _ = crate::core::tray::Tray::global().update_menu().await;
+    }
+}
+
+pub(crate) async fn sync_active_group_smart_selection(group_name: &str, proxy_name: &str) {
+    let Some(uid) = Config::profiles().await.latest_arc().current.clone() else {
+        return;
+    };
+    if let Err(error) =
+        sync_group_smart_selection(uid.as_str().to_owned(), group_name.to_owned(), proxy_name.to_owned()).await
+    {
+        tracing::debug!(
+            %error,
+            group = %group_name,
+            node = %proxy_name,
+            "could not sync group smart selection rule"
+        );
     }
 }
 
@@ -739,6 +780,16 @@ mod tests {
 
         // Switching again to another manual node is a no-op
         assert!(!apply_group_smart_selection(&mut verge, "p1", "Main", "🇸🇬 SG-01"));
+
+        // Re-inserting smart selection and clearing via empty proxy_name (forget_selected_node)
+        assert!(apply_group_smart_selection(
+            &mut verge,
+            "p1",
+            "Main",
+            "Smart · Web · US only"
+        ));
+        assert!(apply_group_smart_selection(&mut verge, "p1", "Main", ""));
+        assert!(verge.network_rules.as_deref().unwrap().is_empty());
     }
 
     #[test]
@@ -821,5 +872,55 @@ mod tests {
         ];
         let ids = matching_connection_ids(&connections, &selectors, &BTreeMap::new());
         assert_eq!(ids, vec!["c1", "c2", "c3", "c6"]);
+    }
+
+    #[test]
+    fn resolve_mutated_group_selections_skips_not_running_or_missing_runtime_config() {
+        let targets = vec![
+            (
+                "p1".to_owned(),
+                "Main".to_owned(),
+                SmartRoute {
+                    region: "us".to_owned(),
+                    probe: SmartProbe::Web,
+                    allow_fallback: false,
+                },
+            ),
+            (
+                "other".to_owned(),
+                "Backup".to_owned(),
+                SmartRoute {
+                    region: "jp".to_owned(),
+                    probe: SmartProbe::Web,
+                    allow_fallback: false,
+                },
+            ),
+        ];
+        let empty_runtime: serde_yaml_ng::Mapping = serde_yaml_ng::from_str("proxies: []\n").unwrap();
+        let populated_runtime: serde_yaml_ng::Mapping =
+            serde_yaml_ng::from_str("proxies:\n  - {name: 'US-01', type: http}\n").unwrap();
+
+        // NotRunning must skip even when runtime config is missing or empty (never emit REJECT)
+        assert!(resolve_mutated_group_selections(false, Some("p1"), None, &targets, true).is_empty());
+        assert!(resolve_mutated_group_selections(false, Some("p1"), Some(&empty_runtime), &targets, true).is_empty());
+        assert!(
+            resolve_mutated_group_selections(false, Some("p1"), Some(&populated_runtime), &targets, true).is_empty()
+        );
+
+        // Active core with missing runtime config must also skip rather than writing REJECT
+        assert!(resolve_mutated_group_selections(true, Some("p1"), None, &targets, true).is_empty());
+        assert!(resolve_mutated_group_selections(true, None, Some(&populated_runtime), &targets, true).is_empty());
+
+        // Active core with populated runtime config resolves only current profile
+        assert_eq!(
+            resolve_mutated_group_selections(true, Some("p1"), Some(&populated_runtime), &targets, true),
+            vec![("Main".to_owned(), "Smart · Web · US only".to_owned())]
+        );
+
+        // Active core with genuine empty proxies on strict route still resolves to REJECT
+        assert_eq!(
+            resolve_mutated_group_selections(true, Some("p1"), Some(&empty_runtime), &targets, true),
+            vec![("Main".to_owned(), "REJECT".to_owned())]
+        );
     }
 }

@@ -22,7 +22,9 @@ use std::{
 pub async fn record_selected_node(group_name: String, node: String) -> CmdResult<()> {
     crate::config::profiles::record_selected_node(&group_name, &node)
         .await
-        .stringify_err()
+        .stringify_err()?;
+    crate::feat::network_routes::sync_active_group_smart_selection(&group_name, &node).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -30,7 +32,9 @@ pub async fn record_selected_node(group_name: String, node: String) -> CmdResult
 pub async fn forget_selected_node(group_name: String) -> CmdResult<()> {
     crate::config::profiles::forget_selected_node(&group_name)
         .await
-        .stringify_err()
+        .stringify_err()?;
+    crate::feat::network_routes::sync_active_group_smart_selection(&group_name, "").await;
+    Ok(())
 }
 
 static TRAY_SYNC_RUNNING: AtomicBool = AtomicBool::new(false);
