@@ -5,33 +5,39 @@ import {
   type RefObject,
   useCallback,
   useLayoutEffect,
+  useMemo,
   useState,
 } from 'react'
 
-import type { RouteRow } from './network-route-rows'
+import { buildVirtualBlocks } from './route-policy-actions'
+import type { EnrichedRouteRow, VirtualEntry } from './routing-view-model'
 
 const gridGap = 10
-const gridCardWidth = 195
+const gridCardWidth = 284
 const listHeaderHeight = 36
 
 type RouteResultsProps = Pick<
   ComponentProps<'div'>,
   'aria-label' | 'aria-labelledby' | 'id' | 'role'
 > & {
-  rows: RouteRow[]
+  entries?: VirtualEntry[]
+  rows?: EnrichedRouteRow[]
   scrollRef: RefObject<HTMLDivElement | null>
   grid: boolean
-  header: ReactNode
+  header?: ReactNode
   empty: ReactNode
-  children: (row: RouteRow) => ReactNode
+  renderHeader?: (entry: Extract<VirtualEntry, { kind: 'header' }>) => ReactNode
+  children: (row: EnrichedRouteRow) => ReactNode
 }
 
 export function RouteResults({
+  entries,
   rows,
   scrollRef,
   grid,
   header,
   empty,
+  renderHeader,
   children,
   ...regionProps
 }: RouteResultsProps) {
@@ -54,19 +60,37 @@ export function RouteResults({
     return () => observer.disconnect()
   }, [grid, scrollRef])
 
+  const resolvedEntries = useMemo<VirtualEntry[]>(() => {
+    if (entries) return entries
+    if (!rows?.length) return []
+    return rows.map((row) => ({
+      kind: 'row' as const,
+      key: `row:flat:${row.key}`,
+      row,
+      sectionKey: 'flat',
+    }))
+  }, [entries, rows])
+
   const columns = grid ? gridColumns : 1
+  const blocks = useMemo(
+    () => buildVirtualBlocks(resolvedEntries, grid, columns),
+    [resolvedEntries, grid, columns],
+  )
+
   const getItemKey = useCallback(
     (index: number) =>
-      JSON.stringify([grid, columns, rows[index * columns].key]),
-    [columns, grid, rows],
+      JSON.stringify([grid, columns, blocks[index]?.key ?? index]),
+    [blocks, columns, grid],
   )
-  const scrollMargin = grid ? 0 : listHeaderHeight
+
+  const scrollMargin = !grid && header ? listHeaderHeight : 0
   const virtualizer = useVirtualizer({
-    count: Math.ceil(rows.length / columns),
+    count: blocks.length,
     getScrollElement: () => scrollRef.current,
     getItemKey,
-    estimateSize: () => (grid ? 112 : 60),
-    overscan: 3,
+    estimateSize: (index) =>
+      blocks[index]?.kind === 'header' ? 44 : grid ? 156 : 64,
+    overscan: 4,
     scrollMargin,
     useAnimationFrameWithResizeObserver: true,
     gap: grid ? gridGap : 0,
@@ -83,12 +107,35 @@ export function RouteResults({
       tabIndex={0}
     >
       {header}
-      {rows.length > 0 ? (
+      {blocks.length > 0 ? (
         <div
           style={{ height: virtualizer.getTotalSize(), position: 'relative' }}
         >
           {virtualizer.getVirtualItems().map((item) => {
-            const offset = item.index * columns
+            const block = blocks[item.index]
+            if (!block) return null
+
+            if (block.kind === 'header') {
+              return (
+                <div
+                  key={item.key}
+                  data-index={item.index}
+                  ref={virtualizer.measureElement}
+                  className="network-route-virtual-row network-route-virtual-row--header"
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    insetInline: 0,
+                    gridColumn: '1 / -1',
+                    transform: `translateY(${item.start - scrollMargin}px)`,
+                    ...(grid && { paddingInline: gridGap }),
+                  }}
+                >
+                  {renderHeader?.(block.entry)}
+                </div>
+              )
+            }
+
             return (
               <div
                 key={item.key}
@@ -108,7 +155,7 @@ export function RouteResults({
                   }),
                 }}
               >
-                {rows.slice(offset, offset + columns).map(children)}
+                {block.rows.map(children)}
               </div>
             )
           })}
