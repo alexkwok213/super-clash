@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { setNetworkManagement } from './cmds'
+import {
+  resetNetworkRoutingOverrides as resetRoutingOverridesCmd,
+  saveNetworkRulesBatch as saveRulesBatchCmd,
+  setNetworkManagement,
+} from './cmds'
 import {
   applyOptimisticRules,
   changeNetworkManagement,
   createRuleBatcher,
+  enqueueNetworkRuleChange,
+  resetNetworkRoutingOverrides,
 } from './network-routes'
 
 vi.mock('./cmds', () => ({
@@ -18,6 +24,8 @@ vi.mock('./cmds', () => ({
 vi.mock('./query-client', () => ({ revalidateQueries: vi.fn() }))
 
 const set = vi.mocked(setNetworkManagement)
+const saveRulesBatchMock = vi.mocked(saveRulesBatchCmd)
+const resetRoutingOverridesMock = vi.mocked(resetRoutingOverridesCmd)
 const busy = {
   code: 'CONFIG_UPDATE_BUSY',
   detail: 'configuration update is already running',
@@ -25,6 +33,8 @@ const busy = {
 
 afterEach(() => {
   set.mockReset()
+  saveRulesBatchMock.mockReset()
+  resetRoutingOverridesMock.mockReset()
   vi.useRealTimers()
 })
 
@@ -234,5 +244,45 @@ describe('createRuleBatcher', () => {
     await vi.advanceTimersByTimeAsync(250)
     resolveFlush()
     await p
+  })
+
+  it('cancelPending clears scheduled timers and optimistic state without invoking flush', async () => {
+    const flush = vi.fn().mockResolvedValue([])
+    const batcher = createRuleBatcher(flush, 250)
+    const listener = vi.fn()
+    const unsubscribe = batcher.subscribe(listener)
+
+    const p1 = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/A.app' },
+      target: { kind: 'direct' },
+      fallbacks: null,
+    })
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(1)
+
+    batcher.cancelPending()
+    await p1
+
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(0)
+    expect(listener).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(flush).not.toHaveBeenCalled()
+    unsubscribe()
+  })
+
+  it('cancels pending ruleBatcher writes before resetNetworkRoutingOverrides runs', async () => {
+    saveRulesBatchMock.mockResolvedValue([])
+    resetRoutingOverridesMock.mockResolvedValue(null)
+
+    const pendingWrite = enqueueNetworkRuleChange(
+      { kind: 'application', value: '/Applications/A.app' },
+      { kind: 'direct' },
+    )
+    const resetResult = await resetNetworkRoutingOverrides()
+    await pendingWrite
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(resetResult).toMatchObject({ ok: true })
+    expect(resetRoutingOverridesMock).toHaveBeenCalledTimes(1)
+    expect(saveRulesBatchMock).not.toHaveBeenCalled()
   })
 })

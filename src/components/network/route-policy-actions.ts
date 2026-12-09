@@ -207,10 +207,12 @@ export function buildMutationsForTarget(
       ? { kind: 'applicationGroup', value: row.selector.value }
       : row.selector
 
+    const hasExternalInheritedRule =
+      Boolean(row.inheritedRule) && row.inheritedRule !== row.groupRule
     if (
       target.kind === 'subscription' &&
       !row.hasPreset &&
-      !row.inheritedRule
+      !hasExternalInheritedRule
     ) {
       const mutations: NetworkRuleMutation[] = []
       if (row.rule) {
@@ -266,6 +268,7 @@ export function defaultSmartTargetForRow(
       name: row.name,
       path: row.selector?.value,
       isWebsite: !context.isApp,
+      isAi: row.regionClass === 'ai',
       probeHint: row.probeHint,
       defaults: context.defaults,
       candidates: context.candidates,
@@ -300,6 +303,39 @@ export function hasGroupPresetOverrides(
   rows: readonly EnrichedRouteRow[],
 ): boolean {
   return rows.some(isEligibleForGroupRestore)
+}
+
+export function buildBatchSelectedAppMutations(
+  cards: readonly EnrichedRouteRow[],
+  action: 'direct' | 'subscription' | 'smart',
+  context: SmartResolutionContext,
+): NetworkRuleMutation[] {
+  const mutations: NetworkRuleMutation[] = []
+
+  for (const card of cards) {
+    if (!isRowConfigurable(card)) continue
+    const target: NetworkTarget =
+      action === 'direct'
+        ? { kind: 'direct' }
+        : action === 'subscription'
+          ? { kind: 'subscription' }
+          : defaultSmartTargetForRow(card, context)
+
+    mutations.push(...buildMutationsForTarget(card, target))
+    if (card.members?.length) {
+      for (const member of card.members) {
+        if (member.key !== card.key && member.rule && member.selector) {
+          mutations.push({
+            selector: member.selector,
+            target: null,
+            fallbacks: null,
+          })
+        }
+      }
+    }
+  }
+
+  return mutations
 }
 
 export function buildGroupBatchMutations(

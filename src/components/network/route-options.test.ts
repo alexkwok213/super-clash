@@ -5,7 +5,9 @@ import {
   compactSmartLabel,
   DEFAULT_ROUTING_DEFAULTS,
   defaultSmartRouteFor,
+  lineLabel,
   localizeSmartGroupName,
+  resolveProbeSwitchRegion,
   smartTargetKey,
 } from './route-options'
 
@@ -74,6 +76,29 @@ describe('localizeSmartGroupName', () => {
       'Claude · 仅新加坡',
     )
     expect(localizeSmartGroupName('🇺🇸 美国洛杉矶')).toBeNull()
+  })
+})
+
+describe('lineLabel', () => {
+  it('localizes DIRECT, Smart group names, and adapter names while leaving manual nodes intact', () => {
+    const adapters = [
+      {
+        id: '{eth0}',
+        name: 'Ethernet',
+        online: true,
+        clashTunnel: false,
+        physical: true,
+      },
+    ]
+    expect(lineLabel('DIRECT', adapters)).toBe('直连')
+    expect(lineLabel('Smart · ChatGPT · US only', adapters)).toBe(
+      'ChatGPT · 仅美国',
+    )
+    expect(lineLabel('Smart · Web · Exclude HK', adapters)).toBe(
+      '智能 · 排除香港',
+    )
+    expect(lineLabel('super-clash-adapter-eth0', adapters)).toBe('Ethernet')
+    expect(lineLabel('🇺🇸 US-01', adapters)).toBe('🇺🇸 US-01')
   })
 })
 
@@ -159,6 +184,70 @@ describe('defaultSmartRouteFor', () => {
         candidates: [],
       }),
     ).toEqual({ probe: 'web', region: 'jp', allowFallback: true })
+  })
+
+  it('uses defaultAiRegion for AI items even when autoAiProbe is off, probeHint is web, or defaultSmartProbe is AI', () => {
+    const defaults = {
+      ...DEFAULT_ROUTING_DEFAULTS,
+      defaultSmartRegion: 'noHk',
+      defaultAiRegion: 'us',
+      smartRegionFallback: true,
+    }
+
+    expect(
+      defaultSmartRouteFor({
+        name: 'Perplexity',
+        isAi: true,
+        probeHint: 'web',
+        defaults,
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'web', region: 'us', allowFallback: true })
+
+    expect(
+      defaultSmartRouteFor({
+        name: 'ChatGPT',
+        isAi: true,
+        defaults: { ...defaults, autoAiProbe: false },
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'web', region: 'us', allowFallback: true })
+
+    expect(
+      defaultSmartRouteFor({
+        name: 'CustomApp',
+        isAi: false,
+        defaults: { ...defaults, defaultSmartProbe: 'claude' },
+        candidates: [],
+      }),
+    ).toEqual({ probe: 'claude', region: 'us', allowFallback: true })
+  })
+})
+
+describe('resolveProbeSwitchRegion', () => {
+  it('prefers defaultSmartRegion for web/website probes and defaultAiRegion for AI probes', () => {
+    const candidates = [
+      { name: '🇯🇵 JP-Web', region: 'jp', ai: false },
+      { name: '🇺🇸 US-AI', region: 'us', ai: true },
+    ]
+    const defaults = {
+      ...DEFAULT_ROUTING_DEFAULTS,
+      defaultSmartRegion: 'jp',
+      defaultAiRegion: 'us',
+    }
+
+    expect(resolveProbeSwitchRegion(candidates, 'sg', 'web', defaults)).toBe(
+      'jp',
+    )
+    expect(
+      resolveProbeSwitchRegion(candidates, 'sg', 'website', defaults),
+    ).toBe('jp')
+    expect(resolveProbeSwitchRegion(candidates, 'jp', 'claude', defaults)).toBe(
+      'us',
+    )
+    expect(resolveProbeSwitchRegion(candidates, 'us', 'claude', defaults)).toBe(
+      'us',
+    )
   })
 })
 

@@ -276,6 +276,7 @@ interface OptimisticRuleSnapshot {
 export interface RuleBatcher {
   enqueue: (mutation: NetworkRuleMutation) => Promise<void>
   enqueueBatch: (mutations: NetworkRuleMutation[]) => Promise<void>
+  cancelPending: () => void
   getSnapshot: () => OptimisticRuleSnapshot
   subscribe: (listener: () => void) => () => void
 }
@@ -392,9 +393,26 @@ export function createRuleBatcher(
     })
   }
 
+  const cancelPending = () => {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+    const hadChanges = pendingByKey.size > 0 || optimisticByKey.size > 0
+    pendingByKey.clear()
+    optimisticByKey.clear()
+    const waiters = pendingWaiters
+    pendingWaiters = []
+    if (hadChanges) notify()
+    for (const waiter of waiters) {
+      waiter.resolve()
+    }
+  }
+
   return {
     enqueue: (mutation) => enqueueBatch([mutation]),
     enqueueBatch,
+    cancelPending,
     getSnapshot: () => snapshot,
     subscribe: (listener) => {
       listeners.add(listener)
@@ -461,9 +479,11 @@ export const saveAppRegionOverride = (
     errorNotice: false,
   })
 
-export const resetNetworkRoutingOverrides = () =>
-  mutate(() => resetRoutingOverrides(), {
+export const resetNetworkRoutingOverrides = () => {
+  ruleBatcher.cancelPending()
+  return mutate(() => resetRoutingOverrides(), {
     id: 'network-routes',
     revalidate: [networkRoutesKey],
     errorNotice: false,
   })
+}

@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_ROUTING_DEFAULTS } from './route-options'
 import {
   buildAnomalyFixMutations,
+  buildBatchSelectedAppMutations,
   buildGroupBatchMutations,
   buildMutationsForTarget,
   buildRestorePresetMutations,
   buildVirtualBlocks,
   canRestoreGroupPreset,
+  defaultSmartTargetForRow,
   hasGroupPresetOverrides,
   resolveConnectedAnchor,
   updateAnchorElementMap,
@@ -180,6 +182,112 @@ describe('route policy mutations', () => {
         fallbacks: null,
       },
     ])
+  })
+
+  it('clears rules cleanly on subscription for non-preset grouped apps and clears member overrides in batch selection', () => {
+    const groupRule = {
+      selector: {
+        kind: 'applicationGroup' as const,
+        value: '/Applications/Slack.app',
+      },
+      target: { kind: 'direct' as const },
+    }
+    const helperMember = makeRow({
+      key: '/Applications/SlackHelper.app',
+      name: 'SlackHelper',
+      selector: {
+        kind: 'application',
+        value: '/Applications/SlackHelper.app',
+      },
+      rule: {
+        selector: {
+          kind: 'application',
+          value: '/Applications/SlackHelper.app',
+        },
+        target: { kind: 'proxy', value: 'US-01' },
+      },
+      inheritedRule: groupRule,
+    })
+    const nonPresetGrouped = makeRow({
+      key: '/Applications/Slack.app',
+      name: 'Slack',
+      selector: { kind: 'application', value: '/Applications/Slack.app' },
+      hasPreset: false,
+      groupRule,
+      inheritedRule: groupRule,
+      members: [makeRow({ key: '/Applications/Slack.app' }), helperMember],
+    })
+    const presetGrouped = makeRow({
+      key: '/Applications/WeChat.app',
+      name: '微信',
+      selector: { kind: 'application', value: '/Applications/WeChat.app' },
+      hasPreset: true,
+      members: [makeRow({ key: '/Applications/WeChat.app' })],
+    })
+
+    const context = {
+      isApp: true,
+      defaults: DEFAULT_ROUTING_DEFAULTS,
+      candidates: [],
+    }
+    expect(
+      buildBatchSelectedAppMutations(
+        [nonPresetGrouped, presetGrouped],
+        'subscription',
+        context,
+      ),
+    ).toEqual([
+      {
+        selector: {
+          kind: 'applicationGroup',
+          value: '/Applications/Slack.app',
+        },
+        target: null,
+        fallbacks: null,
+      },
+      {
+        selector: {
+          kind: 'application',
+          value: '/Applications/SlackHelper.app',
+        },
+        target: null,
+        fallbacks: null,
+      },
+      {
+        selector: {
+          kind: 'applicationGroup',
+          value: '/Applications/WeChat.app',
+        },
+        target: { kind: 'subscription' },
+        fallbacks: null,
+      },
+    ])
+  })
+
+  it('uses defaultAiRegion in defaultSmartTargetForRow for AI rows even with autoAiProbe off', () => {
+    const aiRow = makeRow({
+      key: '/Applications/Perplexity.app',
+      name: 'Perplexity',
+      selector: { kind: 'application', value: '/Applications/Perplexity.app' },
+      regionClass: 'ai',
+      rawRegionClass: 'ai',
+      probeHint: 'web',
+    })
+    expect(
+      defaultSmartTargetForRow(aiRow, {
+        isApp: true,
+        defaults: {
+          ...DEFAULT_ROUTING_DEFAULTS,
+          autoAiProbe: false,
+          defaultSmartRegion: 'noHk',
+          defaultAiRegion: 'us',
+        },
+        candidates: [],
+      }),
+    ).toEqual({
+      kind: 'smart',
+      value: { probe: 'web', region: 'us', allowFallback: true },
+    })
   })
 
   it('skips standalone user websites on group restore-preset and fixes anomalies atomically', () => {

@@ -331,6 +331,30 @@ function seedCustomSmartRoute(
   }
 }
 
+export type ScopedTabOverride = {
+  scope: string
+  tab: 'smart' | 'manual'
+} | null
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function resolveMainExitTab({
+  canUseSmart,
+  isSmartActive,
+  resolvedExitNode,
+  scope,
+  tabOverride,
+}: {
+  canUseSmart: boolean
+  isSmartActive: boolean
+  resolvedExitNode: string | null
+  scope: string
+  tabOverride: ScopedTabOverride
+}): 'smart' | 'manual' {
+  if (!canUseSmart) return 'manual'
+  if (tabOverride?.scope === scope) return tabOverride.tab
+  return isSmartActive || !resolvedExitNode ? 'smart' : 'manual'
+}
+
 export function MainExitSwitcher({
   variant,
   onClose,
@@ -365,9 +389,11 @@ export function MainExitSwitcher({
   const activeGroupDelays = useGroupDelays(state.activeGroup?.name ?? null)
   const activeExitDelays = useGroupDelays(state.activeExit?.groupName ?? null)
 
-  const [tabOverride, setTabOverride] = useState<'smart' | 'manual' | null>(
-    null,
-  )
+  const tabScope = `${clashMode ?? ''}:${state.activeGroup?.name ?? ''}`
+  const [tabOverride, setTabOverride] = useState<ScopedTabOverride>(null)
+  if (tabOverride !== null && tabOverride.scope !== tabScope) {
+    setTabOverride(null)
+  }
   const [search, setSearch] = useState('')
   const [customDraft, setCustomDraft] = useState<SmartRoute | null>(null)
   const [customSaving, setCustomSaving] = useState(false)
@@ -375,10 +401,13 @@ export function MainExitSwitcher({
 
   const canUseSmart =
     !state.isGlobalMode && !state.isDirectMode && state.smartOptions.length > 0
-  const activeTab: 'smart' | 'manual' = canUseSmart
-    ? (tabOverride ??
-      (state.isSmartActive || !state.resolvedExitNode ? 'smart' : 'manual'))
-    : 'manual'
+  const activeTab = resolveMainExitTab({
+    canUseSmart,
+    isSmartActive: state.isSmartActive,
+    resolvedExitNode: state.resolvedExitNode,
+    scope: tabScope,
+    tabOverride,
+  })
 
   const pinnedManualMembers = useMemo(() => {
     const nowName = !state.isSmartActive ? state.activeGroup?.now : null
@@ -575,7 +604,9 @@ export function MainExitSwitcher({
                       type="button"
                       role="tab"
                       aria-selected={selected}
-                      onClick={() => setTabOverride(item.key)}
+                      onClick={() =>
+                        setTabOverride({ scope: tabScope, tab: item.key })
+                      }
                       sx={{
                         border: 0,
                         borderRadius: '999px',
@@ -1001,7 +1032,9 @@ export function MainExitSwitcher({
                           type="button"
                           role="tab"
                           aria-selected={selected}
-                          onClick={() => setTabOverride(item.key)}
+                          onClick={() =>
+                            setTabOverride({ scope: tabScope, tab: item.key })
+                          }
                           sx={{
                             border: 0,
                             borderRadius: '999px',

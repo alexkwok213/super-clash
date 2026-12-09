@@ -24,7 +24,6 @@ import {
   OpticalSignalStage,
   type OpticalSignalStageProps,
 } from '@/components/home/optical-signal-stage'
-import { resolveLiveAppRouteState } from '@/components/network/app-preset-policy'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
 import {
@@ -45,7 +44,16 @@ import {
   lineLabel,
   routeMembers,
 } from '@/components/network/route-options'
+import {
+  buildMutationsForTarget,
+  buildRestorePresetMutations,
+  canRestoreRowPreset,
+} from '@/components/network/route-policy-actions'
 import { RoutePolicyStrip } from '@/components/network/route-policy-strip'
+import {
+  type EnrichedRouteRow,
+  enrichApplicationRows,
+} from '@/components/network/routing-view-model'
 import { useAppIcons } from '@/hooks/use-app-icons'
 import {
   type AutopilotResult,
@@ -65,16 +73,19 @@ import {
   useClashConfigData,
   useProxiesData,
 } from '@/providers/app-data-context'
-import type { NetworkTarget, RouteAdapter } from '@/services/bindings'
+import type {
+  NetworkRuleMutation,
+  NetworkTarget,
+  RouteAdapter,
+} from '@/services/bindings'
 import delayManager from '@/services/delay'
 import {
-  enqueueNetworkRuleChange,
+  enqueueNetworkRuleBatch,
   installedApplicationsQuery,
   isConfigUpdateBusy,
   networkRouteError,
   networkRoutesQuery,
   runningApplicationsQuery,
-  saveNetworkRule,
   useOptimisticNetworkRules,
 } from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
@@ -340,7 +351,7 @@ const HomePage = () => {
   const [routeMenuAnchor, setRouteMenuAnchor] = useState<HTMLElement | null>(
     null,
   )
-  const [editingRow, setEditingRow] = useState<RouteRow | null>(null)
+  const [editingRow, setEditingRow] = useState<EnrichedRouteRow | null>(null)
   const [editingError, setEditingError] = useState('')
   const [editingSaving, setEditingSaving] = useState(false)
 
@@ -476,6 +487,10 @@ const HomePage = () => {
       ),
     [routesData?.application_links, processes?.pathAliases],
   )
+  const routingDefaults = useMemo(
+    () => ({ ...DEFAULT_ROUTING_DEFAULTS, ...routesData?.routing_defaults }),
+    [routesData?.routing_defaults],
+  )
   const appCards = useMemo(() => {
     const rows = makeRouteRows(
       'application',
@@ -485,8 +500,24 @@ const HomePage = () => {
       processes,
       links,
     )
-    return groupApplications(rows, links, processes)
-  }, [effectiveRules, connections, installedApps, processes, links])
+    return enrichApplicationRows(
+      groupApplications(rows, links, processes),
+      routesData?.presets,
+      routingDefaults,
+      routesData?.app_region_overrides,
+      routesData?.resolved_smart_rules,
+    )
+  }, [
+    effectiveRules,
+    connections,
+    installedApps,
+    processes,
+    links,
+    routesData?.presets,
+    routingDefaults,
+    routesData?.app_region_overrides,
+    routesData?.resolved_smart_rules,
+  ])
 
   const liveApps = useMemo(() => {
     const candidates = appCards.filter(
@@ -500,8 +531,8 @@ const HomePage = () => {
         const connDiff = b.connections.length - a.connections.length
         if (connDiff !== 0) return connDiff
         const ruleDiff =
-          Number(Boolean(b.rule ?? b.inheritedRule)) -
-          Number(Boolean(a.rule ?? a.inheritedRule))
+          Number(Boolean(b.rule ?? b.groupRule ?? b.inheritedRule)) -
+          Number(Boolean(a.rule ?? a.groupRule ?? a.inheritedRule))
         if (ruleDiff !== 0) return ruleDiff
         return a.name.localeCompare(b.name)
       })
@@ -565,13 +596,54 @@ const HomePage = () => {
     verge?.default_latency_timeout,
   ])
 
+  const currentEditingRow = editingRow
+    ? (appCards.find((card) => card.key === editingRow.key) ?? editingRow)
+    : null
+  const editingIsGroup = Boolean(
+    currentEditingRow &&
+      (currentEditingRow.members?.length || currentEditingRow.groupRule),
+  )
+  const editingDefaultDirect = Boolean(
+    currentEditingRow &&
+      routingDefaults.systemBackgroundDefault === 'direct' &&
+      OS_PLATFORM === 'win32' &&
+      currentEditingRow.selector?.kind === 'application' &&
+      (!currentEditingRow.installed ||
+        currentEditingRow.installed.system ||
+        currentEditingRow.installed.backgroundService),
+  )
+
   const saveEditedRule = useLockFn(
     async (target: NetworkTarget | null, fallbacks: NetworkTarget[] | null) => {
-      if (!editingRow?.selector) return
+      if (
+        !currentEditingRow ||
+        currentEditingRow.selector?.kind !== 'application'
+      ) {
+        return
+      }
+      const primarySelector = editingIsGroup
+        ? ({
+            kind: 'applicationGroup',
+            value: currentEditingRow.selector.value,
+          } as const)
+        : currentEditingRow.selector
+      const mutations: NetworkRuleMutation[] = []
+      if (editingIsGroup && currentEditingRow.rule) {
+        mutations.push({
+          selector: currentEditingRow.selector,
+          target: null,
+          fallbacks: null,
+        })
+      }
+      mutations.push({
+        selector: primarySelector,
+        target,
+        fallbacks,
+      })
       setEditingSaving(true)
       setEditingError('')
       try {
-        await saveNetworkRule(editingRow.selector, target, fallbacks)
+        await enqueueNetworkRuleBatch(mutations)
         setEditingRow(null)
       } catch (reason) {
         setEditingError(networkRouteError(reason))
@@ -707,27 +779,6 @@ const HomePage = () => {
         : currentExitDelay < 250
           ? 'ok'
           : 'warn'
-
-  const currentEditingRow = editingRow
-    ? (appCards.find((card) => card.key === editingRow.key) ?? editingRow)
-    : null
-  const editingRouteState = currentEditingRow
-    ? resolveLiveAppRouteState({
-        row: currentEditingRow,
-        appPresets: routesData?.presets.apps,
-        appRegionOverrides: routesData?.app_region_overrides,
-        defaults: routesData?.routing_defaults,
-        resolvedSmartRules: routesData?.resolved_smart_rules,
-      })
-    : null
-  const editingDefaultDirect = Boolean(
-    currentEditingRow &&
-      OS_PLATFORM === 'win32' &&
-      currentEditingRow.selector?.kind === 'application' &&
-      (!currentEditingRow.installed ||
-        currentEditingRow.installed.system ||
-        currentEditingRow.installed.backgroundService),
-  )
 
   return (
     <BaseErrorBoundary>
@@ -958,13 +1009,6 @@ const HomePage = () => {
                   const iconPng =
                     row.installed?.iconPng ??
                     (path ? liveAppIcons[path] : undefined)
-                  const routeState = resolveLiveAppRouteState({
-                    row,
-                    appPresets: routesData?.presets.apps,
-                    appRegionOverrides: routesData?.app_region_overrides,
-                    defaults: routesData?.routing_defaults,
-                    resolvedSmartRules: routesData?.resolved_smart_rules,
-                  })
 
                   return (
                     <div key={row.key} className="spatial-app-row">
@@ -996,43 +1040,42 @@ const HomePage = () => {
                         <RoutePolicyStrip
                           compact
                           label={row.name}
-                          policy={routeState.policy}
-                          target={routeState.target}
-                          isPreset={routeState.isPreset}
-                          fallbackCount={routeState.fallbackCount}
-                          resolvedFallbackNote={routeState.resolvedFallbackNote}
+                          policy={row.effectivePolicy}
+                          target={row.effectiveTarget}
+                          isPreset={row.isPreset}
+                          fallbackCount={row.fallbackCount}
+                          resolvedFallbackNote={row.resolvedFallbackNote}
                           disabled={!selector}
-                          probeHint={routeState.probeHint}
-                          defaults={
-                            routesData?.routing_defaults ??
-                            DEFAULT_ROUTING_DEFAULTS
-                          }
+                          isAi={row.regionClass === 'ai'}
+                          probeHint={row.probeHint}
+                          defaults={routingDefaults}
                           options={routeOptions}
                           measurements={measurements}
                           onSelectTarget={(nextTarget) => {
-                            if (!selector) return
-                            const resolvedTarget =
-                              nextTarget?.kind === 'subscription' &&
-                              !routeState.hasPreset &&
-                              !row.inheritedRule
-                                ? null
-                                : nextTarget
-                            void enqueueNetworkRuleChange(
-                              selector,
-                              resolvedTarget,
-                            ).catch((reason) => {
-                              showNotice.error(networkRouteError(reason))
-                            })
+                            const mutations = buildMutationsForTarget(
+                              row,
+                              nextTarget,
+                            )
+                            if (mutations.length === 0) return
+                            void enqueueNetworkRuleBatch(mutations).catch(
+                              (reason) => {
+                                showNotice.error(networkRouteError(reason))
+                              },
+                            )
                           }}
                           onRestorePreset={
-                            row.rule && routeState.hasPreset && selector
+                            canRestoreRowPreset(row)
                               ? () => {
-                                  void enqueueNetworkRuleChange(
-                                    selector,
-                                    null,
-                                  ).catch((reason) => {
-                                    showNotice.error(networkRouteError(reason))
-                                  })
+                                  const mutations =
+                                    buildRestorePresetMutations(row)
+                                  if (mutations.length === 0) return
+                                  void enqueueNetworkRuleBatch(mutations).catch(
+                                    (reason) => {
+                                      showNotice.error(
+                                        networkRouteError(reason),
+                                      )
+                                    },
+                                  )
                                 }
                               : undefined
                           }
@@ -1140,24 +1183,42 @@ const HomePage = () => {
             <ApplicationRouteEditor
               name={currentEditingRow.name}
               path={currentEditingRow.selector.value}
+              group={editingIsGroup}
               rule={
-                currentEditingRow.rule ??
-                currentEditingRow.inheritedRule ??
-                (editingRouteState?.presetTarget
-                  ? {
-                      selector: currentEditingRow.selector,
-                      target: editingRouteState.presetTarget,
-                    }
-                  : undefined)
+                editingIsGroup
+                  ? (currentEditingRow.groupRule ??
+                    (currentEditingRow.effectiveTarget &&
+                    currentEditingRow.isPreset
+                      ? {
+                          selector: {
+                            kind: 'applicationGroup',
+                            value: currentEditingRow.selector.value,
+                          },
+                          target: currentEditingRow.effectiveTarget,
+                        }
+                      : undefined))
+                  : (currentEditingRow.rule ??
+                    currentEditingRow.inheritedRule ??
+                    (currentEditingRow.effectiveTarget &&
+                    currentEditingRow.isPreset
+                      ? {
+                          selector: currentEditingRow.selector,
+                          target: currentEditingRow.effectiveTarget,
+                        }
+                      : undefined))
               }
               defaultDirect={editingDefaultDirect}
               explicitSubscription={Boolean(
-                currentEditingRow.inheritedRule || editingRouteState?.hasPreset,
+                currentEditingRow.inheritedRule || currentEditingRow.hasPreset,
               )}
               onClear={
-                currentEditingRow.rule &&
-                (editingRouteState?.hasPreset ||
-                  currentEditingRow.inheritedRule)
+                (
+                  editingIsGroup
+                    ? currentEditingRow.groupRule || currentEditingRow.rule
+                    : currentEditingRow.rule &&
+                      (currentEditingRow.inheritedRule ||
+                        currentEditingRow.hasPreset)
+                )
                   ? () => void saveEditedRule(null, null)
                   : undefined
               }

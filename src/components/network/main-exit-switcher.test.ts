@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveMainExitView } from './main-exit-switcher'
+import { resolveMainExitTab, resolveMainExitView } from './main-exit-switcher'
 
 describe('resolveMainExitView', () => {
   it('separates pre-injected smart items from manual nodes and humanizes active smart label', () => {
@@ -168,5 +168,50 @@ describe('resolveMainExitView', () => {
     expect(state.headlineLabel).toBe('直连模式')
     expect(state.smartOptions).toEqual([])
     expect(state.manualMembers).toEqual([])
+  })
+})
+
+describe('resolveMainExitTab', () => {
+  it('honors tabOverride only within its matching clashMode:activeGroup scope', () => {
+    expect(
+      resolveMainExitTab({
+        canUseSmart: true,
+        isSmartActive: true,
+        resolvedExitNode: '🇺🇸 US-1',
+        scope: 'rule:Ghelper',
+        tabOverride: { scope: 'rule:Ghelper', tab: 'manual' },
+      }),
+    ).toBe('manual')
+
+    // Profile / active group switch ignores stale override from previous group
+    expect(
+      resolveMainExitTab({
+        canUseSmart: true,
+        isSmartActive: true,
+        resolvedExitNode: '🇯🇵 JP-1',
+        scope: 'rule:AirportB',
+        tabOverride: { scope: 'rule:Ghelper', tab: 'manual' },
+      }),
+    ).toBe('smart')
+
+    // Mode switch to global forces manual; returning with cleared override follows live smart state
+    expect(
+      resolveMainExitTab({
+        canUseSmart: false,
+        isSmartActive: false,
+        resolvedExitNode: '🇺🇸 US-1',
+        scope: 'global:GLOBAL',
+        tabOverride: { scope: 'rule:Ghelper', tab: 'smart' },
+      }),
+    ).toBe('manual')
+    expect(
+      resolveMainExitTab({
+        canUseSmart: true,
+        isSmartActive: true,
+        resolvedExitNode: '🇺🇸 US-1',
+        scope: 'rule:Ghelper',
+        tabOverride: null,
+      }),
+    ).toBe('smart')
   })
 })

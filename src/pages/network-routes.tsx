@@ -81,12 +81,12 @@ import {
 import {
   APP_REGION_OVERRIDE_OPTIONS,
   buildAnomalyFixMutations,
+  buildBatchSelectedAppMutations,
   buildGroupBatchMutations,
   buildMutationsForTarget,
   buildRestorePresetMutations,
   canRestoreGroupPreset,
   canRestoreRowPreset,
-  defaultSmartTargetForRow,
   type GroupBatchAction,
   hasGroupPresetOverrides,
   isRowConfigurable,
@@ -474,6 +474,9 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         : null,
     [anomalies, anomalyFilterKind],
   )
+  if (anomalyFilterKind !== null && activeAnomaly === null) {
+    setAnomalyFilterKind(null)
+  }
 
   const detail = useMemo(() => {
     if (!selected) return null
@@ -800,35 +803,11 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   }
 
   function applyBatchAction(action: 'direct' | 'subscription' | 'smart') {
-    const mutations: NetworkRuleMutation[] = []
-    for (const card of selectedCardRows) {
-      const target: NetworkTarget =
-        action === 'direct'
-          ? { kind: 'direct' }
-          : action === 'subscription'
-            ? { kind: 'subscription' }
-            : defaultSmartTargetForRow(card, smartContext)
-
-      if (card.members?.length && card.selector?.kind === 'application') {
-        mutations.push({
-          selector: { kind: 'applicationGroup', value: card.selector.value },
-          target,
-          fallbacks: null,
-        })
-        for (const member of card.members) {
-          if (member.rule && member.selector) {
-            mutations.push({
-              selector: member.selector,
-              target: null,
-              fallbacks: null,
-            })
-          }
-        }
-      } else {
-        mutations.push(...buildMutationsForTarget(card, target))
-      }
-    }
-
+    const mutations = buildBatchSelectedAppMutations(
+      selectedCardRows,
+      action,
+      smartContext,
+    )
     const actionLabel =
       action === 'direct'
         ? '直连'
@@ -836,10 +815,25 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           ? '跟随订阅'
           : '默认智能'
     const count = batchPaths.size || selectedCardRows.length
-    applyBatchMutations(mutations)
-    setBatchResult(`已将 ${count} 个程序设为${actionLabel}`)
-    setCheckedPaths(new Map())
-    setBatch(false)
+    const finishBatch = () => {
+      setBatchResult(`已将 ${count} 个程序设为${actionLabel}`)
+      setCheckedPaths(new Map())
+      setBatch(false)
+    }
+    if (mutations.length === 0) {
+      finishBatch()
+      return
+    }
+    setError('')
+    void enqueueNetworkRuleBatch(mutations)
+      .then(() => {
+        finishBatch()
+      })
+      .catch((reason) => {
+        const message = networkRouteError(reason)
+        setError(message)
+        showNotice.error(message)
+      })
   }
 
   function applyGroupAction(section: RouteSection, action: GroupBatchAction) {
@@ -1197,6 +1191,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               resolvedFallbackNote={row.resolvedFallbackNote}
               disabled={!data}
               isWebsite={!isApp}
+              isAi={row.regionClass === 'ai'}
               probeHint={row.probeHint}
               defaults={defaults}
               options={options}
@@ -1863,6 +1858,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   : undefined))
           }
           defaultDirect={
+            defaults.systemBackgroundDefault === 'direct' &&
             OS_PLATFORM === 'win32' &&
             (!currentApp?.installed ||
               currentApp.installed.system ||
@@ -2186,6 +2182,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                         fallbackCount={member.fallbackCount}
                         resolvedFallbackNote={member.resolvedFallbackNote}
                         disabled={!data}
+                        isAi={member.regionClass === 'ai'}
                         probeHint={member.probeHint}
                         defaults={defaults}
                         options={options}

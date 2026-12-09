@@ -16,6 +16,7 @@ import {
 import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { localizeSmartGroupName } from '@/components/network/route-options'
 import { useIconCache } from '@/hooks/use-icon-cache'
 import { useVerge } from '@/hooks/use-verge'
 import type { ResolvedProxyMember } from '@/types/proxy-view'
@@ -146,7 +147,8 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
                 </StyledTypeBox>
                 <StyledSubtitle sx={{ color: 'text.secondary' }}>
                   {group.now?.startsWith('Smart · ')
-                    ? t('proxies.page.labels.smart')
+                    ? (localizeSmartGroupName(group.now) ??
+                      t('proxies.page.labels.smart'))
                     : group.now}
                 </StyledSubtitle>
               </Box>

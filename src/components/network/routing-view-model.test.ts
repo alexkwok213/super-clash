@@ -705,6 +705,50 @@ describe('detectRouteAnomalies', () => {
     expect(anomalies[0]?.rows.map((r) => r.key)).toEqual(['dom-proxy-nested'])
     expect(anomalies[1]?.rows.map((r) => r.key)).toEqual(['ai-hk-nested'])
   })
+
+  it('matches digit/underscore HK node names (HK01, HK_01, HKG01) without false-positives on substrings', () => {
+    const rows = [
+      {
+        key: 'hk01',
+        name: 'ChatGPT',
+        regionClass: 'ai',
+        connections: [makeConnection('1', 'chatgpt.com', ['HK01'])],
+      },
+      {
+        key: 'hk_01',
+        name: 'Claude',
+        regionClass: 'ai',
+        connections: [makeConnection('2', 'claude.ai', ['HK_01'])],
+      },
+      {
+        key: 'hkg01',
+        name: 'Gemini',
+        regionClass: 'ai',
+        connections: [makeConnection('3', 'gemini.google.com', ['HKG01'])],
+      },
+      {
+        key: 'think-node',
+        name: 'Perplexity',
+        regionClass: 'ai',
+        connections: [makeConnection('4', 'perplexity.ai', ['think-node'])],
+      },
+      {
+        key: 'check-01',
+        name: 'Poe',
+        regionClass: 'ai',
+        connections: [makeConnection('5', 'poe.com', ['check-01'])],
+      },
+    ] as any
+
+    const anomalies = detectRouteAnomalies(rows, [])
+    expect(anomalies).toHaveLength(1)
+    expect(anomalies[0]?.kind).toBe('ai-on-hk')
+    expect(anomalies[0]?.rows.map((r) => r.key)).toEqual([
+      'hk01',
+      'hk_01',
+      'hkg01',
+    ])
+  })
 })
 
 describe('groupRowsByDimension & flattenVirtualEntries', () => {

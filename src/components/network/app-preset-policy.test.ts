@@ -165,12 +165,95 @@ describe('resolveLiveAppRouteState', () => {
     expect(safariState.policy).toBe('subscription')
     expect(safariState.isPreset).toBe(false)
 
+    const finder: RouteRow = {
+      key: '/System/Library/CoreServices/Finder.app',
+      name: 'Finder',
+      selector: {
+        kind: 'application',
+        value: '/System/Library/CoreServices/Finder.app',
+      },
+      connections: [],
+      installed: {
+        name: 'Finder',
+        path: '/System/Library/CoreServices/Finder.app',
+        iconPng: null,
+        system: true,
+        bundleId: 'com.apple.finder',
+      },
+    }
+    const finderState = resolveLiveAppRouteState({
+      row: finder,
+      appPresets: SAMPLE_PRESETS,
+      appRegionOverrides: {},
+      defaults: DEFAULT_ROUTING_DEFAULTS,
+      resolvedSmartRules: {},
+    })
+    expect(finderState.policy).toBe('direct')
+    expect(finderState.isPreset).toBe(true)
+
+    const helperAgent: RouteRow = {
+      key: '/Applications/HelperAgent.app',
+      name: 'HelperAgent',
+      selector: {
+        kind: 'application',
+        value: '/Applications/HelperAgent.app',
+      },
+      connections: [],
+      installed: {
+        name: 'HelperAgent',
+        path: '/Applications/HelperAgent.app',
+        iconPng: null,
+        system: false,
+        backgroundService: true,
+      },
+    }
+    const helperAgentState = resolveLiveAppRouteState({
+      row: helperAgent,
+      appPresets: SAMPLE_PRESETS,
+      appRegionOverrides: {},
+      defaults: DEFAULT_ROUTING_DEFAULTS,
+      resolvedSmartRules: {},
+    })
+    expect(helperAgentState.policy).toBe('direct')
+    expect(helperAgentState.isPreset).toBe(true)
+
+    const menuBarApp: RouteRow = {
+      key: '/Applications/Raycast.app',
+      name: 'Raycast',
+      selector: { kind: 'application', value: '/Applications/Raycast.app' },
+      connections: [],
+      background: true,
+      installed: {
+        name: 'Raycast',
+        path: '/Applications/Raycast.app',
+        iconPng: null,
+        system: false,
+        backgroundService: false,
+      },
+    }
+    const menuBarState = resolveLiveAppRouteState({
+      row: menuBarApp,
+      appPresets: SAMPLE_PRESETS,
+      appRegionOverrides: {},
+      defaults: DEFAULT_ROUTING_DEFAULTS,
+      resolvedSmartRules: {},
+    })
+    expect(menuBarState.policy).toBe('subscription')
+    expect(menuBarState.isPreset).toBe(false)
+
     const daemon: RouteRow = {
       key: '/usr/libexec/nsurlsessiond',
       name: 'nsurlsessiond',
       selector: { kind: 'application', value: '/usr/libexec/nsurlsessiond' },
       connections: [],
       background: true,
+      installed: {
+        name: 'nsurlsessiond',
+        path: '/usr/libexec/nsurlsessiond',
+        iconPng: null,
+        system: true,
+        backgroundService: true,
+      },
     }
     const daemonState = resolveLiveAppRouteState({
       row: daemon,
@@ -179,7 +262,7 @@ describe('resolveLiveAppRouteState', () => {
       defaults: DEFAULT_ROUTING_DEFAULTS,
       resolvedSmartRules: {},
     })
-    expect(daemonState.policy).toBe('direct')
-    expect(daemonState.isPreset).toBe(true)
+    expect(daemonState.policy).toBe('subscription')
+    expect(daemonState.isPreset).toBe(false)
   })
 })

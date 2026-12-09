@@ -188,11 +188,13 @@ export function resolveLiveAppRouteState({
   if (rawRegionClass) {
     presetTarget = resolveAppPresetTarget(rawRegionClass, probeHint, defaults)
   } else if (defaults.systemBackgroundDefault === 'direct') {
+    const trimmedPosixPath = path.startsWith('/')
+      ? path.replace(/\/+$/, '')
+      : ''
     const isPosixSystemBackground =
-      path.startsWith('/') &&
+      /^\/.+\.app(?:\/Contents\/|$)/i.test(trimmedPosixPath) &&
       ((Boolean(row.installed?.system) && !isExcludedSystemApp(row)) ||
-        Boolean(row.installed?.backgroundService) ||
-        Boolean(row.background))
+        Boolean(row.installed?.backgroundService))
     const isWindowsSystemBackground =
       OS_PLATFORM === 'win32' &&
       row.selector?.kind === 'application' &&

@@ -38,9 +38,9 @@ import {
   type ApplicationPolicy,
   compactProxyLabel,
   compactSmartLabel,
-  DEFAULT_ROUTING_DEFAULTS,
   defaultSmartRouteFor,
   matchingCandidates,
+  resolveProbeSwitchRegion,
   type RouteMeasurements,
   type RouteOptions,
   smartRegionLabel,
@@ -141,6 +141,7 @@ function getCardChipLabel(
               name: row.name,
               path: row.selector?.value,
               isWebsite: !isApp,
+              isAi: row.regionClass === 'ai',
               probeHint: row.probeHint,
               defaults,
               candidates: options.smartCandidates,
@@ -734,6 +735,7 @@ export function RouteKanbanBoard({
           name: popoverRow.name,
           path: popoverRow.selector?.value,
           isWebsite: !isApp,
+          isAi: popoverRow.regionClass === 'ai',
           probeHint: popoverRow.probeHint,
           defaults,
           candidates: options.smartCandidates,
@@ -800,24 +802,12 @@ export function RouteKanbanBoard({
     currentSmart: SmartRoute,
     nextProbe: SmartRoute['probe'],
   ) => {
-    const aiFallbackRegion =
-      defaults.defaultAiRegion || DEFAULT_ROUTING_DEFAULTS.defaultAiRegion
-    const directMatches = matchingCandidates(options.smartCandidates, {
-      probe: nextProbe,
-      region: currentSmart.region,
-    })
-    let nextRegion = currentSmart.region
-    if (directMatches.length === 0) {
-      const candidateRegions = [aiFallbackRegion, 'noHk', 'any']
-      nextRegion =
-        candidateRegions.find(
-          (region) =>
-            matchingCandidates(options.smartCandidates, {
-              probe: nextProbe,
-              region,
-            }).length > 0,
-        ) ?? currentSmart.region
-    }
+    const nextRegion = resolveProbeSwitchRegion(
+      options.smartCandidates,
+      currentSmart.region,
+      nextProbe,
+      defaults,
+    )
     selectSmartRoute(row, { probe: nextProbe, region: nextRegion })
   }
 

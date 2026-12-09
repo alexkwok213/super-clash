@@ -15,9 +15,9 @@ import {
   type ApplicationPolicy,
   compactProxyLabel,
   compactSmartLabel,
-  DEFAULT_ROUTING_DEFAULTS,
   defaultSmartRouteFor,
   matchingCandidates,
+  resolveProbeSwitchRegion,
   type RouteMeasurements,
   type RouteOptions,
   smartProbes,
@@ -50,6 +50,7 @@ export interface RoutePolicyStripProps {
   disabled?: boolean
   compact?: boolean
   isWebsite?: boolean
+  isAi?: boolean
   probeHint?: SmartRoute['probe']
   defaults: RoutingDefaults
   options: RouteOptions
@@ -75,6 +76,7 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
     disabled = false,
     compact = false,
     isWebsite = false,
+    isAi = false,
     probeHint,
     defaults,
     options,
@@ -90,6 +92,7 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
   const defaultSmart = defaultSmartRouteFor({
     name: label,
     isWebsite,
+    isAi,
     probeHint,
     defaults,
     candidates: options.smartCandidates,
@@ -192,24 +195,12 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
   }
 
   const selectSmartProbe = (nextProbe: SmartRoute['probe']) => {
-    const aiFallbackRegion =
-      defaults.defaultAiRegion || DEFAULT_ROUTING_DEFAULTS.defaultAiRegion
-    const directMatches = matchingCandidates(options.smartCandidates, {
-      probe: nextProbe,
-      region: activeSmart.region,
-    })
-    let nextRegion = activeSmart.region
-    if (directMatches.length === 0) {
-      const candidateRegions = [aiFallbackRegion, 'noHk', 'any']
-      nextRegion =
-        candidateRegions.find(
-          (region) =>
-            matchingCandidates(options.smartCandidates, {
-              probe: nextProbe,
-              region,
-            }).length > 0,
-        ) ?? activeSmart.region
-    }
+    const nextRegion = resolveProbeSwitchRegion(
+      options.smartCandidates,
+      activeSmart.region,
+      nextProbe,
+      defaults,
+    )
     selectSmartRoute({ probe: nextProbe, region: nextRegion })
   }
 

@@ -153,7 +153,8 @@ const NON_PROXY_EXITS = new Set([
 ])
 
 const ADAPTER_EXIT_PREFIX = 'super-clash-adapter-'
-const HK_NODE_PATTERN = /香港|港岛|港島|hong[ -]?kong|🇭🇰|\bhkg?\b/i
+const HK_NODE_PATTERN =
+  /香港|港岛|港島|hong[ -]?kong|🇭🇰|(?:^|[^a-z])hkg?(?:$|[^a-z])/i
 const HK_EXCLUDE_PATTERN = /排除香港|exclude\s*hk/i
 const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/
 
