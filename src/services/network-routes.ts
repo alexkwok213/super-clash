@@ -14,12 +14,10 @@ import {
   listInstalledApplications,
   listRunningApplications,
   resetNetworkRoutingOverrides as resetRoutingOverrides,
-  saveApplicationStrategy as saveStrategy,
   saveNetworkRule as saveRule,
   saveNetworkRulesBatch as saveRulesBatch,
   setAppRegionOverride,
   setNetworkManagement,
-  syncGroupSmartSelection as syncGroupSmart,
   updateApplicationLinks as updateLinks,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
@@ -131,17 +129,6 @@ export const saveNetworkRule = (
     errorNotice: false,
   })
 
-export const saveApplicationStrategy = (
-  paths: string[],
-  target: NetworkTarget,
-  fallbacks: NetworkTarget[] | null = null,
-) =>
-  mutate(() => saveStrategy(paths, target, fallbacks), {
-    id: 'network-routes',
-    revalidate: [networkRoutesKey],
-    errorNotice: false,
-  })
-
 export const updateApplicationLinks = (
   links: Record<string, string | null>,
   reset: string | null = null,
@@ -214,7 +201,7 @@ function normalizeApplicationPathKey(raw: string): string {
     : normalized
 }
 
-export function canonicalSelectorKey(selector: NetworkSelector): string {
+function canonicalSelectorKey(selector: NetworkSelector): string {
   switch (selector.kind) {
     case 'application':
     case 'applicationGroup':
@@ -281,7 +268,7 @@ export function applyOptimisticRules(
   return next
 }
 
-export interface OptimisticRuleSnapshot {
+interface OptimisticRuleSnapshot {
   entries: ReadonlyMap<string, NetworkRuleMutation>
   pendingKeys: Set<string>
 }
@@ -476,17 +463,6 @@ export const saveAppRegionOverride = (
 
 export const resetNetworkRoutingOverrides = () =>
   mutate(() => resetRoutingOverrides(), {
-    id: 'network-routes',
-    revalidate: [networkRoutesKey],
-    errorNotice: false,
-  })
-
-export const syncGroupSmartSelection = (
-  profile: string,
-  groupName: string,
-  proxyName: string,
-) =>
-  mutate(() => syncGroupSmart(profile, groupName, proxyName), {
     id: 'network-routes',
     revalidate: [networkRoutesKey],
     errorNotice: false,

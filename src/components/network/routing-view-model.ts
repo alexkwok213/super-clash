@@ -158,7 +158,7 @@ const HK_EXCLUDE_PATTERN = /排除香港|exclude\s*hk/i
 const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/
 
 /** Maps backend AppRegionClass into the 4 UI region sections. */
-export function mapAppRegionToGroupKey(
+function mapAppRegionToGroupKey(
   region: AppRegionClass | null | undefined,
 ): RegionGroupKey {
   switch (region) {

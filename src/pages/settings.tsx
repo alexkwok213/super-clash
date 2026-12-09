@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router'
 import { BasePage } from '@/components/base'
 import { DetailDisclosure } from '@/components/base/detail-disclosure'
 import SettingClash from '@/components/setting/setting-clash'
+import { SettingRoutingDefaults } from '@/components/setting/setting-routing-defaults'
 import SettingSystem from '@/components/setting/setting-system'
 import SettingVergeAdvanced from '@/components/setting/setting-verge-advanced'
 import SettingVergeBasic from '@/components/setting/setting-verge-basic'
@@ -107,6 +108,9 @@ const SettingPage = () => {
         <Stack spacing={2}>
           <Box sx={settingsGroupSx}>
             <SettingSystem onError={onError} />
+          </Box>
+          <Box sx={settingsGroupSx}>
+            <SettingRoutingDefaults onError={onError} />
           </Box>
           <Box sx={settingsGroupSx}>
             <SettingVergeBasic onError={onError} />

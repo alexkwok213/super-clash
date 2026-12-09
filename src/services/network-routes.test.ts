@@ -12,7 +12,6 @@ vi.mock('./cmds', () => ({
   getNetworkRoutes: vi.fn(),
   listInstalledApplications: vi.fn(),
   saveNetworkRulesBatch: vi.fn(),
-  syncGroupSmartSelection: vi.fn(),
   setAppRegionOverride: vi.fn(),
   resetNetworkRoutingOverrides: vi.fn(),
 }))

@@ -767,39 +767,6 @@
   text-transform: none;
 }
 
-.network-route-defaults-shell {
-  display: grid;
-  gap: 14px;
-}
-
-.network-route-defaults-summary {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-  padding: 14px;
-  border-radius: 14px;
-  border: 1px solid var(--hairline);
-  background: var(--surface-subtle);
-
-  > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 13px;
-  }
-
-  dt {
-    color: var(--route-muted);
-  }
-
-  dd {
-    margin: 0;
-    font-weight: 590;
-    text-align: right;
-  }
-}
-
 @container network-routes (max-width: 720px) {
   .network-route-grid {
     grid-template-columns: minmax(0, 1fr) minmax(230px, auto) 24px;

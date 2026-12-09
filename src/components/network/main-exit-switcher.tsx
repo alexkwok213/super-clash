@@ -52,7 +52,7 @@ import {
 } from './route-options'
 import { SmartRouteFields } from './smart-route-fields'
 
-export interface MainExitSmartOption {
+interface MainExitSmartOption {
   rawName: string
   displayName: string
   candidateCount: number

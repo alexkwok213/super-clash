@@ -49,7 +49,7 @@ function sanitizeAppProbe(probe: SmartProbe): SmartProbe {
   return probe === 'website' ? 'web' : probe
 }
 
-export function matchAppPreset(
+function matchAppPreset(
   row: RouteRow,
   appPresets: readonly AppPresetInfo[] | undefined,
 ): AppPresetInfo | undefined {
@@ -87,7 +87,7 @@ export function matchAppPreset(
   return undefined
 }
 
-export function resolveAppPresetTarget(
+function resolveAppPresetTarget(
   region: AppRegionClass,
   probeHint: SmartProbe | null | undefined,
   defaultsInput: RoutingDefaults | undefined,

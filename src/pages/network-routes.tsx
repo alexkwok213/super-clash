@@ -71,13 +71,10 @@ import { ExitSelect } from '@/components/network/route-exit-select'
 import { RouteKanbanBoard } from '@/components/network/route-kanban-board'
 import { LineLatency } from '@/components/network/route-line'
 import {
-  applicationPolicies,
-  compactSmartLabel,
   DEFAULT_ROUTING_DEFAULTS,
   isApplicationRouteGroup,
   lineLabel,
   routeMembers,
-  smartRegionLabel,
   targetKey,
   targetLabel,
 } from '@/components/network/route-options'
@@ -114,6 +111,7 @@ import {
   type VirtualEntry,
   type WebsiteTab,
 } from '@/components/network/routing-view-model'
+import { SettingRoutingDefaults } from '@/components/setting/setting-routing-defaults'
 import { useAppIcons } from '@/hooks/use-app-icons'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useVerge } from '@/hooks/use-verge'
@@ -1961,7 +1959,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         </form>
       </Dialog>
 
-      {/* Right-side Liquid Glass Default Routing Drawer (wired in Task 9) */}
+      {/* Right-side Liquid Glass Default Routing Drawer */}
       <Drawer
         anchor="right"
         open={defaultsDrawerOpen}
@@ -2006,47 +2004,10 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           sx={{ flex: 1, overflowY: 'auto', p: 2.5 }}
           data-testid="routing-defaults-drawer-body"
         >
-          <div className="network-route-defaults-shell">
-            <p className="network-route-muted">
-              全局默认策略配置面板（将在 Task 9 中挂载{' '}
-              <code>SettingRoutingDefaults</code>）。当前生效的预设摘要：
-            </p>
-            <dl className="network-route-defaults-summary">
-              <div>
-                <dt>默认智能选线</dt>
-                <dd>
-                  {compactSmartLabel({
-                    probe: defaults.defaultSmartProbe,
-                    region: defaults.defaultSmartRegion,
-                  })}
-                </dd>
-              </div>
-              <div>
-                <dt>AI 专属默认地区</dt>
-                <dd>{smartRegionLabel(defaults.defaultAiRegion)}</dd>
-              </div>
-              <div>
-                <dt>国内应用与网站预设直连</dt>
-                <dd>
-                  {defaults.presetDomesticAppsDirect
-                    ? '应用已开启'
-                    : '应用关闭'}{' '}
-                  ·{' '}
-                  {defaults.presetDomesticWebsitesDirect
-                    ? '网站已开启'
-                    : '网站关闭'}
-                </dd>
-              </div>
-              <div>
-                <dt>AI 预设智能选线</dt>
-                <dd>{defaults.presetAiSmart ? '已开启' : '已关闭'}</dd>
-              </div>
-              <div>
-                <dt>系统与后台服务默认</dt>
-                <dd>{applicationPolicies[defaults.systemBackgroundDefault]}</dd>
-              </div>
-            </dl>
-          </div>
+          <SettingRoutingDefaults
+            embedded
+            onError={(err) => showNotice.error(networkRouteError(err))}
+          />
         </Box>
       </Drawer>
 
