@@ -159,6 +159,9 @@ export interface LiveAppRouteState {
   hasPreset: boolean
   presetTarget: NetworkTarget | null
   fallbackCount: number
+  presetId: string | null
+  rawRegionClass: AppRegionClass | null
+  manualRegionClass: AppRegionClass | null
   probeHint?: SmartProbe
   resolvedFallbackNote?: string
 }
@@ -173,15 +176,17 @@ export function resolveLiveAppRouteState({
   const defaults = { ...DEFAULT_ROUTING_DEFAULTS, ...defaultsInput }
   const preset = matchAppPreset(row, appPresets)
   const path = row.installed?.path ?? row.selector?.value ?? ''
-  const overrideRegion =
+  const manualRegionClass =
     appRegionOverrides?.[row.key] ??
-    (row.selector ? appRegionOverrides?.[row.selector.value] : undefined)
-  const effectiveRegion = overrideRegion ?? preset?.regionClass
+    (row.selector ? appRegionOverrides?.[row.selector.value] : undefined) ??
+    null
+  const rawRegionClass = manualRegionClass ?? preset?.regionClass ?? null
+  const presetId = preset?.id ?? null
   const probeHint = preset?.probeHint ?? undefined
 
   let presetTarget: NetworkTarget | null = null
-  if (effectiveRegion) {
-    presetTarget = resolveAppPresetTarget(effectiveRegion, probeHint, defaults)
+  if (rawRegionClass) {
+    presetTarget = resolveAppPresetTarget(rawRegionClass, probeHint, defaults)
   } else if (defaults.systemBackgroundDefault === 'direct') {
     const isPosixSystemBackground =
       path.startsWith('/') &&
@@ -200,7 +205,7 @@ export function resolveLiveAppRouteState({
     }
   }
 
-  const activeRule = row.rule ?? row.inheritedRule
+  const activeRule = row.rule ?? row.groupRule ?? row.inheritedRule
   const hasPreset = presetTarget !== null
 
   if (activeRule) {
@@ -219,6 +224,9 @@ export function resolveLiveAppRouteState({
       hasPreset,
       presetTarget,
       fallbackCount: activeRule.fallbacks?.length ?? 0,
+      presetId,
+      rawRegionClass,
+      manualRegionClass,
       probeHint,
       resolvedFallbackNote,
     }
@@ -242,6 +250,9 @@ export function resolveLiveAppRouteState({
       hasPreset: true,
       presetTarget,
       fallbackCount: 0,
+      presetId,
+      rawRegionClass,
+      manualRegionClass,
       probeHint,
       resolvedFallbackNote,
     }
@@ -254,6 +265,9 @@ export function resolveLiveAppRouteState({
     hasPreset: false,
     presetTarget: null,
     fallbackCount: 0,
+    presetId,
+    rawRegionClass,
+    manualRegionClass,
     probeHint,
   }
 }
