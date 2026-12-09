@@ -1,14 +1,25 @@
 import { open } from '@tauri-apps/plugin-dialog'
+import { useMemo, useSyncExternalStore } from 'react'
 import { closeConnection } from 'tauri-plugin-mihomo-api'
 
-import type { NetworkSelector, NetworkTarget } from '@/services/bindings'
+import type {
+  AppRegionClass,
+  NetworkRule,
+  NetworkRuleMutation,
+  NetworkSelector,
+  NetworkTarget,
+} from '@/services/bindings'
 import {
   getNetworkRoutes,
   listInstalledApplications,
   listRunningApplications,
+  resetNetworkRoutingOverrides as resetRoutingOverrides,
   saveApplicationStrategy as saveStrategy,
   saveNetworkRule as saveRule,
+  saveNetworkRulesBatch as saveRulesBatch,
+  setAppRegionOverride,
   setNetworkManagement,
+  syncGroupSmartSelection as syncGroupSmart,
   updateApplicationLinks as updateLinks,
 } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
@@ -181,5 +192,302 @@ export function networkRouteError(error: unknown) {
 export const disconnectNetworkConnection = (id: string) =>
   mutate(() => closeConnection(id), {
     id: 'disconnect-network-connection-' + id,
+    errorNotice: false,
+  })
+
+const EMPTY_RULES: NetworkRule[] = []
+
+function normalizeApplicationPathKey(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('/')) {
+    const noSlash = trimmed.replace(/\/+$/, '') || '/'
+    return /^(.+?\.app)\/Contents\//i.exec(noSlash)?.[1] ?? noSlash
+  }
+  const normalized = trimmed
+    .replaceAll('/', '\\')
+    .replace(/^\\\\\?\\/, '')
+    .toLowerCase()
+  return /^[a-z]:\\(?:[^\\]+\\)*windowsapps\\openai\.codex_[^\\]+_2p2nqsd0c76g0\\app\\(?:chatgpt\.exe|resources\\codex\.exe)$/.test(
+    normalized,
+  )
+    ? 'openai.codex_2p2nqsd0c76g0'
+    : normalized
+}
+
+export function canonicalSelectorKey(selector: NetworkSelector): string {
+  switch (selector.kind) {
+    case 'application':
+    case 'applicationGroup':
+      return `${selector.kind}:${normalizeApplicationPathKey(selector.value)}`
+    case 'website': {
+      const trimmed = selector.value.trim()
+      let host = trimmed
+      if (trimmed.includes('://')) {
+        try {
+          host = new URL(trimmed).hostname
+        } catch {
+          host = trimmed
+        }
+      }
+      return `website:${host.toLowerCase().replace(/\.$/, '')}`
+    }
+    case 'group':
+      return `group:${selector.value.profile}\u0000${selector.value.name}`
+  }
+}
+
+function mutationToRule(mutation: NetworkRuleMutation): NetworkRule | null {
+  if (mutation.target === null) return null
+  return mutation.fallbacks != null
+    ? {
+        selector: mutation.selector,
+        target: mutation.target,
+        fallbacks: mutation.fallbacks,
+      }
+    : {
+        selector: mutation.selector,
+        target: mutation.target,
+      }
+}
+
+export function applyOptimisticRules(
+  rules: NetworkRule[] | undefined,
+  optimisticEntries: ReadonlyMap<string, NetworkRuleMutation>,
+): NetworkRule[] {
+  if (optimisticEntries.size === 0) return rules ?? EMPTY_RULES
+  const base = rules ?? EMPTY_RULES
+  const handled = new Set<string>()
+  const next: NetworkRule[] = []
+
+  for (const rule of base) {
+    const key = canonicalSelectorKey(rule.selector)
+    const pending = optimisticEntries.get(key)
+    if (!pending) {
+      next.push(rule)
+      continue
+    }
+    if (handled.has(key)) continue
+    handled.add(key)
+    const replacement = mutationToRule(pending)
+    if (replacement) next.push(replacement)
+  }
+
+  for (const [key, pending] of optimisticEntries) {
+    if (handled.has(key)) continue
+    const inserted = mutationToRule(pending)
+    if (inserted) next.push(inserted)
+  }
+
+  return next
+}
+
+export interface OptimisticRuleSnapshot {
+  entries: ReadonlyMap<string, NetworkRuleMutation>
+  pendingKeys: Set<string>
+}
+
+export interface RuleBatcher {
+  enqueue: (mutation: NetworkRuleMutation) => Promise<void>
+  enqueueBatch: (mutations: NetworkRuleMutation[]) => Promise<void>
+  getSnapshot: () => OptimisticRuleSnapshot
+  subscribe: (listener: () => void) => () => void
+}
+
+type BatchWaiter = {
+  resolve: () => void
+  reject: (error: unknown) => void
+}
+
+type QueuedEntry = {
+  key: string
+  mutation: NetworkRuleMutation
+  token: number
+}
+
+type OptimisticEntry = {
+  mutation: NetworkRuleMutation
+  token: number
+}
+
+export function createRuleBatcher(
+  flush: (mutations: NetworkRuleMutation[]) => Promise<unknown>,
+  windowMs = 250,
+): RuleBatcher {
+  let nextToken = 0
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let flushing = false
+  const pendingByKey = new Map<string, QueuedEntry>()
+  let pendingWaiters: BatchWaiter[] = []
+  const optimisticByKey = new Map<string, OptimisticEntry>()
+  const listeners = new Set<() => void>()
+
+  const buildSnapshot = (): OptimisticRuleSnapshot => {
+    const entries = new Map<string, NetworkRuleMutation>()
+    const pendingKeys = new Set<string>()
+    for (const [key, entry] of optimisticByKey) {
+      entries.set(key, entry.mutation)
+      pendingKeys.add(key)
+    }
+    return { entries, pendingKeys }
+  }
+
+  let snapshot = buildSnapshot()
+
+  const notify = () => {
+    snapshot = buildSnapshot()
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+
+  const runFlush = async () => {
+    if (flushing) return
+    flushing = true
+    try {
+      while (timer === null && pendingByKey.size > 0) {
+        const entries = Array.from(pendingByKey.values())
+        const waiters = pendingWaiters
+        pendingByKey.clear()
+        pendingWaiters = []
+
+        let flushError: unknown
+        let failed = false
+        try {
+          await flush(entries.map((entry) => entry.mutation))
+        } catch (error) {
+          failed = true
+          flushError = error
+        }
+
+        let changed = false
+        for (const entry of entries) {
+          if (optimisticByKey.get(entry.key)?.token === entry.token) {
+            optimisticByKey.delete(entry.key)
+            changed = true
+          }
+        }
+        if (changed) notify()
+
+        if (failed) {
+          for (const waiter of waiters) waiter.reject(flushError)
+        } else {
+          for (const waiter of waiters) waiter.resolve()
+        }
+      }
+    } finally {
+      flushing = false
+      if (timer === null && pendingByKey.size > 0) {
+        void runFlush()
+      }
+    }
+  }
+
+  const scheduleFlush = () => {
+    if (timer !== null) return
+    timer = setTimeout(() => {
+      timer = null
+      void runFlush()
+    }, windowMs)
+  }
+
+  const enqueueBatch = (mutations: NetworkRuleMutation[]): Promise<void> => {
+    if (mutations.length === 0) return Promise.resolve()
+    return new Promise<void>((resolve, reject) => {
+      for (const mutation of mutations) {
+        const key = canonicalSelectorKey(mutation.selector)
+        const token = ++nextToken
+        optimisticByKey.set(key, { mutation, token })
+        pendingByKey.set(key, { key, mutation, token })
+      }
+      pendingWaiters.push({ resolve, reject })
+      notify()
+      scheduleFlush()
+    })
+  }
+
+  return {
+    enqueue: (mutation) => enqueueBatch([mutation]),
+    enqueueBatch,
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
+const ruleBatcher = createRuleBatcher((mutations) =>
+  mutate(() => saveRulesBatch(mutations), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
+    errorNotice: false,
+  }),
+)
+
+export function enqueueNetworkRuleChange(
+  selector: NetworkSelector,
+  target: NetworkTarget | null,
+  fallbacks: NetworkTarget[] | null = null,
+): Promise<void> {
+  return ruleBatcher.enqueue({ selector, target, fallbacks })
+}
+
+export function enqueueNetworkRuleBatch(
+  mutations: NetworkRuleMutation[],
+): Promise<void> {
+  return ruleBatcher.enqueueBatch(mutations)
+}
+
+export function useOptimisticNetworkRules(rules: NetworkRule[] | undefined): {
+  effectiveRules: NetworkRule[]
+  pendingKeys: Set<string>
+  applyRule: typeof enqueueNetworkRuleChange
+} {
+  const snapshot = useSyncExternalStore(
+    ruleBatcher.subscribe,
+    ruleBatcher.getSnapshot,
+    ruleBatcher.getSnapshot,
+  )
+  const effectiveRules = useMemo(
+    () => applyOptimisticRules(rules, snapshot.entries),
+    [rules, snapshot.entries],
+  )
+  return useMemo(
+    () => ({
+      effectiveRules,
+      pendingKeys: snapshot.pendingKeys,
+      applyRule: enqueueNetworkRuleChange,
+    }),
+    [effectiveRules, snapshot.pendingKeys],
+  )
+}
+
+export const saveAppRegionOverride = (
+  path: string,
+  region: AppRegionClass | null,
+) =>
+  mutate(() => setAppRegionOverride(path, region), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
+    errorNotice: false,
+  })
+
+export const resetNetworkRoutingOverrides = () =>
+  mutate(() => resetRoutingOverrides(), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
+    errorNotice: false,
+  })
+
+export const syncGroupSmartSelection = (
+  profile: string,
+  groupName: string,
+  proxyName: string,
+) =>
+  mutate(() => syncGroupSmart(profile, groupName, proxyName), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
     errorNotice: false,
   })

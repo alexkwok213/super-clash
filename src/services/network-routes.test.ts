@@ -1,12 +1,20 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setNetworkManagement } from './cmds'
-import { changeNetworkManagement } from './network-routes'
+import {
+  applyOptimisticRules,
+  changeNetworkManagement,
+  createRuleBatcher,
+} from './network-routes'
 
 vi.mock('./cmds', () => ({
   setNetworkManagement: vi.fn(),
   getNetworkRoutes: vi.fn(),
   listInstalledApplications: vi.fn(),
+  saveNetworkRulesBatch: vi.fn(),
+  syncGroupSmartSelection: vi.fn(),
+  setAppRegionOverride: vi.fn(),
+  resetNetworkRoutingOverrides: vi.fn(),
 }))
 vi.mock('./query-client', () => ({ revalidateQueries: vi.fn() }))
 
@@ -42,4 +50,190 @@ it('returns control after bounded contention and never retries a proxy conflict'
   set.mockReset().mockRejectedValueOnce(conflict)
   await expect(changeNetworkManagement(true)).rejects.toBe(conflict)
   expect(set).toHaveBeenCalledTimes(1)
+})
+
+describe('createRuleBatcher', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('coalesces rapid multi-app clicks into one batch call and keeps latest per selector', async () => {
+    const flush = vi.fn().mockResolvedValue([])
+    const batcher = createRuleBatcher(flush, 250)
+    const p1 = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/A.app' },
+      target: { kind: 'direct' },
+      fallbacks: null,
+    })
+    const p2 = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/A.app' },
+      target: { kind: 'subscription' },
+      fallbacks: null,
+    })
+    const p3 = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/B.app' },
+      target: { kind: 'direct' },
+      fallbacks: null,
+    })
+
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(2)
+    expect(flush).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(250)
+    await Promise.all([p1, p2, p3])
+
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(flush).toHaveBeenCalledWith([
+      {
+        selector: { kind: 'application', value: '/Applications/A.app' },
+        target: { kind: 'subscription' },
+        fallbacks: null,
+      },
+      {
+        selector: { kind: 'application', value: '/Applications/B.app' },
+        target: { kind: 'direct' },
+        fallbacks: null,
+      },
+    ])
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(0)
+  })
+
+  it('rejects queued promises cleanly when batch save fails so optimistic state rolls back', async () => {
+    const flush = vi.fn().mockRejectedValue(new Error('core busy'))
+    const batcher = createRuleBatcher(flush, 250)
+    const p = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/A.app' },
+      target: { kind: 'direct' },
+      fallbacks: null,
+    })
+    const rejected = expect(p).rejects.toThrow('core busy')
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(1)
+    await vi.advanceTimersByTimeAsync(250)
+    await rejected
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(0)
+  })
+
+  it('chains sequential in-flight flushes without concurrent flush collisions', async () => {
+    let resolveFirst!: () => void
+    const firstFlush = new Promise<void>((resolve) => {
+      resolveFirst = resolve
+    })
+    const flush = vi
+      .fn()
+      .mockImplementationOnce(() => firstFlush)
+      .mockResolvedValueOnce([])
+    const batcher = createRuleBatcher(flush, 250)
+
+    const p1 = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/A.app' },
+      target: { kind: 'direct' },
+      fallbacks: null,
+    })
+    await vi.advanceTimersByTimeAsync(250)
+    expect(flush).toHaveBeenCalledTimes(1)
+
+    const p2 = batcher.enqueue({
+      selector: { kind: 'application', value: '/Applications/A.app' },
+      target: { kind: 'subscription' },
+      fallbacks: null,
+    })
+    const p3 = batcher.enqueue({
+      selector: { kind: 'website', value: 'ChatGPT.com' },
+      target: {
+        kind: 'smart',
+        value: { probe: 'chatgpt', region: 'us', allowFallback: true },
+      },
+      fallbacks: null,
+    })
+    await vi.advanceTimersByTimeAsync(250)
+    // Must not issue a concurrent second flush while the first flush is in flight
+    expect(flush).toHaveBeenCalledTimes(1)
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(2)
+
+    resolveFirst()
+    await Promise.all([p1, p2, p3])
+    expect(flush).toHaveBeenCalledTimes(2)
+    expect(flush).toHaveBeenLastCalledWith([
+      {
+        selector: { kind: 'application', value: '/Applications/A.app' },
+        target: { kind: 'subscription' },
+        fallbacks: null,
+      },
+      {
+        selector: { kind: 'website', value: 'ChatGPT.com' },
+        target: {
+          kind: 'smart',
+          value: { probe: 'chatgpt', region: 'us', allowFallback: true },
+        },
+        fallbacks: null,
+      },
+    ])
+    expect(batcher.getSnapshot().pendingKeys.size).toBe(0)
+  })
+
+  it('overlays optimistic insert, update, and delete rules by canonical selector key', async () => {
+    let resolveFlush!: () => void
+    const flush = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFlush = resolve
+        }),
+    )
+    const batcher = createRuleBatcher(flush, 250)
+
+    const baseRules = [
+      {
+        selector: {
+          kind: 'application',
+          value: '/Applications/A.app',
+        } as const,
+        target: { kind: 'direct' } as const,
+      },
+      {
+        selector: { kind: 'website', value: 'example.com' } as const,
+        target: { kind: 'subscription' } as const,
+      },
+    ]
+
+    const p = batcher.enqueueBatch([
+      {
+        selector: {
+          kind: 'application',
+          value: '/Applications/A.app/Contents/MacOS/A',
+        },
+        target: { kind: 'subscription' },
+        fallbacks: null,
+      },
+      {
+        selector: { kind: 'website', value: 'EXAMPLE.com.' },
+        target: null,
+        fallbacks: null,
+      },
+      {
+        selector: { kind: 'website', value: 'claude.ai' },
+        target: { kind: 'direct' },
+        fallbacks: null,
+      },
+    ])
+
+    const effective = applyOptimisticRules(
+      baseRules,
+      batcher.getSnapshot().entries,
+    )
+    expect(effective).toEqual([
+      {
+        selector: {
+          kind: 'application',
+          value: '/Applications/A.app/Contents/MacOS/A',
+        },
+        target: { kind: 'subscription' },
+      },
+      {
+        selector: { kind: 'website', value: 'claude.ai' },
+        target: { kind: 'direct' },
+      },
+    ])
+
+    await vi.advanceTimersByTimeAsync(250)
+    resolveFlush()
+    await p
+  })
 })

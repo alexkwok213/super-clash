@@ -4,15 +4,17 @@ use crate::utils::application_inventory::{
 #[cfg(windows)]
 use crate::utils::application_inventory::{application_catalog, run_application_script};
 use crate::{
-    cmd::{CmdResult, CommandFailure},
+    cmd::{CmdResult, CommandFailure, proxy_aware_error},
     config::{
-        Config, IVerge,
+        AppRegionClass, Config, IVerge, RoutingDefaults,
         network_routes::{
             APPLICATION_ROUTE_TEST_URL, APPLICATION_ROUTE_TIMEOUT, NetworkRule, NetworkSelector, NetworkTarget,
             RouteAdapter, is_rule_mode, list_route_adapters,
         },
+        routing_presets::{self, RoutingPresetsSnapshot},
+        smart_routes::{self, ResolvedSmartRoute, SmartCandidate, SmartProbe, SmartRoute},
     },
-    feat,
+    feat::{self, network_routes::NetworkRuleMutation},
 };
 use std::collections::BTreeMap;
 
@@ -60,7 +62,104 @@ pub(crate) struct NetworkRoutesView {
     pub rules: Vec<NetworkRule>,
     pub application_links: ApplicationLinks,
     pub adapters: Vec<RouteAdapter>,
-    pub smart_candidates: Vec<crate::config::smart_routes::SmartCandidate>,
+    pub smart_candidates: Vec<SmartCandidate>,
+    pub routing_defaults: RoutingDefaults,
+    pub app_region_overrides: BTreeMap<String, AppRegionClass>,
+    pub presets: RoutingPresetsSnapshot,
+    pub resolved_smart_rules: BTreeMap<String, ResolvedSmartRoute>,
+}
+
+const fn smart_probe_key(probe: SmartProbe) -> &'static str {
+    match probe {
+        SmartProbe::Web => "web",
+        SmartProbe::Chatgpt => "chatgpt",
+        SmartProbe::Claude => "claude",
+        SmartProbe::Gemini => "gemini",
+        SmartProbe::Website => "website",
+    }
+}
+
+fn smart_route_key(route: &SmartRoute) -> String {
+    format!(
+        "smart:{}:{}:{}",
+        smart_probe_key(route.probe),
+        route.region,
+        route.allow_fallback
+    )
+}
+
+fn collect_resolved_smart_rules(
+    smart_candidates: &[SmartCandidate],
+    rules: &[NetworkRule],
+    defaults: &RoutingDefaults,
+    app_region_overrides: &BTreeMap<String, AppRegionClass>,
+) -> BTreeMap<String, ResolvedSmartRoute> {
+    let mut resolved = BTreeMap::new();
+    let mut insert = |route: &SmartRoute| {
+        let key = smart_route_key(route);
+        resolved.entry(key).or_insert_with(|| {
+            smart_routes::resolve_smart_route(smart_candidates, route, defaults.smart_region_fallback)
+        });
+    };
+
+    for rule in rules {
+        for target in rule.targets() {
+            if let NetworkTarget::Smart(route) = target {
+                insert(route);
+            }
+        }
+    }
+
+    for preset in routing_presets::APP_PRESETS {
+        if let Some(NetworkTarget::Smart(route)) =
+            routing_presets::resolve_app_preset_target(preset.region_class, preset.probe_hint, defaults)
+        {
+            insert(&route);
+        }
+    }
+
+    for &region_class in app_region_overrides.values() {
+        if let Some(NetworkTarget::Smart(route)) =
+            routing_presets::resolve_app_preset_target(region_class, None, defaults)
+        {
+            insert(&route);
+        }
+    }
+
+    let (_, site_smart_rules) = routing_presets::preset_website_rules(defaults);
+    for rule in &site_smart_rules {
+        if let NetworkTarget::Smart(route) = &rule.target {
+            insert(route);
+        }
+    }
+
+    for &region in smart_routes::QUICK_MAIN_REGIONS {
+        insert(&SmartRoute {
+            region: region.to_owned(),
+            probe: SmartProbe::Web,
+            allow_fallback: false,
+        });
+    }
+
+    for region in [&defaults.default_smart_region, &defaults.default_ai_region] {
+        for probe in [
+            SmartProbe::Web,
+            SmartProbe::Chatgpt,
+            SmartProbe::Claude,
+            SmartProbe::Gemini,
+            SmartProbe::Website,
+        ] {
+            for allow_fallback in [true, false] {
+                insert(&SmartRoute {
+                    region: region.clone(),
+                    probe,
+                    allow_fallback,
+                });
+            }
+        }
+    }
+
+    resolved
 }
 
 #[tauri::command]
@@ -178,8 +277,13 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
     let smart_candidates = runtime
         .config
         .as_ref()
-        .map(crate::config::smart_routes::candidates)
+        .map(smart_routes::candidates)
         .unwrap_or_default();
+    let routing_defaults = verge.routing_defaults.clone().unwrap_or_default();
+    let app_region_overrides = verge.app_region_overrides.clone();
+    let presets = routing_presets::presets_snapshot();
+    let resolved_smart_rules =
+        collect_resolved_smart_rules(&smart_candidates, &rules, &routing_defaults, &app_region_overrides);
     Ok(NetworkRoutesView {
         smart_candidates,
         active,
@@ -189,6 +293,10 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
         rules,
         application_links: verge.application_links.clone(),
         adapters: list_route_adapters().map_err(CommandFailure::plain)?,
+        routing_defaults,
+        app_region_overrides,
+        presets,
+        resolved_smart_rules,
     })
 }
 
@@ -202,6 +310,45 @@ pub(crate) async fn save_network_rule(
     feat::network_routes::set_network_rule(selector, target, fallbacks)
         .await
         .map_err(CommandFailure::plain)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_network_rules_batch(mutations: Vec<NetworkRuleMutation>) -> CmdResult<Vec<NetworkRule>> {
+    feat::network_routes::set_network_rules_batch(mutations)
+        .await
+        .map_err(|error| proxy_aware_error(&error))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn sync_group_smart_selection(
+    profile: String,
+    group_name: String,
+    proxy_name: String,
+) -> CmdResult<()> {
+    feat::network_routes::sync_group_smart_selection(profile, group_name, proxy_name)
+        .await
+        .map_err(|error| proxy_aware_error(&error))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn set_app_region_override(
+    path: String,
+    region: Option<AppRegionClass>,
+) -> CmdResult<BTreeMap<String, AppRegionClass>> {
+    feat::network_routes::set_app_region_override(path, region)
+        .await
+        .map_err(|error| proxy_aware_error(&error))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn reset_network_routing_overrides() -> CmdResult<()> {
+    feat::network_routes::reset_network_routing_overrides()
+        .await
+        .map_err(|error| proxy_aware_error(&error))
 }
 
 #[tauri::command]
@@ -248,4 +395,45 @@ pub(crate) async fn set_network_management(enabled: bool) -> CmdResult<()> {
         ..IVerge::default()
     })
     .await
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test fixtures and assertions fail by panicking")]
+mod resolved_smart_rules_tests {
+    use super::*;
+    use serde_yaml_ng::Mapping;
+
+    #[test]
+    fn resolved_smart_rules_uses_canonical_keys_for_rules_presets_and_defaults() {
+        let runtime: Mapping = serde_yaml_ng::from_str("proxies:\n  - {name: '🇸🇬 SG1', type: http}\n").unwrap();
+        let candidates = smart_routes::candidates(&runtime);
+        let rules = vec![NetworkRule {
+            selector: NetworkSelector::Website("example.com".into()),
+            target: NetworkTarget::Smart(SmartRoute {
+                region: "jp".into(),
+                probe: SmartProbe::Website,
+                allow_fallback: false,
+            }),
+            fallbacks: None,
+        }];
+        let defaults = RoutingDefaults::default();
+        let overrides = BTreeMap::from([("/Applications/Custom.app".to_owned(), AppRegionClass::Overseas)]);
+
+        let resolved = collect_resolved_smart_rules(&candidates, &rules, &defaults, &overrides);
+
+        let chatgpt_preset = &resolved["smart:chatgpt:us:true"];
+        assert_eq!(
+            chatgpt_preset.effective.as_ref().map(|r| r.region.as_str()),
+            Some("noHk")
+        );
+        assert_eq!(chatgpt_preset.fallback_from.as_deref(), Some("us"));
+        assert_eq!(chatgpt_preset.candidate_count, 1);
+
+        let user_rule = &resolved["smart:website:jp:false"];
+        assert_eq!(user_rule.effective.as_ref().map(|r| r.region.as_str()), Some("jp"));
+        assert_eq!(user_rule.candidate_count, 0);
+
+        assert!(resolved.contains_key("smart:web:noHk:false"));
+        assert!(resolved.contains_key("smart:website:us:true"));
+    }
 }

@@ -376,9 +376,14 @@ export const listRunningApplications = commands.listRunningApplications
 export const readProcessIcons = commands.readProcessIcons
 export const getNetworkRoutes = commands.getNetworkRoutes
 export const saveNetworkRule = commands.saveNetworkRule
+export const saveNetworkRulesBatch = commands.saveNetworkRulesBatch
 export const saveApplicationStrategy = commands.saveApplicationStrategy
 export const updateApplicationLinks = commands.updateApplicationLinks
 export const setNetworkManagement = commands.setNetworkManagement
+export const syncGroupSmartSelection = commands.syncGroupSmartSelection
+export const setAppRegionOverride = commands.setAppRegionOverride
+export const resetNetworkRoutingOverrides =
+  commands.resetNetworkRoutingOverrides
 
 export async function createWebdavBackup() {
   return commands.createWebdavBackup()

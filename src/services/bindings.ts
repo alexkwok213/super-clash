@@ -153,23 +153,27 @@ export const commands = {
   saveNetworkRule: (
     selector: NetworkSelector,
     target:
-      | { kind: 'direct' }
-      | { kind: 'subscription' }
+      | ({ kind: 'direct' } & { value?: never })
+      | ({ kind: 'subscription' } & { value?: never })
       | { kind: 'proxy'; value: string }
       | { kind: 'adapter'; value: string }
-      | { kind: 'smart'; value: SmartRoute }
+      | { kind: 'smart'; value: SmartRoute_Deserialize }
       | null,
-    fallbacks: NetworkTarget[] | null,
+    fallbacks: NetworkTarget_Deserialize[] | null,
   ) =>
     __TAURI_INVOKE<NetworkRule_Serialize[]>('save_network_rule', {
       selector,
       target,
       fallbacks,
     }),
+  saveNetworkRulesBatch: (mutations: NetworkRuleMutation_Deserialize[]) =>
+    __TAURI_INVOKE<NetworkRule_Serialize[]>('save_network_rules_batch', {
+      mutations,
+    }),
   saveApplicationStrategy: (
     paths: string[],
-    target: NetworkTarget,
-    fallbacks: NetworkTarget[] | null,
+    target: NetworkTarget_Deserialize,
+    fallbacks: NetworkTarget_Deserialize[] | null,
   ) =>
     __TAURI_INVOKE<NetworkRule_Serialize[]>('save_application_strategy', {
       paths,
@@ -186,6 +190,26 @@ export const commands = {
     ),
   setNetworkManagement: (enabled: boolean) =>
     __TAURI_INVOKE<null>('set_network_management', { enabled }),
+  syncGroupSmartSelection: (
+    profile: string,
+    groupName: string,
+    proxyName: string,
+  ) =>
+    __TAURI_INVOKE<null>('sync_group_smart_selection', {
+      profile,
+      groupName,
+      proxyName,
+    }),
+  setAppRegionOverride: (
+    path: string,
+    region: 'domestic' | 'ai' | 'overseas' | 'browser' | 'localTool' | null,
+  ) =>
+    __TAURI_INVOKE<{ [key in string]: AppRegionClass }>(
+      'set_app_region_override',
+      { path, region },
+    ),
+  resetNetworkRoutingOverrides: () =>
+    __TAURI_INVOKE<null>('reset_network_routing_overrides'),
   getProfiles: () => __TAURI_INVOKE<IProfiles_Serialize>('get_profiles'),
   enhanceProfiles: () => __TAURI_INVOKE<ValidationOutcome>('enhance_profiles'),
   patchProfilesConfig: (profiles: ProfileSelection) =>
@@ -277,6 +301,22 @@ export const commands = {
 }
 
 /* Types */
+export type AppPresetInfo = {
+  id: string
+  name: string
+  regionClass: AppRegionClass
+  probeHint: SmartProbe | null
+  bundleIds: string[]
+  exeNames: string[]
+}
+
+export type AppRegionClass =
+  | 'domestic'
+  | 'ai'
+  | 'overseas'
+  | 'browser'
+  | 'localTool'
+
 export type AutoProxy = {
   enable: boolean
   url: string
@@ -428,6 +468,8 @@ export type IVerge_Deserialize = {
   enable_tun_mode?: boolean | null
   network_rules?: NetworkRule_Deserialize[] | null
   application_links?: { [key in string]: string | null }
+  routing_defaults?: RoutingDefaults | null
+  app_region_overrides?: { [key in string]: AppRegionClass }
   enable_auto_launch?: boolean | null
   enable_silent_start?: boolean | null
   enable_system_proxy?: boolean | null
@@ -520,6 +562,8 @@ export type IVerge_Serialize = {
   enable_tun_mode: boolean | null
   network_rules?: NetworkRule_Serialize[] | null
   application_links?: { [key in string]: string | null }
+  routing_defaults?: RoutingDefaults | null
+  app_region_overrides?: { [key in string]: AppRegionClass }
   enable_auto_launch: boolean | null
   enable_silent_start: boolean | null
   enable_system_proxy: boolean | null
@@ -600,6 +644,7 @@ export type InstalledApplication_Deserialize = {
   backgroundService?: boolean
   installRoot?: string | null
   serviceRoots?: string[]
+  bundleId?: string | null
 }
 
 export type InstalledApplication_Serialize = {
@@ -610,6 +655,7 @@ export type InstalledApplication_Serialize = {
   backgroundService?: boolean
   installRoot?: string | null
   serviceRoots?: string[]
+  bundleId?: string | null
 }
 
 export type InterfaceAddress =
@@ -668,6 +714,10 @@ export type NetworkRoutesView_Deserialize = {
   application_links: { [key in string]: string | null }
   adapters: RouteAdapter[]
   smart_candidates: SmartCandidate[]
+  routing_defaults: RoutingDefaults
+  app_region_overrides: { [key in string]: AppRegionClass }
+  presets: RoutingPresetsSnapshot
+  resolved_smart_rules: { [key in string]: ResolvedSmartRoute_Deserialize }
 }
 
 export type NetworkRoutesView_Serialize = {
@@ -679,20 +729,40 @@ export type NetworkRoutesView_Serialize = {
   application_links: { [key in string]: string | null }
   adapters: RouteAdapter[]
   smart_candidates: SmartCandidate[]
+  routing_defaults: RoutingDefaults
+  app_region_overrides: { [key in string]: AppRegionClass }
+  presets: RoutingPresetsSnapshot
+  resolved_smart_rules: { [key in string]: ResolvedSmartRoute_Serialize }
 }
 
 export type NetworkRule = NetworkRule_Serialize | NetworkRule_Deserialize
 
+export type NetworkRuleMutation =
+  | NetworkRuleMutation_Serialize
+  | NetworkRuleMutation_Deserialize
+
+export type NetworkRuleMutation_Deserialize = {
+  selector: NetworkSelector
+  target: NetworkTarget_Deserialize | null
+  fallbacks: NetworkTarget_Deserialize[] | null
+}
+
+export type NetworkRuleMutation_Serialize = {
+  selector: NetworkSelector
+  target: NetworkTarget_Serialize | null
+  fallbacks: NetworkTarget_Serialize[] | null
+}
+
 export type NetworkRule_Deserialize = {
   selector: NetworkSelector
-  target: NetworkTarget
-  fallbacks?: NetworkTarget[] | null
+  target: NetworkTarget_Deserialize
+  fallbacks?: NetworkTarget_Deserialize[] | null
 }
 
 export type NetworkRule_Serialize = {
   selector: NetworkSelector
-  target: NetworkTarget
-  fallbacks?: NetworkTarget[] | null
+  target: NetworkTarget_Serialize
+  fallbacks?: NetworkTarget_Serialize[] | null
 }
 
 export type NetworkSelector =
@@ -707,12 +777,21 @@ export type NetworkSelector =
       }
     }
 
-export type NetworkTarget =
-  | { kind: 'direct' }
-  | { kind: 'subscription' }
+export type NetworkTarget = NetworkTarget_Serialize | NetworkTarget_Deserialize
+
+export type NetworkTarget_Deserialize =
+  | ({ kind: 'direct' } & { value?: never })
+  | ({ kind: 'subscription' } & { value?: never })
   | { kind: 'proxy'; value: string }
   | { kind: 'adapter'; value: string }
-  | { kind: 'smart'; value: SmartRoute }
+  | { kind: 'smart'; value: SmartRoute_Deserialize }
+
+export type NetworkTarget_Serialize =
+  | ({ kind: 'direct' } & { value?: never })
+  | ({ kind: 'subscription' } & { value?: never })
+  | { kind: 'proxy'; value: string }
+  | { kind: 'adapter'; value: string }
+  | { kind: 'smart'; value: SmartRoute_Serialize }
 
 export type NoticeStatus =
   | 'info'
@@ -1071,12 +1150,47 @@ export type ProxyViewV1_Serialize = {
   providers: ProxyProviderView_Serialize[]
 }
 
+export type ResolvedSmartRoute =
+  | ResolvedSmartRoute_Serialize
+  | ResolvedSmartRoute_Deserialize
+
+export type ResolvedSmartRoute_Deserialize = {
+  effective: SmartRoute_Deserialize | null
+  fallbackFrom: string | null
+  candidateCount: number
+}
+
+export type ResolvedSmartRoute_Serialize = {
+  effective: SmartRoute_Serialize | null
+  fallbackFrom: string | null
+  candidateCount: number
+}
+
 export type RouteAdapter = {
   id: string
   name: string
   online: boolean
   clashTunnel: boolean
   physical: boolean
+}
+
+export type RoutingDefaults = {
+  defaultSmartRegion?: string
+  defaultSmartProbe?: SmartProbe
+  autoAiProbe?: boolean
+  defaultAiRegion?: string
+  smartRegionFallback?: boolean
+  presetDomesticAppsDirect?: boolean
+  presetDomesticWebsitesDirect?: boolean
+  presetAiSmart?: boolean
+  presetOverseasIndependentSmart?: boolean
+  systemBackgroundDefault?: SystemDefaultPolicy
+  autoCloseTargetConnections?: boolean
+}
+
+export type RoutingPresetsSnapshot = {
+  apps: AppPresetInfo[]
+  sites: SiteServicePresetInfo[]
 }
 
 export type RunStateView = {
@@ -1152,6 +1266,14 @@ export type SidecarFailureSnapshot = {
   detail: string | null
 }
 
+export type SiteServicePresetInfo = {
+  id: string
+  name: string
+  regionClass: AppRegionClass
+  domains: string[]
+  probeHint: SmartProbe | null
+}
+
 export type SmartCandidate = {
   name: string
   region: string | null
@@ -1160,10 +1282,21 @@ export type SmartCandidate = {
 
 export type SmartProbe = 'web' | 'chatgpt' | 'claude' | 'gemini' | 'website'
 
-export type SmartRoute = {
+export type SmartRoute = SmartRoute_Serialize | SmartRoute_Deserialize
+
+export type SmartRoute_Deserialize = {
   region: string
   probe: SmartProbe
+  allowFallback?: boolean
 }
+
+export type SmartRoute_Serialize = {
+  region: string
+  probe: SmartProbe
+  allowFallback?: boolean
+}
+
+export type SystemDefaultPolicy = 'direct' | 'subscription'
 
 export type SystemInfo = {
   system_name: string

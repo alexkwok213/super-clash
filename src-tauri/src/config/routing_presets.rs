@@ -25,7 +25,6 @@ pub(crate) struct SiteServicePreset {
     pub domains: &'static [&'static str],
 }
 
-#[allow(dead_code, reason = "Task 4 exposes presets snapshot through NetworkRoutesView")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppPresetInfo {
@@ -37,7 +36,6 @@ pub(crate) struct AppPresetInfo {
     pub exe_names: Vec<String>,
 }
 
-#[allow(dead_code, reason = "Task 4 exposes presets snapshot through NetworkRoutesView")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SiteServicePresetInfo {
@@ -48,7 +46,6 @@ pub(crate) struct SiteServicePresetInfo {
     pub probe_hint: Option<SmartProbe>,
 }
 
-#[allow(dead_code, reason = "Task 4 exposes presets snapshot through NetworkRoutesView")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RoutingPresetsSnapshot {
@@ -713,7 +710,6 @@ pub(crate) static SITE_SERVICE_PRESETS: &[SiteServicePreset] = &[
     },
 ];
 
-#[allow(dead_code, reason = "Task 4 exposes presets snapshot through NetworkRoutesView")]
 pub(crate) fn presets_snapshot() -> RoutingPresetsSnapshot {
     RoutingPresetsSnapshot {
         apps: APP_PRESETS

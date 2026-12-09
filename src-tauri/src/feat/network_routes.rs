@@ -385,7 +385,6 @@ fn apply_app_region_override_key(
     config.app_region_overrides.clone()
 }
 
-#[allow(dead_code, reason = "Task 4 exposes via Tauri IPC")]
 pub(crate) async fn set_app_region_override(
     path: String,
     region: Option<AppRegionClass>,
@@ -406,7 +405,6 @@ fn clear_network_routing_overrides(config: &mut IVerge) {
     config.app_region_overrides.clear();
 }
 
-#[allow(dead_code, reason = "Task 4 exposes via Tauri IPC")]
 pub(crate) async fn reset_network_routing_overrides() -> Result<()> {
     update_network_config(clear_network_routing_overrides).await
 }
