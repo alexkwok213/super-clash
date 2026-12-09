@@ -152,6 +152,7 @@ const NON_PROXY_EXITS = new Set([
   'GLOBAL',
 ])
 
+const ADAPTER_EXIT_PREFIX = 'super-clash-adapter-'
 const HK_NODE_PATTERN = /香港|港岛|港島|hong[ -]?kong|🇭🇰|\bhkg?\b/i
 const HK_EXCLUDE_PATTERN = /排除香港|exclude\s*hk/i
 const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/
@@ -703,6 +704,12 @@ export function groupRowsByDimension(
   return sections
 }
 
+function connectionExitLine(conn: Connection): string | undefined {
+  return (conn.chains ?? []).find(
+    (line) => line !== '' && !isApplicationRouteGroup(line),
+  )
+}
+
 function isHkChainLine(
   line: string,
   candidateRegionMap: ReadonlyMap<string, string | null>,
@@ -741,25 +748,25 @@ export function detectRouteAnomalies(
     if (connections.length === 0) continue
 
     if (row.regionClass === 'domestic') {
-      const hasProxyExit = connections.some((conn) =>
-        (conn.chains ?? []).some(
-          (line) =>
-            line !== '' &&
-            !isApplicationRouteGroup(line) &&
-            !NON_PROXY_EXITS.has(line),
-        ),
-      )
+      const hasProxyExit = connections.some((conn) => {
+        const exit = connectionExitLine(conn)
+        return (
+          exit !== undefined &&
+          !NON_PROXY_EXITS.has(exit) &&
+          !exit.startsWith(ADAPTER_EXIT_PREFIX)
+        )
+      })
       if (hasProxyExit) domesticOnProxyRows.push(row)
     } else if (row.regionClass === 'ai') {
-      const hasHkExit = connections.some((conn) =>
-        (conn.chains ?? []).some(
-          (line) =>
-            line !== '' &&
-            !isApplicationRouteGroup(line) &&
-            !NON_PROXY_EXITS.has(line) &&
-            isHkChainLine(line, candidateRegionMap),
-        ),
-      )
+      const hasHkExit = connections.some((conn) => {
+        const exit = connectionExitLine(conn)
+        return (
+          exit !== undefined &&
+          !NON_PROXY_EXITS.has(exit) &&
+          !exit.startsWith(ADAPTER_EXIT_PREFIX) &&
+          isHkChainLine(exit, candidateRegionMap)
+        )
+      })
       if (hasHkExit) aiOnHkRows.push(row)
     }
   }

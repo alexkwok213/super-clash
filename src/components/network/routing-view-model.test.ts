@@ -621,6 +621,38 @@ describe('detectRouteAnomalies', () => {
         connections: [makeConnection('4', 'taobao.com', ['DIRECT', 'GLOBAL'])],
       },
       {
+        key: 'dom-sub-direct-group',
+        name: '百度',
+        regionClass: 'domestic',
+        connections: [
+          makeConnection('5', 'baidu.com', ['DIRECT', '🎯 全球直连']),
+        ],
+      },
+      {
+        key: 'dom-sub-reject-group',
+        name: '知乎',
+        regionClass: 'domestic',
+        connections: [
+          makeConnection('6', 'zhihu.com', ['REJECT', '🛑 广告拦截']),
+        ],
+      },
+      {
+        key: 'dom-adapter-exit',
+        name: '网易',
+        regionClass: 'domestic',
+        connections: [
+          makeConnection('7', '163.com', ['super-clash-adapter-eth0']),
+        ],
+      },
+      {
+        key: 'ai-us-under-hk-group',
+        name: 'ChatGPT',
+        regionClass: 'ai',
+        connections: [
+          makeConnection('8', 'chatgpt.com', ['🇺🇸 US-1', '🇭🇰 香港分组']),
+        ],
+      },
+      {
         key: 'ai-hk-regex',
         name: 'Gemini',
         regionClass: 'ai',
@@ -636,6 +668,42 @@ describe('detectRouteAnomalies', () => {
     expect(anomalies).toHaveLength(1)
     expect(anomalies[0]?.kind).toBe('ai-on-hk')
     expect(anomalies[0]?.rows.map((r) => r.key)).toEqual(['ai-hk-regex'])
+  })
+
+  it('still flags domestic proxy and AI HK leaf exits when nested under groups', () => {
+    const rows = [
+      {
+        key: 'dom-proxy-nested',
+        name: '快手',
+        regionClass: 'domestic',
+        connections: [
+          makeConnection('1', 'kuaishou.com', [
+            'super-clash-app-routes-kuaishou',
+            '🇮🇩 印尼',
+            'Proxy',
+          ]),
+        ],
+      },
+      {
+        key: 'ai-hk-nested',
+        name: 'Claude',
+        regionClass: 'ai',
+        connections: [
+          makeConnection('2', 'claude.ai', ['🇭🇰 香港 1', '🇺🇸 美国分组']),
+        ],
+      },
+    ] as any
+
+    const anomalies = detectRouteAnomalies(rows, [
+      { name: '🇮🇩 印尼', region: 'id', ai: true },
+      { name: '🇭🇰 香港 1', region: 'hk', ai: false },
+    ])
+    expect(anomalies.map((a) => a.kind)).toEqual([
+      'domestic-on-proxy',
+      'ai-on-hk',
+    ])
+    expect(anomalies[0]?.rows.map((r) => r.key)).toEqual(['dom-proxy-nested'])
+    expect(anomalies[1]?.rows.map((r) => r.key)).toEqual(['ai-hk-nested'])
   })
 })
 
