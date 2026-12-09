@@ -9,7 +9,7 @@ use std::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum SmartProbe {
+pub enum SmartProbe {
     Web,
     Chatgpt,
     Claude,
@@ -18,9 +18,20 @@ pub(crate) enum SmartProbe {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct SmartRoute {
     pub region: String,
     pub probe: SmartProbe,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_fallback: bool,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ResolvedSmartRoute {
+    pub effective: Option<SmartRoute>,
+    pub fallback_from: Option<String>,
+    pub candidate_count: usize,
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -167,6 +178,49 @@ impl SmartRoute {
     }
 }
 
+pub(crate) fn resolve_smart_route(
+    nodes: &[SmartCandidate],
+    route: &SmartRoute,
+    fallback_enabled: bool,
+) -> ResolvedSmartRoute {
+    let count_for = |candidate: &SmartRoute| nodes.iter().filter(|node| candidate.accepts(node)).count();
+    let primary_count = count_for(route);
+    if primary_count > 0 || !(route.allow_fallback && fallback_enabled) {
+        return ResolvedSmartRoute {
+            effective: Some(route.clone()),
+            fallback_from: None,
+            candidate_count: primary_count,
+        };
+    }
+
+    let fallbacks = match route.region.as_str() {
+        "any" => [None, None],
+        "noHk" => [Some("any"), None],
+        _ => [Some("noHk"), Some("any")],
+    };
+    for region in fallbacks.into_iter().flatten() {
+        let candidate = SmartRoute {
+            region: region.into(),
+            probe: route.probe,
+            allow_fallback: route.allow_fallback,
+        };
+        let count = count_for(&candidate);
+        if count > 0 {
+            return ResolvedSmartRoute {
+                effective: Some(candidate),
+                fallback_from: Some(route.region.clone()),
+                candidate_count: count,
+            };
+        }
+    }
+
+    ResolvedSmartRoute {
+        effective: None,
+        fallback_from: Some(route.region.clone()),
+        candidate_count: 0,
+    }
+}
+
 pub(crate) fn expand(config: &mut Mapping, rules: &[NetworkRule], profile: Option<&str>) -> Vec<NetworkRule> {
     let nodes = candidates(config);
     let mut names: HashSet<_> = ["proxies", "proxy-groups"]
@@ -310,6 +364,7 @@ proxy-groups:
                     SmartRoute {
                         region: region.into(),
                         probe,
+                        allow_fallback: false,
                     }
                     .accepts(n)
                 })
@@ -356,6 +411,7 @@ proxy-groups:
             target: NetworkTarget::Smart(SmartRoute {
                 region: "us".into(),
                 probe: SmartProbe::Web,
+                allow_fallback: false,
             }),
             fallbacks: None,
         }];
@@ -381,6 +437,7 @@ proxy-groups:
             target: NetworkTarget::Smart(SmartRoute {
                 region: "any".into(),
                 probe,
+                allow_fallback: false,
             }),
             fallbacks: None,
         };
@@ -395,5 +452,45 @@ proxy-groups:
         assert_eq!(groups[4]["url"], "https://example.com/");
         assert_ne!(mapped[0].target, mapped[1].target);
         assert_eq!(mapped[0].selector, rules[0].selector);
+    }
+
+    #[test]
+    fn allow_fallback_degrades_missing_region_and_keeps_strict_routes_locked() {
+        // Nodes containing only HK and SG (no US)
+        let nodes = candidates(
+            &serde_yaml_ng::from_str::<Mapping>(
+                "proxies:\n  - {name: '🇭🇰 HK1', type: http}\n  - {name: '🇸🇬 SG1', type: http}\n",
+            )
+            .unwrap(),
+        );
+        let fallback_route = SmartRoute {
+            region: "us".into(),
+            probe: SmartProbe::Chatgpt,
+            allow_fallback: true,
+        };
+        let res = resolve_smart_route(&nodes, &fallback_route, true);
+        assert_eq!(res.effective.as_ref().map(|r| r.region.as_str()), Some("noHk"));
+        assert_eq!(res.fallback_from.as_deref(), Some("us"));
+        assert_eq!(res.candidate_count, 1);
+
+        // HK-only pool degrades us -> noHk (0) -> any (1)
+        let hk_only =
+            candidates(&serde_yaml_ng::from_str::<Mapping>("proxies:\n  - {name: '🇭🇰 HK1', type: http}\n").unwrap());
+        let res_any = resolve_smart_route(&hk_only, &fallback_route, true);
+        assert_eq!(res_any.effective.as_ref().map(|r| r.region.as_str()), Some("any"));
+
+        // Empty pool returns effective: None (never REJECT for fallback-allowed routes)
+        let res_empty = resolve_smart_route(&[], &fallback_route, true);
+        assert!(res_empty.effective.is_none());
+
+        // Strict route (allow_fallback = false) never degrades
+        let strict_route = SmartRoute {
+            region: "us".into(),
+            probe: SmartProbe::Chatgpt,
+            allow_fallback: false,
+        };
+        let res_strict = resolve_smart_route(&nodes, &strict_route, true);
+        assert_eq!(res_strict.effective.as_ref().map(|r| r.region.as_str()), Some("us"));
+        assert_eq!(res_strict.candidate_count, 0);
     }
 }

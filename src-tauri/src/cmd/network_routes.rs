@@ -30,7 +30,11 @@ mod tests {
         const MISSING: &str = "/System/Applications/Super Clash Missing Icon Fixture.app";
 
         let apps = list_installed_applications().await.unwrap();
-        assert!(apps.iter().any(|app| app.path == TERMINAL));
+        let terminal_app = apps
+            .iter()
+            .find(|app| app.path == TERMINAL)
+            .expect("Terminal.app should be listed in installed applications");
+        assert_eq!(terminal_app.bundle_id.as_deref(), Some("com.apple.Terminal"));
 
         let icons = read_process_icons(vec![TERMINAL.into(), TEXT_EDIT.into(), MISSING.into()])
             .await

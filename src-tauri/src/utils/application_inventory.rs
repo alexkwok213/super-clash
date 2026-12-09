@@ -23,6 +23,8 @@ pub(crate) struct InstalledApplication {
     pub install_root: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub service_roots: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bundle_id: Option<String>,
 }
 
 pub(crate) async fn installed_applications(include_icons: bool) -> anyhow::Result<Vec<InstalledApplication>> {

@@ -47,7 +47,9 @@ pub(super) fn installed_applications(include_icons: bool) -> Vec<InstalledApplic
             .filter_map(|path| {
                 let path = path.to_str()?;
                 let native_path = NSString::from_str(path);
-                NSBundle::bundleWithPath(&native_path)?.executablePath()?;
+                let bundle = NSBundle::bundleWithPath(&native_path)?;
+                bundle.executablePath()?;
+                let bundle_id = bundle.bundleIdentifier().map(|id| id.to_string());
                 let name = files.displayNameAtPath(&native_path).to_string();
                 Some(InstalledApplication {
                     name: name.strip_suffix(".app").unwrap_or(&name).to_owned(),
@@ -56,6 +58,7 @@ pub(super) fn installed_applications(include_icons: bool) -> Vec<InstalledApplic
                         .as_deref()
                         .and_then(|workspace| icon_png(workspace, &native_path)),
                     system: path.starts_with("/System/"),
+                    bundle_id,
                     ..Default::default()
                 })
             })
@@ -171,6 +174,7 @@ pub(super) fn running_applications() -> RunningApplications {
                     name: name.clone(),
                     path: path.clone(),
                     system: path.starts_with("/System/"),
+                    bundle_id: app.bundleIdentifier().map(|id| id.to_string()),
                     ..Default::default()
                 });
             }

@@ -129,6 +129,8 @@ verge_registry! {
     enable_external_controller => [RestartCore];
     network_rules => NoEffect;
     application_links => NoEffect;
+    routing_defaults => [ClashConfig];
+    app_region_overrides => NoEffect;
 }
 
 pub(super) fn clash_effects(patch: &serde_yaml_ng::Mapping) -> Effects {
@@ -175,7 +177,7 @@ mod tests {
     fn representative_verge_patches_map_to_frozen_effects() {
         assert_eq!(verge_effects(&IVerge::default()), Effects::new());
 
-        let cases: [(IVerge, &[Effect]); 9] = [
+        let cases: [(IVerge, &[Effect]); 11] = [
             (
                 verge_patch(|p| p.verge_mixed_port = Some(27899)),
                 &[Effect::RestartCore],
@@ -214,6 +216,17 @@ mod tests {
                 &[Effect::TrayClick],
             ),
             (verge_patch(|p| p.theme_mode = Some("dark".into())), &[]),
+            (
+                verge_patch(|p| p.routing_defaults = Some(crate::config::RoutingDefaults::default())),
+                &[Effect::ClashConfig],
+            ),
+            (
+                verge_patch(|p| {
+                    p.app_region_overrides
+                        .insert("com.example.app".into(), crate::config::AppRegionClass::Domestic);
+                }),
+                &[],
+            ),
         ];
         for (patch, expected) in cases {
             assert_eq!(

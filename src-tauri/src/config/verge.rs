@@ -10,6 +10,58 @@ use log::LevelFilter;
 use serde::{Deserialize, Serialize};
 use smartstring::alias::String;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum AppRegionClass {
+    Domestic,
+    Ai,
+    Overseas,
+    Browser,
+    LocalTool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SystemDefaultPolicy {
+    #[default]
+    Direct,
+    Subscription,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct RoutingDefaults {
+    pub default_smart_region: std::string::String,
+    pub default_smart_probe: super::smart_routes::SmartProbe,
+    pub auto_ai_probe: bool,
+    pub default_ai_region: std::string::String,
+    pub smart_region_fallback: bool,
+    pub preset_domestic_apps_direct: bool,
+    pub preset_domestic_websites_direct: bool,
+    pub preset_ai_smart: bool,
+    pub preset_overseas_independent_smart: bool,
+    pub system_background_default: SystemDefaultPolicy,
+    pub auto_close_target_connections: bool,
+}
+
+impl Default for RoutingDefaults {
+    fn default() -> Self {
+        Self {
+            default_smart_region: "us".into(),
+            default_smart_probe: super::smart_routes::SmartProbe::Web,
+            auto_ai_probe: true,
+            default_ai_region: "us".into(),
+            smart_region_fallback: true,
+            preset_domestic_apps_direct: true,
+            preset_domestic_websites_direct: true,
+            preset_ai_smart: true,
+            preset_overseas_independent_smart: false,
+            system_background_default: SystemDefaultPolicy::Direct,
+            auto_close_target_connections: true,
+        }
+    }
+}
+
 /// ### `verge.yaml` schema
 #[derive(Default, Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(default)]
@@ -83,6 +135,10 @@ pub struct IVerge {
     pub(crate) network_rules: Option<Vec<super::network_routes::NetworkRule>>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) application_links: crate::utils::application_inventory::ApplicationLinks,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub routing_defaults: Option<RoutingDefaults>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub app_region_overrides: std::collections::BTreeMap<std::string::String, AppRegionClass>,
 
     pub enable_auto_launch: Option<bool>,
 
@@ -530,6 +586,7 @@ impl IVerge {
         patch!(enable_dns_settings);
         patch!(home_cards);
         patch!(enable_external_controller);
+        patch!(routing_defaults);
     }
 
     pub fn get_log_level(&self) -> LevelFilter {
@@ -546,5 +603,50 @@ impl IVerge {
         } else {
             LevelFilter::Info
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test fixtures and assertions fail by panicking")]
+mod tests {
+    use super::*;
+    use crate::config::smart_routes::SmartProbe;
+
+    #[test]
+    fn routing_defaults_defaults_serde_and_patch_compatibility() {
+        let defaults = RoutingDefaults::default();
+        assert_eq!(defaults.default_smart_region, "us");
+        assert_eq!(defaults.default_smart_probe, SmartProbe::Web);
+        assert!(defaults.auto_ai_probe);
+        assert_eq!(defaults.default_ai_region, "us");
+        assert!(defaults.smart_region_fallback);
+        assert!(defaults.preset_domestic_apps_direct);
+        assert!(defaults.preset_domestic_websites_direct);
+        assert!(defaults.preset_ai_smart);
+        assert!(!defaults.preset_overseas_independent_smart);
+        assert_eq!(defaults.system_background_default, SystemDefaultPolicy::Direct);
+        assert!(defaults.auto_close_target_connections);
+
+        // Legacy verge.yaml without routing_defaults or app_region_overrides
+        let legacy: IVerge = serde_yaml_ng::from_str("language: zh\n").unwrap();
+        assert!(legacy.routing_defaults.is_none());
+        assert!(legacy.app_region_overrides.is_empty());
+
+        // Partial camelCase payload fills missing fields from Default
+        let partial: RoutingDefaults = serde_json::from_str(r#"{"defaultSmartRegion":"jp"}"#).unwrap();
+        assert_eq!(partial.default_smart_region, "jp");
+        assert_eq!(partial.default_ai_region, "us");
+        assert_eq!(partial.system_background_default, SystemDefaultPolicy::Direct);
+
+        let mut base = IVerge::default();
+        base.patch_config(&IVerge {
+            routing_defaults: Some(partial.clone()),
+            ..IVerge::default()
+        });
+        assert_eq!(base.routing_defaults, Some(partial.clone()));
+
+        // Patch without routing_defaults preserves existing value
+        base.patch_config(&IVerge::default());
+        assert_eq!(base.routing_defaults, Some(partial));
     }
 }
