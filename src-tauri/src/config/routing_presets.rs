@@ -779,6 +779,13 @@ pub(crate) fn match_app_preset(app: &InstalledApplication) -> Option<&'static Ap
         .find(|preset| preset.exe_names.iter().any(|name| name.eq_ignore_ascii_case(file_name)))
 }
 
+fn sanitize_app_probe(probe: SmartProbe) -> SmartProbe {
+    match probe {
+        SmartProbe::Website => SmartProbe::Web,
+        other => other,
+    }
+}
+
 pub(crate) fn resolve_app_preset_target(
     region: AppRegionClass,
     probe_hint: Option<SmartProbe>,
@@ -796,14 +803,14 @@ pub(crate) fn resolve_app_preset_target(
             };
             NetworkTarget::Smart(SmartRoute {
                 region: defaults.default_ai_region.clone(),
-                probe,
+                probe: sanitize_app_probe(probe),
                 allow_fallback: true,
             })
         }),
         AppRegionClass::Overseas => defaults.preset_overseas_independent_smart.then(|| {
             NetworkTarget::Smart(SmartRoute {
                 region: defaults.default_smart_region.clone(),
-                probe: defaults.default_smart_probe,
+                probe: sanitize_app_probe(defaults.default_smart_probe),
                 allow_fallback: true,
             })
         }),
@@ -990,6 +997,61 @@ mod tests {
             !overseas2
                 .iter()
                 .any(|r| r.selector == NetworkSelector::Website("chatgpt.com".into()))
+        );
+    }
+
+    #[test]
+    fn resolve_app_preset_target_normalizes_website_probe_to_web() {
+        let defaults = RoutingDefaults {
+            auto_ai_probe: true,
+            default_smart_probe: SmartProbe::Website,
+            preset_overseas_independent_smart: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_app_preset_target(AppRegionClass::Overseas, None, &defaults),
+            Some(NetworkTarget::Smart(SmartRoute {
+                region: "us".into(),
+                probe: SmartProbe::Web,
+                allow_fallback: true,
+            }))
+        );
+        assert_eq!(
+            resolve_app_preset_target(AppRegionClass::Ai, None, &defaults),
+            Some(NetworkTarget::Smart(SmartRoute {
+                region: "us".into(),
+                probe: SmartProbe::Web,
+                allow_fallback: true,
+            }))
+        );
+        assert_eq!(
+            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Website), &defaults),
+            Some(NetworkTarget::Smart(SmartRoute {
+                region: "us".into(),
+                probe: SmartProbe::Web,
+                allow_fallback: true,
+            }))
+        );
+        assert_eq!(
+            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Claude), &defaults),
+            Some(NetworkTarget::Smart(SmartRoute {
+                region: "us".into(),
+                probe: SmartProbe::Claude,
+                allow_fallback: true,
+            }))
+        );
+
+        let manual_probe = RoutingDefaults {
+            auto_ai_probe: false,
+            ..defaults
+        };
+        assert_eq!(
+            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Claude), &manual_probe),
+            Some(NetworkTarget::Smart(SmartRoute {
+                region: "us".into(),
+                probe: SmartProbe::Web,
+                allow_fallback: true,
+            }))
         );
     }
 }

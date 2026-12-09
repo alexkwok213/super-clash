@@ -1416,6 +1416,64 @@ mod tests {
     }
 
     #[test]
+    fn website_default_smart_probe_sanitizes_app_rules_without_reject() {
+        use super::super::smart_routes::SmartProbe;
+        use super::super::verge::{AppRegionClass, RoutingDefaults};
+        use crate::utils::application_inventory::InstalledApplication;
+
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
+        )
+        .unwrap();
+        let installed = vec![
+            InstalledApplication {
+                name: "Claude".into(),
+                path: "/Applications/Claude.app".into(),
+                bundle_id: Some("com.anthropic.claudefordesktop".into()),
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "Telegram".into(),
+                path: "/Applications/Telegram.app".into(),
+                bundle_id: Some("ru.keepcoder.Telegram".into()),
+                ..Default::default()
+            },
+            InstalledApplication {
+                name: "CustomAI".into(),
+                path: "/Applications/CustomAI.app".into(),
+                ..Default::default()
+            },
+        ];
+        let overrides = BTreeMap::from([(application_key("/Applications/CustomAI.app"), AppRegionClass::Ai)]);
+        let defaults = RoutingDefaults {
+            auto_ai_probe: false,
+            default_smart_probe: SmartProbe::Website,
+            preset_overseas_independent_smart: true,
+            ..Default::default()
+        };
+        compile_layered_rules(&mut config, &[], &[], &installed, &defaults, &overrides, None);
+        let out: Vec<&str> = config["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(!out.iter().any(|r| r.ends_with(",REJECT")));
+        assert!(
+            out.iter()
+                .any(|r| r.contains("Claude") && r.contains("Smart · Web · US only"))
+        );
+        assert!(
+            out.iter()
+                .any(|r| r.contains("Telegram") && r.contains("Smart · Web · US only"))
+        );
+        assert!(
+            out.iter()
+                .any(|r| r.contains("CustomAI") && r.contains("Smart · Web · US only"))
+        );
+    }
+
+    #[test]
     fn l5_subscription_exclusion_escapes_special_chars_and_omits_not_when_empty() {
         use super::super::verge::RoutingDefaults;
 
