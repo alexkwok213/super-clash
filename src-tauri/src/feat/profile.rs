@@ -38,6 +38,25 @@ async fn record_switched_node(group_name: &str, proxy_name: &str) {
     }
 }
 
+async fn sync_group_smart_selection(group_name: &str, proxy_name: &str) {
+    if let Some(uid) = Config::profiles().await.latest_arc().current.clone()
+        && let Err(error) = crate::feat::network_routes::sync_group_smart_selection(
+            uid.as_str().to_owned(),
+            group_name.to_owned(),
+            proxy_name.to_owned(),
+        )
+        .await
+    {
+        logging!(
+            debug,
+            Type::Config,
+            "未能同步代理组智能选线规则: {} -> {}, 错误: {error:#}",
+            group_name,
+            proxy_name
+        );
+    }
+}
+
 pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
     match handle::Handle::mihomo()
         .select_node_for_group(group_name, proxy_name)
@@ -45,6 +64,7 @@ pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
     {
         Ok(_) => {
             record_switched_node(group_name, proxy_name).await;
+            sync_group_smart_selection(group_name, proxy_name).await;
             announce(Refresh::Proxies);
             let _ = tray::Tray::global().update_menu().await;
             return;
@@ -61,6 +81,7 @@ pub async fn switch_proxy_node(group_name: &str, proxy_name: &str) {
         Ok(_) => {
             logging!(info, Type::Tray, "代理切换回退成功: {} -> {}", group_name, proxy_name);
             record_switched_node(group_name, proxy_name).await;
+            sync_group_smart_selection(group_name, proxy_name).await;
             let _ = tray::Tray::global().update_menu().await;
         }
         Err(err) => {

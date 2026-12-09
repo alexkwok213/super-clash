@@ -1,24 +1,39 @@
 use crate::{
     config::{
-        Config, IVerge,
+        AppRegionClass, Config, IVerge,
         network_routes::{
             NetworkRule, NetworkSelector, NetworkTarget, RouteAdapter, inherited_rules, list_route_adapters,
         },
+        smart_routes::{self, SmartProbe, SmartRoute},
         snapshot::{capture_files, restore_files},
     },
     constants::files,
     core::{CoreManager, handle::Handle, manager::RunningMode, proxy_control},
     utils::{
         application_inventory::{
-            ApplicationLinks, application_catalog, application_key, replace_directory, running_applications,
+            ApplicationLinks, application_catalog, application_key, macos_application_bundle, replace_directory,
+            running_applications,
         },
         dirs,
     },
 };
 use anyhow::{Result, ensure};
 use clash_verge_draft::DraftTransaction;
-use std::time::Duration;
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashSet},
+    time::Duration,
+};
+use tauri_plugin_mihomo::models::Connection;
 use tokio::sync::MutexGuard;
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NetworkRuleMutation {
+    pub selector: NetworkSelector,
+    pub target: Option<NetworkTarget>,
+    pub fallbacks: Option<Vec<NetworkTarget>>,
+}
 
 pub(crate) async fn set_network_rule(
     selector: NetworkSelector,
@@ -33,82 +48,420 @@ pub(crate) async fn set_network_rules(
     target: Option<NetworkTarget>,
     fallbacks: Option<Vec<NetworkTarget>>,
 ) -> Result<Vec<NetworkRule>> {
-    let selectors = selectors
+    let mutations = selectors
         .into_iter()
-        .map(NetworkSelector::normalized)
-        .collect::<Result<Vec<_>>>()?;
-    ensure!(
-        fallbacks.is_none()
-            || selectors.iter().all(|selector| matches!(
-                selector,
-                NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_)
-            )),
-        "Only applications support ordered fallback routes"
-    );
-    if selectors
-        .iter()
-        .any(|selector| matches!(selector, NetworkSelector::Group { .. }))
-    {
-        ensure!(
-            matches!(target, None | Some(NetworkTarget::Smart(_))),
-            "Groups only accept automatic routing"
-        );
-    }
-    if let Some(NetworkTarget::Smart(policy)) = target.as_ref() {
-        ensure!(fallbacks.is_none(), "Automatic routes cannot have fallback routes");
-        ensure!(
-            matches!(policy.region.as_str(), "any" | "noHk")
-                || (policy.region.len() == 2 && policy.region.bytes().all(|b| b.is_ascii_lowercase())),
-            "Select a valid region"
-        );
-        if policy.probe == crate::config::smart_routes::SmartProbe::Website {
+        .map(|selector| NetworkRuleMutation {
+            selector,
+            target: target.clone(),
+            fallbacks: fallbacks.clone(),
+        })
+        .collect();
+    set_network_rules_batch(mutations).await
+}
+
+fn validate_and_normalize_mutations(mutations: Vec<NetworkRuleMutation>) -> Result<Vec<NetworkRuleMutation>> {
+    mutations
+        .into_iter()
+        .map(|mutation| {
+            let selector = mutation.selector.normalized()?;
             ensure!(
-                selectors
-                    .iter()
-                    .all(|selector| matches!(selector, NetworkSelector::Website(domain) if domain.contains('.'))),
-                "Select a website domain to test"
+                mutation.fallbacks.is_none()
+                    || matches!(
+                        selector,
+                        NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_)
+                    ),
+                "Only applications support ordered fallback routes"
             );
+            if matches!(selector, NetworkSelector::Group { .. }) {
+                ensure!(
+                    matches!(mutation.target, None | Some(NetworkTarget::Smart(_))),
+                    "Groups only accept automatic routing"
+                );
+            }
+            if let Some(NetworkTarget::Smart(policy)) = mutation.target.as_ref() {
+                ensure!(
+                    mutation.fallbacks.is_none(),
+                    "Automatic routes cannot have fallback routes"
+                );
+                ensure!(
+                    matches!(policy.region.as_str(), "any" | "noHk")
+                        || (policy.region.len() == 2 && policy.region.bytes().all(|b| b.is_ascii_lowercase())),
+                    "Select a valid region"
+                );
+                if policy.probe == SmartProbe::Website {
+                    ensure!(
+                        matches!(&selector, NetworkSelector::Website(domain) if domain.contains('.')),
+                        "Select a website domain to test"
+                    );
+                }
+            }
+            ensure!(
+                !mutation
+                    .fallbacks
+                    .iter()
+                    .flatten()
+                    .any(|t| matches!(t, NetworkTarget::Smart(_))),
+                "Automatic routes cannot be used as fallbacks"
+            );
+            Ok(NetworkRuleMutation {
+                selector,
+                target: mutation.target,
+                fallbacks: mutation.fallbacks,
+            })
+        })
+        .collect()
+}
+
+fn selector_identity(selector: &NetworkSelector, aliases: &BTreeMap<String, String>) -> NetworkSelector {
+    if aliases.is_empty() {
+        return selector.clone();
+    }
+    match selector {
+        NetworkSelector::Application(path) => NetworkSelector::Application(replace_directory(path, aliases)),
+        NetworkSelector::ApplicationGroup(path) => NetworkSelector::ApplicationGroup(replace_directory(path, aliases)),
+        _ => selector.clone(),
+    }
+}
+
+fn apply_rule_mutations(
+    config: &mut IVerge,
+    mutations: &[NetworkRuleMutation],
+    aliases: &BTreeMap<String, String>,
+) -> Vec<NetworkRule> {
+    let rules = config.network_rules.get_or_insert_default();
+    for mutation in mutations {
+        let key = selector_identity(&mutation.selector, aliases);
+        rules.retain(|rule| !selector_identity(&rule.selector, aliases).matches(&key));
+        if let Some(target) = &mutation.target {
+            rules.push(NetworkRule {
+                selector: mutation.selector.clone(),
+                target: target.clone(),
+                fallbacks: mutation.fallbacks.clone(),
+            });
         }
     }
-    ensure!(
-        !fallbacks.iter().flatten().any(|t| matches!(t, NetworkTarget::Smart(_))),
-        "Automatic routes cannot be used as fallbacks"
-    );
-    let catalog = if selectors.iter().any(|selector| {
-        matches!(
-            selector,
-            NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_)
-        )
-    }) {
+    rules.clone()
+}
+
+pub(crate) async fn set_network_rules_batch(mutations: Vec<NetworkRuleMutation>) -> Result<Vec<NetworkRule>> {
+    let mutations = validate_and_normalize_mutations(mutations)?;
+    if mutations.is_empty() {
+        return Ok(Config::verge()
+            .await
+            .latest_arc()
+            .network_rules
+            .clone()
+            .unwrap_or_default());
+    }
+
+    let needs_catalog = cfg!(windows)
+        && mutations.iter().any(|m| {
+            matches!(
+                m.selector,
+                NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_)
+            )
+        });
+    let catalog = if needs_catalog {
         application_catalog().await.ok()
     } else {
         None
     };
-    let identity = |selector: &NetworkSelector| match (&catalog, selector) {
-        (Some(catalog), NetworkSelector::Application(path)) => {
-            NetworkSelector::Application(replace_directory(path, &catalog.path_aliases))
-        }
-        (Some(catalog), NetworkSelector::ApplicationGroup(path)) => {
-            NetworkSelector::ApplicationGroup(replace_directory(path, &catalog.path_aliases))
-        }
-        _ => selector.clone(),
-    };
-    update_network_config(|config| {
-        let rules = config.network_rules.get_or_insert_default();
-        for selector in selectors {
-            let key = identity(&selector);
-            rules.retain(|rule| !identity(&rule.selector).matches(&key));
-            if let Some(target) = &target {
-                rules.push(NetworkRule {
-                    selector,
-                    target: target.clone(),
-                    fallbacks: fallbacks.clone(),
-                });
+    let empty_aliases = BTreeMap::new();
+    let aliases = catalog.as_ref().map_or(&empty_aliases, |c| &c.path_aliases);
+
+    let mutated_selectors: Vec<NetworkSelector> = mutations.iter().map(|m| m.selector.clone()).collect();
+    let mut group_targets: Vec<(String, String, SmartRoute)> = Vec::new();
+    for mutation in &mutations {
+        if let NetworkSelector::Group { profile, name } = &mutation.selector {
+            group_targets.retain(|(p, n, _)| !(p == profile && n == name));
+            if let Some(NetworkTarget::Smart(route)) = &mutation.target {
+                group_targets.push((profile.clone(), name.clone(), route.clone()));
             }
         }
-        rules.clone()
-    })
-    .await
+    }
+
+    let saved = update_network_config(|config| apply_rule_mutations(config, &mutations, aliases)).await?;
+
+    if !group_targets.is_empty() {
+        sync_mutated_group_selections(&group_targets).await;
+    }
+
+    let auto_close = Config::verge()
+        .await
+        .data_arc()
+        .routing_defaults
+        .as_ref()
+        .is_none_or(|defaults| defaults.auto_close_target_connections);
+    if auto_close && let Err(error) = close_connections_for_selectors(&mutated_selectors).await {
+        tracing::debug!(%error, "could not close target connections after route update");
+    }
+
+    Ok(saved)
+}
+
+async fn sync_mutated_group_selections(group_targets: &[(String, String, SmartRoute)]) {
+    let Some(current_uid) = Config::profiles().await.latest_arc().current.clone() else {
+        return;
+    };
+    let nodes = Config::runtime()
+        .await
+        .data_arc()
+        .config
+        .as_ref()
+        .map(smart_routes::candidates)
+        .unwrap_or_default();
+    let fallback_enabled = Config::verge()
+        .await
+        .data_arc()
+        .routing_defaults
+        .as_ref()
+        .is_none_or(|defaults| defaults.smart_region_fallback);
+    let active = !matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning);
+
+    let mut switched = false;
+    for (profile, group_name, route) in group_targets {
+        if profile != current_uid.as_str() {
+            continue;
+        }
+        let resolved = smart_routes::resolve_smart_route(&nodes, route, fallback_enabled);
+        let Some(effective) = resolved.effective else {
+            continue;
+        };
+        let target_node = if resolved.candidate_count == 0 {
+            "REJECT".to_owned()
+        } else {
+            smart_routes::smart_group_name(&effective)
+        };
+        if active {
+            if let Err(error) = Handle::mihomo().select_node_for_group(group_name, &target_node).await {
+                tracing::warn!(
+                    %error,
+                    group = %group_name,
+                    node = %target_node,
+                    "could not select smart group node after reload"
+                );
+            } else {
+                switched = true;
+            }
+        }
+        if let Err(error) = crate::config::profiles::record_selected_node(group_name, &target_node).await {
+            tracing::warn!(
+                %error,
+                group = %group_name,
+                node = %target_node,
+                "could not record smart group node selection"
+            );
+        }
+    }
+    if switched {
+        crate::core::notify::announce(crate::core::notify::Refresh::Proxies);
+        let _ = crate::core::tray::Tray::global().update_menu().await;
+    }
+}
+
+fn apply_group_smart_selection(config: &mut IVerge, profile: &str, group_name: &str, proxy_name: &str) -> bool {
+    if group_name == "GLOBAL" || profile.is_empty() || group_name.is_empty() {
+        return false;
+    }
+    let selector = NetworkSelector::Group {
+        profile: profile.to_owned(),
+        name: group_name.to_owned(),
+    };
+    let parsed = smart_routes::parse_smart_group_name(proxy_name);
+    match parsed {
+        Some(route) => {
+            let next_rule = NetworkRule {
+                selector: selector.clone(),
+                target: NetworkTarget::Smart(route),
+                fallbacks: None,
+            };
+            let rules = config.network_rules.get_or_insert_default();
+            if rules.iter().any(|rule| rule == &next_rule)
+                && rules.iter().filter(|rule| rule.selector == selector).count() == 1
+            {
+                return false;
+            }
+            rules.retain(|rule| rule.selector != selector);
+            rules.push(next_rule);
+            true
+        }
+        None => {
+            let Some(rules) = config.network_rules.as_mut() else {
+                return false;
+            };
+            let before = rules.len();
+            rules.retain(|rule| rule.selector != selector);
+            rules.len() != before
+        }
+    }
+}
+
+pub(crate) async fn sync_group_smart_selection(profile: String, group_name: String, proxy_name: String) -> Result<()> {
+    if group_name == "GLOBAL" || profile.is_empty() || group_name.is_empty() {
+        return Ok(());
+    }
+    let _write = Config::lock_config_write().await;
+    let verge = Config::verge().await;
+    let transaction = DraftTransaction::begin(vec![&verge])?;
+    let changed = verge.edit_draft(|config| apply_group_smart_selection(config, &profile, &group_name, &proxy_name));
+    if !changed {
+        return Ok(());
+    }
+    if let Err(error) = verge.latest_arc().save_file().await {
+        transaction.rollback();
+        return Err(error);
+    }
+    transaction.commit();
+    Handle::refresh_verge();
+    Ok(())
+}
+
+fn normalized_app_route_key(path: &str, aliases: &BTreeMap<String, String>) -> String {
+    let base = macos_application_bundle(path).unwrap_or(path).trim_end_matches('/');
+    application_key(&replace_directory(base, aliases))
+}
+
+fn normalized_override_key(path: String, aliases: &BTreeMap<String, String>) -> Result<String> {
+    let NetworkSelector::Application(normalized) = NetworkSelector::Application(path).normalized()? else {
+        unreachable!("application selector normalizes to Application");
+    };
+    Ok(normalized_app_route_key(&normalized, aliases))
+}
+
+fn apply_app_region_override_key(
+    config: &mut IVerge,
+    key: String,
+    region: Option<AppRegionClass>,
+) -> BTreeMap<String, AppRegionClass> {
+    match region {
+        Some(class) => {
+            config.app_region_overrides.insert(key, class);
+        }
+        None => {
+            config.app_region_overrides.remove(&key);
+        }
+    }
+    config.app_region_overrides.clone()
+}
+
+#[allow(dead_code, reason = "Task 4 exposes via Tauri IPC")]
+pub(crate) async fn set_app_region_override(
+    path: String,
+    region: Option<AppRegionClass>,
+) -> Result<BTreeMap<String, AppRegionClass>> {
+    let catalog = if cfg!(windows) {
+        application_catalog().await.ok()
+    } else {
+        None
+    };
+    let empty_aliases = BTreeMap::new();
+    let aliases = catalog.as_ref().map_or(&empty_aliases, |c| &c.path_aliases);
+    let key = normalized_override_key(path, aliases)?;
+    update_network_config(|config| apply_app_region_override_key(config, key, region)).await
+}
+
+fn clear_network_routing_overrides(config: &mut IVerge) {
+    config.network_rules = None;
+    config.app_region_overrides.clear();
+}
+
+#[allow(dead_code, reason = "Task 4 exposes via Tauri IPC")]
+pub(crate) async fn reset_network_routing_overrides() -> Result<()> {
+    update_network_config(clear_network_routing_overrides).await
+}
+
+fn host_matches_domain(raw_host: &str, domain: &str) -> bool {
+    let host = raw_host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    host == domain
+        || (host.len() > domain.len()
+            && host.ends_with(domain)
+            && host.as_bytes()[host.len() - domain.len() - 1] == b'.')
+}
+
+fn matching_connection_ids(
+    connections: &[Connection],
+    selectors: &[NetworkSelector],
+    aliases: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut app_keys = HashSet::new();
+    let mut domains = Vec::new();
+    for selector in selectors {
+        match selector {
+            NetworkSelector::Application(path) | NetworkSelector::ApplicationGroup(path) => {
+                app_keys.insert(normalized_app_route_key(path, aliases));
+            }
+            NetworkSelector::Website(domain) => {
+                let normalized = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+                if !normalized.is_empty() {
+                    domains.push(normalized);
+                }
+            }
+            NetworkSelector::Group { .. } => {}
+        }
+    }
+    if app_keys.is_empty() && domains.is_empty() {
+        return Vec::new();
+    }
+
+    connections
+        .iter()
+        .filter(|conn| {
+            let app_match = !app_keys.is_empty()
+                && !conn.metadata.process_path.is_empty()
+                && app_keys.contains(&normalized_app_route_key(&conn.metadata.process_path, aliases));
+            let domain_match = !domains.is_empty()
+                && domains.iter().any(|domain| {
+                    host_matches_domain(&conn.metadata.host, domain)
+                        || host_matches_domain(&conn.metadata.sniff_host, domain)
+                });
+            app_match || domain_match
+        })
+        .map(|conn| conn.id.clone())
+        .collect()
+}
+
+pub(crate) async fn close_connections_for_selectors(selectors: &[NetworkSelector]) -> Result<usize> {
+    if !selectors.iter().any(|selector| {
+        matches!(
+            selector,
+            NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_) | NetworkSelector::Website(_)
+        )
+    }) {
+        return Ok(0);
+    }
+    if matches!(*CoreManager::global().get_running_mode(), RunningMode::NotRunning) {
+        return Ok(0);
+    }
+    let catalog = if cfg!(windows)
+        && selectors.iter().any(|selector| {
+            matches!(
+                selector,
+                NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_)
+            )
+        }) {
+        application_catalog().await.ok()
+    } else {
+        None
+    };
+    let empty_aliases = BTreeMap::new();
+    let aliases = catalog.as_ref().map_or(&empty_aliases, |c| &c.path_aliases);
+
+    let snapshot = Handle::mihomo().get_connections().await?;
+    let Some(connections) = snapshot.connections else {
+        return Ok(0);
+    };
+    let ids = matching_connection_ids(&connections, selectors, aliases);
+    let mut closed = 0usize;
+    for id in ids {
+        match Handle::mihomo().close_connection(&id).await {
+            Ok(()) => closed += 1,
+            Err(error) => tracing::debug!(%error, connection_id = %id, "failed to close target connection"),
+        }
+    }
+    Ok(closed)
 }
 
 pub(crate) async fn update_application_links(
@@ -265,4 +618,208 @@ async fn reload_rules(write: &MutexGuard<'_, ()>) -> Result<()> {
     transaction.commit();
     Handle::refresh_clash();
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test fixtures and assertions fail by panicking")]
+mod tests {
+    use super::*;
+    use crate::config::{
+        AppRegionClass,
+        smart_routes::{SmartProbe, SmartRoute},
+    };
+    use std::collections::BTreeMap;
+    use tauri_plugin_mihomo::models::{Connection, ConnectionMetaData};
+
+    #[test]
+    fn batch_mutations_validate_dedupe_and_clear_atomically() {
+        let mut verge = IVerge::default();
+        let aliases = BTreeMap::new();
+        let mutations = validate_and_normalize_mutations(vec![
+            NetworkRuleMutation {
+                selector: NetworkSelector::Website("https://ChatGPT.com/c/1".into()),
+                target: Some(NetworkTarget::Direct),
+                fallbacks: None,
+            },
+            NetworkRuleMutation {
+                selector: NetworkSelector::Website("chatgpt.com".into()),
+                target: Some(NetworkTarget::Smart(SmartRoute {
+                    region: "us".into(),
+                    probe: SmartProbe::Chatgpt,
+                    allow_fallback: false,
+                })),
+                fallbacks: None,
+            },
+            NetworkRuleMutation {
+                selector: NetworkSelector::Website("example.com".into()),
+                target: Some(NetworkTarget::Direct),
+                fallbacks: None,
+            },
+        ])
+        .unwrap();
+
+        let saved = apply_rule_mutations(&mut verge, &mutations, &aliases);
+        assert_eq!(saved.len(), 2);
+        assert_eq!(saved[0].selector, NetworkSelector::Website("chatgpt.com".into()));
+        assert!(matches!(saved[0].target, NetworkTarget::Smart(_)));
+        assert_eq!(saved[1].selector, NetworkSelector::Website("example.com".into()));
+
+        // Clearing via target: None removes matching rule
+        let clear = validate_and_normalize_mutations(vec![NetworkRuleMutation {
+            selector: NetworkSelector::Website("example.com".into()),
+            target: None,
+            fallbacks: None,
+        }])
+        .unwrap();
+        let after = apply_rule_mutations(&mut verge, &clear, &aliases);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].selector, NetworkSelector::Website("chatgpt.com".into()));
+
+        // Group rule rejects non-Smart target
+        assert!(
+            validate_and_normalize_mutations(vec![NetworkRuleMutation {
+                selector: NetworkSelector::Group {
+                    profile: "a".into(),
+                    name: "Main".into(),
+                },
+                target: Some(NetworkTarget::Direct),
+                fallbacks: None,
+            }])
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn group_smart_selection_syncs_smart_and_clears_manual_without_affecting_global() {
+        let mut verge = IVerge::default();
+        assert!(!apply_group_smart_selection(
+            &mut verge,
+            "p1",
+            "GLOBAL",
+            "Smart · Web · US only"
+        ));
+        assert!(verge.network_rules.is_none());
+
+        assert!(apply_group_smart_selection(
+            &mut verge,
+            "p1",
+            "Main",
+            "Smart · Web · Exclude HK"
+        ));
+        assert_eq!(
+            verge.network_rules.as_deref(),
+            Some(
+                [NetworkRule {
+                    selector: NetworkSelector::Group {
+                        profile: "p1".into(),
+                        name: "Main".into(),
+                    },
+                    target: NetworkTarget::Smart(SmartRoute {
+                        region: "noHk".into(),
+                        probe: SmartProbe::Web,
+                        allow_fallback: false,
+                    }),
+                    fallbacks: None,
+                }]
+                .as_slice()
+            )
+        );
+
+        // Idempotent repeat does not dirty verge
+        assert!(!apply_group_smart_selection(
+            &mut verge,
+            "p1",
+            "Main",
+            "Smart · Web · Exclude HK"
+        ));
+
+        // Switching to a manual node clears the Group rule for p1/Main
+        assert!(apply_group_smart_selection(&mut verge, "p1", "Main", "🇺🇸 US-01"));
+        assert!(verge.network_rules.as_deref().unwrap().is_empty());
+
+        // Switching again to another manual node is a no-op
+        assert!(!apply_group_smart_selection(&mut verge, "p1", "Main", "🇸🇬 SG-01"));
+    }
+
+    #[test]
+    fn app_region_override_and_reset_update_verge_cleanly() {
+        let mut verge = IVerge::default();
+        let aliases = BTreeMap::new();
+        #[cfg(target_os = "macos")]
+        let app_path = "/Applications/Custom.app/Contents/MacOS/Custom";
+        #[cfg(windows)]
+        let app_path = r"C:\Apps\Custom\Custom.exe";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let app_path = "/usr/bin/custom";
+
+        let key = normalized_override_key(app_path.into(), &aliases).unwrap();
+        let overrides = apply_app_region_override_key(&mut verge, key.clone(), Some(AppRegionClass::Ai));
+        assert_eq!(overrides.len(), 1);
+
+        let cleared = apply_app_region_override_key(&mut verge, key.clone(), None);
+        assert!(cleared.is_empty());
+
+        apply_app_region_override_key(&mut verge, key, Some(AppRegionClass::Domestic));
+        verge.network_rules = Some(vec![NetworkRule {
+            selector: NetworkSelector::Website("example.com".into()),
+            target: NetworkTarget::Direct,
+            fallbacks: None,
+        }]);
+        clear_network_routing_overrides(&mut verge);
+        assert!(verge.network_rules.is_none());
+        assert!(verge.app_region_overrides.is_empty());
+    }
+
+    #[test]
+    fn matching_connection_ids_scopes_to_mutated_app_bundles_and_domains() {
+        let conn = |id: &str, process_path: &str, host: &str, sniff_host: &str| Connection {
+            id: id.into(),
+            metadata: ConnectionMetaData {
+                process_path: process_path.into(),
+                host: host.into(),
+                sniff_host: sniff_host.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let connections = vec![
+            conn(
+                "c1",
+                "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT",
+                "chatgpt.com",
+                "",
+            ),
+            conn(
+                "c2",
+                "/Applications/ChatGPT.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper",
+                "api.openai.com",
+                "",
+            ),
+            conn(
+                "c3",
+                "/Applications/Safari.app/Contents/MacOS/Safari",
+                "ws.claude.ai",
+                "",
+            ),
+            conn(
+                "c4",
+                "/Applications/Safari.app/Contents/MacOS/Safari",
+                "notclaude.ai",
+                "",
+            ),
+            conn("c5", "/Applications/Zoom.app/Contents/MacOS/Zoom", "", "zoom.us"),
+            conn(
+                "c6",
+                "/Applications/Safari.app/Contents/MacOS/Safari",
+                "1.1.1.1",
+                "claude.ai",
+            ),
+        ];
+        let selectors = vec![
+            NetworkSelector::Application("/Applications/ChatGPT.app".into()),
+            NetworkSelector::Website("claude.ai".into()),
+        ];
+        let ids = matching_connection_ids(&connections, &selectors, &BTreeMap::new());
+        assert_eq!(ids, vec!["c1", "c2", "c3", "c6"]);
+    }
 }

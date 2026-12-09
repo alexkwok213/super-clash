@@ -3,9 +3,12 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::LazyLock,
 };
+
+pub(crate) const QUICK_MAIN_REGIONS: &[&str] = &["noHk", "us", "any", "jp", "sg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -221,6 +224,93 @@ pub(crate) fn resolve_smart_route(
     }
 }
 
+pub(crate) fn smart_group_name(route: &SmartRoute) -> String {
+    let service = match route.probe {
+        SmartProbe::Web => "Web",
+        SmartProbe::Chatgpt => "ChatGPT",
+        SmartProbe::Claude => "Claude",
+        SmartProbe::Gemini => "Gemini",
+        SmartProbe::Website => "Website",
+    };
+    let region = match route.region.as_str() {
+        "any" => "All".to_owned(),
+        "noHk" => "Exclude HK".to_owned(),
+        code => format!("{} only", code.to_ascii_uppercase()),
+    };
+    format!("Smart · {service} · {region}")
+}
+
+pub(crate) fn parse_smart_group_name(name: &str) -> Option<SmartRoute> {
+    let rest = name.strip_prefix("Smart · ")?;
+    let (service, region_label) = rest.split_once(" · ")?;
+    let probe = match service {
+        "Web" => SmartProbe::Web,
+        "ChatGPT" => SmartProbe::Chatgpt,
+        "Claude" => SmartProbe::Claude,
+        "Gemini" => SmartProbe::Gemini,
+        "Website" => SmartProbe::Website,
+        _ => return None,
+    };
+    let region = match region_label {
+        "All" => "any".to_owned(),
+        "Exclude HK" => "noHk".to_owned(),
+        other => {
+            let code = other.strip_suffix(" only")?;
+            if code.len() != 2 || !code.bytes().all(|b| b.is_ascii_alphabetic()) {
+                return None;
+            }
+            code.to_ascii_lowercase()
+        }
+    };
+    Some(SmartRoute {
+        region,
+        probe,
+        allow_fallback: false,
+    })
+}
+
+fn region_display_zh(code: &str) -> Cow<'static, str> {
+    match code {
+        "any" => "不限地区".into(),
+        "noHk" => "排除香港".into(),
+        "hk" => "仅香港".into(),
+        "us" => "仅美国".into(),
+        "sg" => "仅新加坡".into(),
+        "jp" => "仅日本".into(),
+        "tw" => "仅台湾".into(),
+        "kr" => "仅韩国".into(),
+        "gb" => "仅英国".into(),
+        "de" => "仅德国".into(),
+        "fr" => "仅法国".into(),
+        "th" => "仅泰国".into(),
+        "ca" => "仅加拿大".into(),
+        "au" => "仅澳大利亚".into(),
+        "id" => "仅印度尼西亚".into(),
+        "my" => "仅马来西亚".into(),
+        "mo" => "仅澳门".into(),
+        "nl" => "仅荷兰".into(),
+        "in" => "仅印度".into(),
+        "vn" => "仅越南".into(),
+        "ph" => "仅菲律宾".into(),
+        "ru" => "仅俄罗斯".into(),
+        "br" => "仅巴西".into(),
+        "tr" => "仅土耳其".into(),
+        "ch" => "仅瑞士".into(),
+        other => format!("仅{}", other.to_ascii_uppercase()).into(),
+    }
+}
+
+pub(crate) fn smart_group_display_label(name: &str) -> Option<String> {
+    let route = parse_smart_group_name(name)?;
+    let prefix = match route.probe {
+        SmartProbe::Web | SmartProbe::Website => "智能",
+        SmartProbe::Chatgpt => "ChatGPT",
+        SmartProbe::Claude => "Claude",
+        SmartProbe::Gemini => "Gemini",
+    };
+    Some(format!("{prefix} · {}", region_display_zh(&route.region)))
+}
+
 fn build_smart_group(
     nodes: &[SmartCandidate],
     policy: &SmartRoute,
@@ -237,19 +327,7 @@ fn build_smart_group(
     let Some(url) = url.filter(|_| !pool.is_empty()) else {
         return "REJECT".to_owned();
     };
-    let service = match policy.probe {
-        SmartProbe::Web => "Web",
-        SmartProbe::Chatgpt => "ChatGPT",
-        SmartProbe::Claude => "Claude",
-        SmartProbe::Gemini => "Gemini",
-        SmartProbe::Website => "Website",
-    };
-    let region = match policy.region.as_str() {
-        "any" => "All".to_owned(),
-        "noHk" => "Exclude HK".to_owned(),
-        code => format!("{} only", code.to_ascii_uppercase()),
-    };
-    let name = reserve_proxy_name(names, format!("Smart · {service} · {region}"));
+    let name = reserve_proxy_name(names, smart_group_name(policy));
     generated.push(Value::Mapping(Mapping::from_iter([
         ("name".into(), name.as_str().into()),
         ("type".into(), "url-test".into()),
@@ -277,6 +355,41 @@ fn find_select_group<'a>(config: &'a mut Mapping, name: &str) -> Option<&'a mut 
         })
 }
 
+fn primary_select_group_name(config: &Mapping) -> Option<String> {
+    config
+        .get("proxy-groups")
+        .and_then(Value::as_sequence)?
+        .iter()
+        .find_map(|g| {
+            let is_select = g.get("type").and_then(Value::as_str) == Some("select");
+            let is_hidden = g.get("hidden").and_then(Value::as_bool) == Some(true);
+            let name = g.get("name").and_then(Value::as_str)?;
+            (is_select && !is_hidden && name != "GLOBAL").then(|| name.to_owned())
+        })
+}
+
+fn prepend_group_proxies(parent: &mut Value, additions: &[String]) {
+    if additions.is_empty() {
+        return;
+    }
+    let mut seen = HashSet::new();
+    let mut merged = Vec::new();
+    for name in additions {
+        if seen.insert(name.clone()) {
+            merged.push(Value::String(name.clone()));
+        }
+    }
+    if let Some(existing) = parent.get("proxies").and_then(Value::as_sequence) {
+        for item in existing {
+            match item.as_str() {
+                Some(name) if !seen.insert(name.to_owned()) => {}
+                _ => merged.push(item.clone()),
+            }
+        }
+    }
+    parent["proxies"] = Value::Sequence(merged);
+}
+
 pub(crate) fn expand_tagged<T>(
     config: &mut Mapping,
     items: impl IntoIterator<Item = (T, NetworkRule)>,
@@ -292,7 +405,43 @@ pub(crate) fn expand_tagged<T>(
         .collect();
     let mut generated = Vec::new();
     let mut groups: HashMap<(SmartProbe, String, Option<String>), String> = HashMap::new();
+    let mut group_prepends: HashMap<String, Vec<String>> = HashMap::new();
+    let mut prepend_order: Vec<String> = Vec::new();
     let mut output = Vec::new();
+
+    let mut queue_group_prepend = |target_group: &str, smart_group: String| {
+        if !group_prepends.contains_key(target_group) {
+            prepend_order.push(target_group.to_owned());
+        }
+        group_prepends
+            .entry(target_group.to_owned())
+            .or_default()
+            .push(smart_group);
+    };
+
+    if let Some(primary) = primary_select_group_name(config) {
+        let dummy_selector = NetworkSelector::Group {
+            profile: String::new(),
+            name: primary.clone(),
+        };
+        for &region in QUICK_MAIN_REGIONS {
+            let policy = SmartRoute {
+                region: region.to_owned(),
+                probe: SmartProbe::Web,
+                allow_fallback: false,
+            };
+            if !nodes.iter().any(|node| policy.accepts(node)) {
+                continue;
+            }
+            let url = policy.url(&dummy_selector);
+            let group = groups
+                .entry((policy.probe, policy.region.clone(), url.clone()))
+                .or_insert_with(|| build_smart_group(&nodes, &policy, url, &mut names, &mut generated))
+                .clone();
+            queue_group_prepend(&primary, group);
+        }
+    }
+
     for (tag, rule) in items {
         let NetworkTarget::Smart(policy) = &rule.target else {
             output.push((tag, rule, false));
@@ -303,47 +452,41 @@ pub(crate) fn expand_tagged<T>(
             // Only possible when allow_fallback && fallback_enabled with zero candidates: skip instead of REJECT.
             continue;
         };
-        let parent = if let NetworkSelector::Group { profile: owner, name } = &rule.selector {
+        let target_group = if let NetworkSelector::Group { profile: owner, name } = &rule.selector {
             if profile != Some(owner.as_str()) {
                 continue;
             }
-            let Some(parent) = find_select_group(config, name) else {
+            if find_select_group(config, name).is_none() {
                 continue;
-            };
-            Some(parent)
+            }
+            Some(name.as_str())
         } else {
             None
         };
         let url = effective.url(&rule.selector);
         let group = groups
             .entry((effective.probe, effective.region.clone(), url.clone()))
-            .or_insert_with(|| build_smart_group(&nodes, &effective, url, &mut names, &mut generated));
-        if let Some(parent) = parent {
-            // A separate URLTest group cannot inherit a manual selection cached for the parent.
-            for key in [
-                "use",
-                "include-all",
-                "include-all-providers",
-                "include-all-proxies",
-                "filter",
-                "exclude-filter",
-                "exclude-type",
-            ] {
-                if let Some(map) = parent.as_mapping_mut() {
-                    map.remove(key);
-                }
-            }
-            parent["proxies"] = Value::Sequence(vec![group.as_str().into()]);
+            .or_insert_with(|| build_smart_group(&nodes, &effective, url, &mut names, &mut generated))
+            .clone();
+        if let Some(target_group) = target_group {
+            queue_group_prepend(target_group, group);
         } else {
             output.push((
                 tag,
                 NetworkRule {
                     selector: rule.selector.clone(),
-                    target: NetworkTarget::Proxy(group.clone()),
+                    target: NetworkTarget::Proxy(group),
                     fallbacks: None,
                 },
                 true,
             ));
+        }
+    }
+    for group_name in prepend_order {
+        if let Some(additions) = group_prepends.get(&group_name)
+            && let Some(parent) = find_select_group(config, &group_name)
+        {
+            prepend_group_proxies(parent, additions);
         }
     }
     if !generated.is_empty() {
@@ -447,6 +590,56 @@ proxy-groups:
     }
 
     #[test]
+    fn main_group_pre_injects_available_quick_smart_groups_and_preserves_manual_nodes() {
+        let mut data = config(); // has HK, US, SG (no JP)
+        expand(&mut data, &[], Some("a"), true);
+        let groups = data["proxy-groups"].as_sequence().unwrap();
+        let main_proxies: Vec<&str> = groups[0]["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        // Pre-injected available smart groups at top: Exclude HK, US only, All, SG only (JP skipped because pool is empty)
+        assert!(main_proxies.contains(&"Smart · Web · All"));
+        assert!(main_proxies.contains(&"Smart · Web · Exclude HK"));
+        assert!(main_proxies.contains(&"Smart · Web · US only"));
+        assert!(main_proxies.contains(&"Smart · Web · SG only"));
+        assert!(!main_proxies.contains(&"Smart · Web · JP only"));
+        // Smart presets appear before manual nodes, and original manual nodes + include-all are preserved!
+        let pos_auto = main_proxies.iter().position(|n| *n == "Auto").unwrap();
+        let pos_us = main_proxies.iter().position(|n| *n == "US-01").unwrap();
+        let pos_smart_all = main_proxies.iter().position(|n| *n == "Smart · Web · All").unwrap();
+        assert!(pos_smart_all < pos_auto && pos_auto < pos_us);
+        assert_eq!(groups[0].get("include-all"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn parses_and_localizes_smart_group_names() {
+        let parsed = parse_smart_group_name("Smart · Web · Exclude HK").unwrap();
+        assert_eq!(parsed.probe, SmartProbe::Web);
+        assert_eq!(parsed.region, "noHk");
+        assert_eq!(
+            smart_group_display_label("Smart · Web · Exclude HK").as_deref(),
+            Some("智能 · 排除香港")
+        );
+        assert_eq!(
+            smart_group_display_label("Smart · Web · US only").as_deref(),
+            Some("智能 · 仅美国")
+        );
+        assert_eq!(
+            smart_group_display_label("Smart · Web · All").as_deref(),
+            Some("智能 · 不限地区")
+        );
+        assert_eq!(
+            smart_group_display_label("Smart · ChatGPT · JP only").as_deref(),
+            Some("ChatGPT · 仅日本")
+        );
+        assert!(parse_smart_group_name("🇺🇸 US-01").is_none());
+        assert!(smart_group_display_label("🇺🇸 US-01").is_none());
+    }
+
+    #[test]
     fn apply_only_to_selected_profile_and_do_not_fall_back_outside_region() {
         let rules = [NetworkRule {
             selector: NetworkSelector::Group {
@@ -454,21 +647,47 @@ proxy-groups:
                 name: "Main".into(),
             },
             target: NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
+                region: "hk".into(),
                 probe: SmartProbe::Web,
                 allow_fallback: false,
             }),
             fallbacks: None,
         }];
+        let mut other = config();
+        expand(&mut other, &rules, Some("b"), false);
+        let other_proxies: Vec<&str> = other["proxy-groups"][0]["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        // Profile "b" pre-injects quick smart presets & preserves manual nodes/include-all, without applying "a"'s HK rule.
+        assert!(other_proxies.contains(&"Smart · Web · Exclude HK"));
+        assert!(!other_proxies.contains(&"Smart · Web · HK only"));
+        assert!(other_proxies.contains(&"Auto"));
+        assert!(other_proxies.contains(&"US-01"));
+        assert_eq!(other["proxy-groups"][0].get("include-all"), Some(&Value::Bool(true)));
+
         let mut data = config();
-        expand(&mut data, &rules, Some("b"), false);
-        assert_eq!(data, config());
         expand(&mut data, &rules, Some("a"), false);
         let groups = data["proxy-groups"].as_sequence().unwrap();
-        assert_eq!(groups[0]["proxies"][0], groups[3]["name"]);
-        assert!(groups[0].get("include-all").is_none());
-        assert_eq!(groups[3]["type"], "url-test");
-        assert_eq!(groups[3]["proxies"].as_sequence().unwrap().len(), 2);
+        let main_proxies: Vec<&str> = groups[0]["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(main_proxies.contains(&"Smart · Web · HK only"));
+        assert!(main_proxies.contains(&"Auto"));
+        assert!(main_proxies.contains(&"US-01"));
+        assert_eq!(groups[0].get("include-all"), Some(&Value::Bool(true)));
+        let hk_group = groups
+            .iter()
+            .find(|g| g.get("name").and_then(Value::as_str) == Some("Smart · Web · HK only"))
+            .unwrap();
+        assert_eq!(hk_group["type"], "url-test");
+        assert_eq!(hk_group["proxies"].as_sequence().unwrap().len(), 1);
+
         let mut empty = config();
         empty.remove("proxies");
         expand(&mut empty, &rules, Some("a"), false);
@@ -493,8 +712,18 @@ proxy-groups:
         let mut data = config();
         let mapped = expand(&mut data, &rules, None, false);
         let groups = data["proxy-groups"].as_sequence().unwrap();
-        assert_eq!(groups[3]["url"], "https://chatgpt.com/robots.txt");
-        assert_eq!(groups[4]["url"], "https://example.com/");
+        let group_url = |target: &NetworkTarget| {
+            let NetworkTarget::Proxy(name) = target else {
+                panic!("expected proxy target");
+            };
+            groups
+                .iter()
+                .find(|g| g.get("name").and_then(Value::as_str) == Some(name.as_str()))
+                .and_then(|g| g.get("url").and_then(Value::as_str))
+                .unwrap()
+        };
+        assert_eq!(group_url(&mapped[0].target), "https://chatgpt.com/robots.txt");
+        assert_eq!(group_url(&mapped[1].target), "https://example.com/");
         assert_ne!(mapped[0].target, mapped[1].target);
         assert_eq!(mapped[0].selector, rules[0].selector);
     }

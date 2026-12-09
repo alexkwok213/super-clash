@@ -636,9 +636,14 @@ fn compile_layered_rules_for_profile(
         .collect();
     l5_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
 
+    let has_proxy_groups = config
+        .get("proxy-groups")
+        .and_then(Value::as_sequence)
+        .is_some_and(|groups| !groups.is_empty());
     let windows_fallback =
         windows_desktop_paths.filter(|_| defaults.system_background_default == SystemDefaultPolicy::Direct);
-    if group_rules.is_empty()
+    if !has_proxy_groups
+        && group_rules.is_empty()
         && l1_rules.is_empty()
         && l2_rules.is_empty()
         && l3_rules.is_empty()
@@ -659,18 +664,7 @@ fn compile_layered_rules_for_profile(
         .chain(l5_rules.into_iter().map(|rule| (RuleLayer::L5PresetWebsite, rule)))
         .collect();
 
-    let expanded = if staged
-        .iter()
-        .any(|(_, rule)| matches!(rule.target, NetworkTarget::Smart(_)))
-    {
-        super::smart_routes::expand_tagged(config, staged, profile, defaults.smart_region_fallback)
-    } else {
-        staged
-            .into_iter()
-            .filter(|(layer, _)| *layer != RuleLayer::Group)
-            .map(|(layer, rule)| (layer, rule, false))
-            .collect()
-    };
+    let expanded = super::smart_routes::expand_tagged(config, staged, profile, defaults.smart_region_fallback);
 
     let mut proxy_names = collect_proxy_names(config);
     let mut bindings = HashMap::new();
@@ -769,6 +763,9 @@ fn compile_layered_rules_for_profile(
     append_yaml_list(config, "proxies", generated_proxies);
     append_yaml_list(config, "proxy-groups", generated_groups);
 
+    if generated_rules.is_empty() && windows_fallback.is_none() {
+        return;
+    }
     if let Some(desktop_paths) = windows_fallback {
         generated_rules.push(collect_windows_fallback_rule(desktop_paths, &l3_rules, &l4_rules).into());
     }
@@ -1643,5 +1640,37 @@ mod tests {
             .collect();
         assert!(!sub_rules.iter().any(|r| r.contains("HelperAgent")));
         assert!(!sub_rules.iter().any(|r| r.contains("Finder")));
+    }
+
+    #[test]
+    fn compile_layered_rules_pre_injects_quick_smart_groups_even_without_smart_rules() {
+        use super::super::verge::{RoutingDefaults, SystemDefaultPolicy};
+
+        let mut config = serde_yaml_ng::from_str::<Mapping>(
+            "proxies:\n  - {name: 'US-01', type: http}\n  - {name: '🇸🇬 SG-01', type: http}\nproxy-groups:\n  - {name: Main, type: select, proxies: [US-01], include-all: true}\n",
+        )
+        .unwrap();
+        let defaults = RoutingDefaults {
+            preset_domestic_apps_direct: false,
+            preset_domestic_websites_direct: false,
+            preset_ai_smart: false,
+            preset_overseas_independent_smart: false,
+            system_background_default: SystemDefaultPolicy::Subscription,
+            ..Default::default()
+        };
+        compile_layered_rules(&mut config, &[], &[], &[], &defaults, &BTreeMap::new(), None);
+        let main_proxies: Vec<&str> = config["proxy-groups"][0]["proxies"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(main_proxies.contains(&"Smart · Web · Exclude HK"));
+        assert!(main_proxies.contains(&"Smart · Web · US only"));
+        assert!(main_proxies.contains(&"Smart · Web · All"));
+        assert!(main_proxies.contains(&"Smart · Web · SG only"));
+        assert!(main_proxies.contains(&"US-01"));
+        assert_eq!(config["proxy-groups"][0].get("include-all"), Some(&Value::Bool(true)));
+        assert!(config.get("rules").is_none());
     }
 }

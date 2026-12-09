@@ -516,7 +516,9 @@ fn create_subcreate_proxy_menu_item(
                             })
                             .unwrap_or_else(|| "-ms".into());
 
-                        let display_text = format!("{}   | {}", proxy_str, delay_text);
+                        let label = crate::config::smart_routes::smart_group_display_label(proxy_str)
+                            .unwrap_or_else(|| proxy_str.to_owned());
+                        let display_text = format!("{}   | {}", label, delay_text);
 
                         CheckMenuItem::with_id(app_handle, item_id, display_text, true, is_selected, None::<&str>)
                             .map_err(|e| logging!(warn, Type::Tray, "Failed to create proxy menu item: {}", e))
@@ -895,7 +897,7 @@ fn toggle_tray_popover(app_handle: &AppHandle, rect: tauri::Rect) {
     };
 
     const POPOVER_W: f64 = 324.0;
-    const POPOVER_H: f64 = 432.0;
+    const POPOVER_H: f64 = 476.0;
 
     let position_popover = |window: &tauri::WebviewWindow| {
         let scale = window.scale_factor().unwrap_or(2.0);
