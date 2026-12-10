@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.7
+
+- 优化总览连接动效，沿固定轨道显示流量和测速状态，空闲时保持静止
+
 ## v1.6.6
 
 - 移除顶栏「已保护」开关，在总览中查看状态和开关代理

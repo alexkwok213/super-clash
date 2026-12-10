@@ -20,10 +20,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { BaseErrorBoundary } from '@/components/base'
-import {
-  OpticalSignalStage,
-  type OpticalSignalStageProps,
-} from '@/components/home/optical-signal-stage'
+import { OpticalSignalStage } from '@/components/home/optical-signal-stage'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
 import {
@@ -146,36 +143,6 @@ function buildSmoothSparkPath(values: number[], width: number, height: number) {
   const area = `${line} L ${width} ${height} L 0 ${height} Z`
   return { line, area, last: pts[pts.length - 1] }
 }
-
-const StageWithTraffic = memo(
-  ({
-    connected,
-    tunMode,
-    scanning,
-    activeConnections,
-    pulseTrigger,
-    isDark,
-  }: Omit<OpticalSignalStageProps, 'downBytesPerSec' | 'upBytesPerSec'>) => {
-    const pageVisible = useVisibility()
-    const {
-      response: { data: traffic },
-    } = useTrafficData({ enabled: pageVisible })
-
-    return (
-      <OpticalSignalStage
-        connected={connected}
-        tunMode={tunMode}
-        scanning={scanning}
-        downBytesPerSec={traffic?.down ?? 0}
-        upBytesPerSec={traffic?.up ?? 0}
-        activeConnections={activeConnections}
-        pulseTrigger={pulseTrigger}
-        isDark={isDark}
-      />
-    )
-  },
-)
-StageWithTraffic.displayName = 'StageWithTraffic'
 
 const HeroLiveSpeedPill = memo(
   ({ onOpenConnections }: { onOpenConnections: () => void }) => {
@@ -800,17 +767,9 @@ const HomePage = () => {
             className="spatial-stage specular-glass"
             aria-label="网络光学控制台"
             data-connected={isConnected}
+            data-tun={tunEnabled}
             {...specular}
           >
-            <StageWithTraffic
-              connected={isConnected}
-              tunMode={tunEnabled}
-              scanning={testingExit || autopiloting}
-              activeConnections={connections.length}
-              pulseTrigger={pulseTrigger}
-              isDark={isDark}
-            />
-
             <div className="spatial-stage__content">
               <div className="spatial-stage__top">
                 <div className="spatial-stage__identity">
@@ -905,6 +864,12 @@ const HomePage = () => {
                   </span>
                 )}
               </div>
+
+              <OpticalSignalStage
+                connected={isConnected}
+                scanning={testingExit || autopiloting}
+                pulseTrigger={pulseTrigger}
+              />
 
               <div className="spatial-stage__dock">
                 <div

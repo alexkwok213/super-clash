@@ -18,6 +18,8 @@
 
 /* ===== 1. Living Spatial Optical Stage ===== */
 .spatial-stage {
+  --signal-start: var(--text-tertiary);
+  --signal-end: var(--text-tertiary);
   position: relative;
   min-height: 224px;
   border-radius: 24px;
@@ -31,13 +33,25 @@
     border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 
-  &__canvas {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    z-index: 0;
+  &[data-connected='true'] {
+    --signal-start: var(--action-fill);
+    --signal-end: var(--status-ok);
+    background:
+      radial-gradient(
+        ellipse at 0 55%,
+        color-mix(in srgb, var(--signal-start) 8%, transparent),
+        transparent 58%
+      ),
+      radial-gradient(
+        ellipse at 100% 55%,
+        color-mix(in srgb, var(--signal-end) 10%, transparent),
+        transparent 58%
+      ),
+      var(--surface-panel);
+
+    &[data-tun='true'] {
+      --signal-end: var(--accent-cyan);
+    }
   }
 
   &__content {
@@ -124,12 +138,126 @@
     min-width: 0;
   }
 
+  &__signal {
+    position: relative;
+    height: 12px;
+    flex: 0 0 auto;
+    margin-inline: 3px;
+    pointer-events: none;
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      z-index: 1;
+      top: 50%;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    &::before {
+      left: 0;
+      background: var(--signal-start);
+      transform: translate(-50%, -50%);
+    }
+
+    &::after {
+      right: 0;
+      background: var(--signal-end);
+      transform: translate(50%, -50%);
+    }
+
+    &[data-scanning='true'] .spatial-stage__signal-sweep {
+      animation-duration: 1.4s;
+    }
+  }
+
+  &__signal-track {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background:
+      linear-gradient(
+        to right,
+        color-mix(in srgb, var(--signal-start) 33%, transparent),
+        color-mix(in srgb, var(--signal-end) 38%, transparent)
+      )
+      center / 100% 2px no-repeat;
+  }
+
+  &__signal-sweep {
+    position: absolute;
+    inset: 0;
+    animation: spatial-signal-sweep 2.6s linear infinite;
+
+    &::before {
+      content: '';
+      position: absolute;
+      right: 100%;
+      top: 50%;
+      width: clamp(22px, 7%, 52px);
+      height: 3px;
+      border-radius: 999px;
+      background: linear-gradient(to right, transparent, var(--signal-end));
+      transform: translateY(-50%);
+    }
+  }
+
+  &__signal-result {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    border: 1px solid var(--signal-end);
+    border-radius: 50%;
+    opacity: 0;
+    animation: spatial-signal-result 620ms ease-out;
+  }
+
   &__dock {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px;
     flex-wrap: wrap;
+  }
+}
+
+@keyframes spatial-signal-sweep {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+
+  10%,
+  88% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes spatial-signal-result {
+  from {
+    opacity: 0.65;
+    transform: translate(50%, -50%) scale(0.7);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(50%, -50%) scale(1.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spatial-stage__signal-sweep,
+  .spatial-stage__signal-result {
+    display: none;
   }
 }
 
