@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.6
+
+- 移除顶栏「已保护」开关，在总览中查看状态和开关代理
+- 将网站「实时捕获」移入「添加网站」，可从访问记录选择域名
+
 ## v1.6.5
 
 - 修复按分类选择测试点时误选整个目录的问题，区分本类、全部和已选

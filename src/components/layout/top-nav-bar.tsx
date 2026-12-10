@@ -6,19 +6,13 @@ import {
 } from '@mui/icons-material'
 import { Tooltip } from '@mui/material'
 import { useLockFn } from 'ahooks'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 
 import { useSlidingLens } from '@/hooks/use-sliding-lens'
-import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useSystemState } from '@/hooks/use-system-state'
 import { useVerge } from '@/hooks/use-verge'
 import { useWindowDecorations } from '@/hooks/use-window'
 import { navigationItems } from '@/pages/_navigation-meta'
-import {
-  useAppRefreshers,
-  useClashConfigData,
-} from '@/providers/app-data-context'
 import { showNotice } from '@/services/notice-service'
 import { useThemeMode } from '@/services/states'
 import getSystem from '@/utils/get-system'
@@ -66,13 +60,6 @@ export const TopNavBar = () => {
   const themeMode = useThemeMode()
   const { patchVerge } = useVerge()
   const { decorated } = useWindowDecorations()
-  const { clashConfig } = useClashConfigData()
-  const { refreshClashConfig } = useAppRefreshers()
-  const { indicator: systemProxyEnabled, toggleSystemProxy } =
-    useSystemProxyState()
-  const { runState, isLoading: sysLoading } = useSystemState()
-
-  const [pending, setPending] = useState(false)
   const lastRoutingRef = useRef<string>(navigationItems.applications.path)
   const lastPulseRef = useRef<string>(navigationItems.dashboard.path)
   const lastWorkspaceRef = useRef<string>(navigationItems.home.path)
@@ -81,9 +68,6 @@ export const TopNavBar = () => {
   const { containerRef: segmentRef, lensRef: segmentLensRef } = useSlidingLens(
     workspace === 'settings' ? null : workspace,
   )
-  const stopped = !sysLoading && runState.mode === 'NotRunning'
-  const tunEnabled = stopped ? false : Boolean(clashConfig?.tun?.enable)
-  const isConnected = Boolean(systemProxyEnabled || tunEnabled)
 
   useEffect(() => {
     if (ROUTING_PATHS.has(pathname)) {
@@ -145,32 +129,6 @@ export const TopNavBar = () => {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [navigate, pathname])
 
-  const toggleConnection = useLockFn(async () => {
-    if (pending) return
-    setPending(true)
-    try {
-      if (isConnected) {
-        if (systemProxyEnabled) {
-          await toggleSystemProxy(false)
-        }
-        if (tunEnabled) {
-          await patchVerge({ enable_tun_mode: false })
-          await refreshClashConfig().catch(() => {})
-        }
-      } else {
-        if (stopped) {
-          showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
-          return
-        }
-        await toggleSystemProxy(true)
-      }
-    } catch (error) {
-      showNotice.error(error)
-    } finally {
-      setPending(false)
-    }
-  })
-
   const toggleTheme = useLockFn(async () => {
     await patchVerge({
       theme_mode: themeMode === 'dark' ? 'light' : 'dark',
@@ -200,38 +158,7 @@ export const TopNavBar = () => {
   const shortcutMod = OS === 'macos' ? '⌘' : 'Ctrl+'
 
   return (
-    <header
-      className={`top-nav-bar${OS === 'macos' ? ' is-macos' : ''}`}
-      data-tauri-drag-region="true"
-    >
-      <div className="top-nav-bar__left" data-tauri-drag-region="true">
-        <Tooltip
-          title={
-            pending
-              ? '正在更新连接状态'
-              : isConnected
-                ? '点击断开代理保护'
-                : '点击一键开启代理保护'
-          }
-        >
-          <button
-            type="button"
-            className="top-nav-status"
-            data-connected={isConnected}
-            data-pending={pending}
-            data-tauri-drag-region="false"
-            disabled={pending}
-            aria-pressed={isConnected}
-            onClick={() => void toggleConnection()}
-          >
-            <span className="top-nav-status__dot" aria-hidden="true" />
-            <span className="top-nav-status__label">
-              {pending ? '切换中…' : isConnected ? '已保护' : '未连接'}
-            </span>
-          </button>
-        </Tooltip>
-      </div>
-
+    <header className="top-nav-bar" data-tauri-drag-region="true">
       <div className="top-nav-bar__center" data-tauri-drag-region="true">
         <div
           ref={segmentRef}

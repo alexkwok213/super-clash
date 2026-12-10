@@ -14,91 +14,20 @@
   -webkit-user-select: none;
   z-index: 20;
 
-  &.is-macos &__left {
-    padding-left: 68px;
-  }
-
-  &__left {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    min-width: 0;
-  }
-
   &__center {
+    grid-column: 2;
     display: flex;
     align-items: center;
     justify-content: center;
   }
 
   &__right {
+    grid-column: 3;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
     min-width: 0;
-  }
-}
-
-.top-nav-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 13px 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--hairline);
-  background: var(--glass-capsule);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  box-shadow: var(--glass-rim), var(--glass-depth);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 0.785rem;
-  font-weight: 560;
-  letter-spacing: -0.01em;
-  cursor: pointer;
-  transition:
-    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
-
-  &:hover:not(:disabled) {
-    background: var(--surface-elevated);
-    border-color: var(--hairline-strong);
-  }
-
-  &:active:not(:disabled) {
-    transform: scale(0.97);
-  }
-
-  &:disabled {
-    cursor: progress;
-    opacity: 0.78;
-  }
-
-  &__dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--text-tertiary);
-    transition:
-      background-color 220ms ease,
-      box-shadow 220ms ease;
-  }
-
-  &[data-connected='true'] &__dot {
-    background: var(--status-ok);
-    box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--status-ok) 22%, transparent),
-      0 0 10px var(--status-ok);
-    animation: optical-dot-breathe 2.8s ease-in-out infinite;
-  }
-
-  &[data-pending='true'] &__dot {
-    background: var(--status-warn);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warn) 24%, transparent);
   }
 }
 
@@ -271,41 +200,13 @@
   }
 }
 
-@keyframes optical-dot-breathe {
-  0%,
-  100% {
-    box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--status-ok) 20%, transparent),
-      0 0 9px var(--status-ok);
-  }
-  50% {
-    box-shadow:
-      0 0 0 5px color-mix(in srgb, var(--status-ok) 28%, transparent),
-      0 0 14px var(--status-ok);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .top-nav-status__dot {
-    animation: none !important;
-  }
-}
-
 @media (max-width: 560px) {
   .top-nav-bar {
     gap: 6px;
     padding: 0 10px;
-
-    &.is-macos &__left {
-      padding-left: 60px;
-    }
   }
 
   .top-nav-segments button {
     padding: 0 11px;
-  }
-
-  .top-nav-status__label {
-    display: none;
   }
 }

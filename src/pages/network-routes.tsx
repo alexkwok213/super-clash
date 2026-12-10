@@ -110,7 +110,6 @@ import {
   type RouteSection,
   type RoutingViewMode,
   type VirtualEntry,
-  type WebsiteTab,
 } from '@/components/network/routing-view-model'
 import { useAppIcons } from '@/hooks/use-app-icons'
 import { useConnectionData } from '@/hooks/use-connection-data'
@@ -411,7 +410,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
 
   const [filter, setFilter] = useState('')
   const [category, setCategory] = useState<ApplicationCategory>('installed')
-  const [websiteTab, setWebsiteTab] = useState<WebsiteTab>('services')
   const [manualCategories, setManualCategories] = useLocalStorage<
     Partial<Record<string, ApplicationCategory>>
   >('application-category-overrides', {})
@@ -463,6 +461,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const [selected, setSelected] = useState<EnrichedRouteRow | null>(null)
   const [appPickerOpen, setAppPickerOpen] = useState(false)
   const [newRule, setNewRule] = useState<RouteDraft | null>(null)
+  const [recentSitesOpen, setRecentSitesOpen] = useState(false)
+  const websiteDomainRef = useRef<HTMLInputElement>(null)
   const [newTarget, setNewTarget] = useState<NetworkTarget | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -503,16 +503,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
 
   const detail = useMemo(() => {
     if (!selected) return null
-    const sourceList = isApp
-      ? enrichedAppCards
-      : [...serviceRows, ...liveCaptureRows]
+    const sourceList = isApp ? enrichedAppCards : serviceRows
     return (
       sourceList.find(({ key }) => key === selected.key) ?? {
         ...selected,
         connections: [],
       }
     )
-  }, [enrichedAppCards, isApp, liveCaptureRows, selected, serviceRows])
+  }, [enrichedAppCards, isApp, selected, serviceRows])
 
   const savedWebsiteSelector =
     detail &&
@@ -568,14 +566,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     [isApp, search, serviceRows],
   )
 
-  const matchingLiveRows = useMemo(
-    () =>
-      isApp
-        ? []
-        : liveCaptureRows.filter((row) => websiteRowMatchesSearch(row, search)),
-    [isApp, liveCaptureRows, search],
-  )
-
   const baseRows = useMemo(() => {
     if (activeAnomaly) {
       return activeAnomaly.rows.filter((row) =>
@@ -590,17 +580,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
       )
     }
     if (isApp) return groups[category]
-    return websiteTab === 'services' ? matchingServiceRows : matchingLiveRows
-  }, [
-    activeAnomaly,
-    category,
-    groups,
-    isApp,
-    matchingLiveRows,
-    matchingServiceRows,
-    search,
-    websiteTab,
-  ])
+    return matchingServiceRows
+  }, [activeAnomaly, category, groups, isApp, matchingServiceRows, search])
 
   const sections = useMemo(
     () =>
@@ -917,6 +898,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     if (isApp) {
       setAppPickerOpen(true)
     } else {
+      setRecentSitesOpen(false)
       setNewRule({ selector: { kind, value: '' } })
     }
   }
@@ -936,7 +918,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           newRule.selector,
           newTarget ?? { kind: 'subscription' },
         )
-        setWebsiteTab('services')
         setNewRule(null)
       })
     }
@@ -1434,7 +1415,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                         if (isViewing) {
                           setAnomalyFilterKind(null)
                         } else {
-                          if (!isApp) setWebsiteTab('services')
                           setAnomalyFilterKind(anomaly.kind)
                           resultRef.current?.scrollTo(0, 0)
                         }
@@ -1499,7 +1479,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             }}
           />
 
-          {isApp ? (
+          {isApp && (
             <Tabs
               className="network-route-categories"
               value={category}
@@ -1528,46 +1508,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   aria-controls="network-route-application-list"
                 />
               ))}
-            </Tabs>
-          ) : (
-            <Tabs
-              className="network-route-categories"
-              value={websiteTab}
-              onChange={(_, next: WebsiteTab) => {
-                setAnomalyFilterKind(null)
-                setWebsiteTab(next)
-                resultRef.current?.scrollTo(0, 0)
-              }}
-              variant="scrollable"
-              scrollButtons="auto"
-              aria-label="网站分类"
-            >
-              <Tab
-                value="services"
-                label={
-                  <span>
-                    常用站点
-                    <span className="network-route-count">
-                      {matchingServiceRows.length}
-                    </span>
-                  </span>
-                }
-                id="network-route-tab-services"
-                aria-controls="network-route-website-list"
-              />
-              <Tab
-                value="live"
-                label={
-                  <span>
-                    实时捕获
-                    <span className="network-route-count">
-                      {matchingLiveRows.length}
-                    </span>
-                  </span>
-                }
-                id="network-route-tab-live"
-                aria-controls="network-route-website-list"
-              />
             </Tabs>
           )}
         </div>
@@ -1763,11 +1703,10 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                 ? 'network-route-application-list'
                 : 'network-route-website-list'
             }
-            role="tabpanel"
+            role={isApp ? 'tabpanel' : 'region'}
+            aria-label={isApp ? undefined : '网站分流'}
             aria-labelledby={
-              isApp
-                ? `network-route-tab-${category}`
-                : `network-route-tab-${websiteTab}`
+              isApp ? `network-route-tab-${category}` : undefined
             }
             header={
               view === 'list' && (
@@ -1796,13 +1735,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                         ? '找不到匹配项'
                         : isApp
                           ? '此分类暂无应用'
-                          : websiteTab === 'services'
-                            ? '暂无常用站点'
-                            : '还没有实时网站活动'}
+                          : '暂无网站'}
                 </strong>
-                {!isApp && websiteTab === 'live' && !search && data?.active && (
-                  <p>建立连接后会显示在这里。</p>
-                )}
               </div>
             }
           >
@@ -1930,6 +1864,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           <DialogContent className="network-route-form">
             <TextField
               autoFocus
+              inputRef={websiteDomainRef}
               label="网站域名"
               placeholder="example.com"
               value={newRule?.selector.value ?? ''}
@@ -1941,6 +1876,48 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               fullWidth
               required
             />
+            <div>
+              <Button
+                size="small"
+                type="button"
+                endIcon={<ExpandMoreRounded />}
+                aria-expanded={recentSitesOpen}
+                onClick={() => setRecentSitesOpen(!recentSitesOpen)}
+                disabled={saving}
+              >
+                从最近访问中添加
+              </Button>
+              {recentSitesOpen && (
+                <Box sx={{ maxHeight: 160, overflowY: 'auto' }}>
+                  {liveCaptureRows.length === 0 ? (
+                    <p className="network-route-muted">暂无可添加的网站</p>
+                  ) : (
+                    liveCaptureRows.map(({ key, name }) => (
+                      <Button
+                        key={key}
+                        size="small"
+                        type="button"
+                        fullWidth
+                        sx={{
+                          justifyContent: 'flex-start',
+                          overflowWrap: 'anywhere',
+                        }}
+                        onClick={() => {
+                          setNewRule({
+                            selector: { kind: 'website', value: name },
+                          })
+                          setRecentSitesOpen(false)
+                          websiteDomainRef.current?.focus()
+                        }}
+                        disabled={saving}
+                      >
+                        {name}
+                      </Button>
+                    ))
+                  )}
+                </Box>
+              )}
+            </div>
             <ExitSelect
               name="网站的出口"
               target={newTarget}
