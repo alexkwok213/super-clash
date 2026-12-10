@@ -54,7 +54,7 @@ impl Default for RoutingDefaults {
             smart_region_fallback: true,
             preset_domestic_apps_direct: true,
             preset_domestic_websites_direct: true,
-            preset_ai_smart: true,
+            preset_ai_smart: false,
             preset_overseas_independent_smart: false,
             system_background_default: SystemDefaultPolicy::Direct,
             auto_close_target_connections: true,
@@ -655,7 +655,7 @@ custom_smart_groups:
         assert!(defaults.smart_region_fallback);
         assert!(defaults.preset_domestic_apps_direct);
         assert!(defaults.preset_domestic_websites_direct);
-        assert!(defaults.preset_ai_smart);
+        assert!(!defaults.preset_ai_smart);
         assert!(!defaults.preset_overseas_independent_smart);
         assert_eq!(defaults.system_background_default, SystemDefaultPolicy::Direct);
         assert!(defaults.auto_close_target_connections);

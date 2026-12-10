@@ -1,6 +1,6 @@
 use super::{
     network_routes::{NetworkRule, NetworkSelector, NetworkTarget},
-    smart_routes::{SmartProbe, SmartRoute},
+    smart_routes::SmartProbe,
     verge::{AppRegionClass, RoutingDefaults},
 };
 use crate::utils::application_inventory::{InstalledApplication, macos_application_bundle};
@@ -778,89 +778,25 @@ pub(crate) fn match_app_preset(app: &InstalledApplication) -> Option<&'static Ap
         .find(|preset| preset.exe_names.iter().any(|name| name.eq_ignore_ascii_case(file_name)))
 }
 
-fn sanitize_app_probe(probe: SmartProbe) -> SmartProbe {
-    match probe {
-        SmartProbe::Website => SmartProbe::Web,
-        other => other,
-    }
+pub(crate) fn resolve_app_preset_target(region: AppRegionClass, defaults: &RoutingDefaults) -> Option<NetworkTarget> {
+    (defaults.preset_domestic_apps_direct && matches!(region, AppRegionClass::Domestic | AppRegionClass::LocalTool))
+        .then_some(NetworkTarget::Direct)
 }
 
-pub(crate) fn resolve_app_preset_target(
-    region: AppRegionClass,
-    probe_hint: Option<SmartProbe>,
-    defaults: &RoutingDefaults,
-) -> Option<NetworkTarget> {
-    match region {
-        AppRegionClass::Domestic | AppRegionClass::LocalTool => {
-            defaults.preset_domestic_apps_direct.then_some(NetworkTarget::Direct)
-        }
-        AppRegionClass::Ai => defaults.preset_ai_smart.then(|| {
-            let probe = if defaults.auto_ai_probe {
-                probe_hint.unwrap_or(defaults.default_smart_probe)
-            } else {
-                defaults.default_smart_probe
-            };
-            NetworkTarget::Smart(SmartRoute {
-                region: defaults.default_ai_region.clone(),
-                probe: sanitize_app_probe(probe),
-                allow_fallback: true,
-            })
-        }),
-        AppRegionClass::Overseas => defaults.preset_overseas_independent_smart.then(|| {
-            NetworkTarget::Smart(SmartRoute {
-                region: defaults.default_smart_region.clone(),
-                probe: sanitize_app_probe(defaults.default_smart_probe),
-                allow_fallback: true,
-            })
-        }),
-        AppRegionClass::Browser => None,
+pub(crate) fn preset_website_rules(defaults: &RoutingDefaults) -> Vec<NetworkRule> {
+    if !defaults.preset_domestic_websites_direct {
+        return Vec::new();
     }
-}
-
-pub(crate) fn preset_website_rules(defaults: &RoutingDefaults) -> (Vec<NetworkRule>, Vec<NetworkRule>) {
-    let mut domestic = Vec::new();
-    let mut ai_and_overseas = Vec::new();
-    for site in SITE_SERVICE_PRESETS {
-        let resolved = match site.region_class {
-            AppRegionClass::Domestic if defaults.preset_domestic_websites_direct => {
-                Some((&mut domestic, NetworkTarget::Direct))
-            }
-            AppRegionClass::Ai if defaults.preset_ai_smart => {
-                let probe = if defaults.auto_ai_probe {
-                    site.probe_hint.unwrap_or(SmartProbe::Website)
-                } else {
-                    defaults.default_smart_probe
-                };
-                Some((
-                    &mut ai_and_overseas,
-                    NetworkTarget::Smart(SmartRoute {
-                        region: defaults.default_ai_region.clone(),
-                        probe,
-                        allow_fallback: true,
-                    }),
-                ))
-            }
-            AppRegionClass::Overseas if defaults.preset_overseas_independent_smart => Some((
-                &mut ai_and_overseas,
-                NetworkTarget::Smart(SmartRoute {
-                    region: defaults.default_smart_region.clone(),
-                    probe: SmartProbe::Website,
-                    allow_fallback: true,
-                }),
-            )),
-            _ => None,
-        };
-        if let Some((bucket, target)) = resolved {
-            for &domain in site.domains {
-                bucket.push(NetworkRule {
-                    selector: NetworkSelector::Website(domain.to_owned()),
-                    target: target.clone(),
-                    fallbacks: None,
-                });
-            }
-        }
-    }
-    (domestic, ai_and_overseas)
+    SITE_SERVICE_PRESETS
+        .iter()
+        .filter(|site| matches!(site.region_class, AppRegionClass::Domestic | AppRegionClass::LocalTool))
+        .flat_map(|site| site.domains.iter())
+        .map(|&domain| NetworkRule {
+            selector: NetworkSelector::Website(domain.to_owned()),
+            target: NetworkTarget::Direct,
+            fallbacks: None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -920,137 +856,35 @@ mod tests {
     }
 
     #[test]
-    fn preset_target_and_website_rules_honor_routing_defaults_toggles() {
-        let defaults = RoutingDefaults::default();
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Domestic, None, &defaults),
-            Some(NetworkTarget::Direct)
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::LocalTool, None, &defaults),
-            Some(NetworkTarget::Direct)
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Browser, None, &defaults),
-            None
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Overseas, None, &defaults),
-            None
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Claude), &defaults),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
-                probe: SmartProbe::Claude,
-                allow_fallback: true,
-            }))
-        );
-
-        let (domestic, ai_overseas) = preset_website_rules(&defaults);
-        assert!(!domestic.is_empty());
-        assert!(ai_overseas.iter().all(|r| matches!(
-            r.target,
-            NetworkTarget::Smart(SmartRoute {
-                allow_fallback: true,
-                ..
-            })
-        )));
+    fn domestic_defaults_apply_without_legacy_ai_or_overseas_smart_routes() {
+        let defaults = RoutingDefaults {
+            preset_ai_smart: true,
+            preset_overseas_independent_smart: true,
+            ..Default::default()
+        };
+        for region in [AppRegionClass::Domestic, AppRegionClass::LocalTool] {
+            assert_eq!(
+                resolve_app_preset_target(region, &defaults),
+                Some(NetworkTarget::Direct)
+            );
+        }
+        for region in [AppRegionClass::Ai, AppRegionClass::Overseas, AppRegionClass::Browser] {
+            assert_eq!(resolve_app_preset_target(region, &defaults), None);
+        }
+        let websites = preset_website_rules(&defaults);
         assert!(
-            !ai_overseas
+            websites
                 .iter()
-                .any(|r| r.selector == NetworkSelector::Website("github.com".into()))
+                .any(|rule| rule.selector == NetworkSelector::Website("bilibili.com".into()))
         );
+        assert!(websites.iter().all(|rule| rule.target == NetworkTarget::Direct));
 
-        let custom = RoutingDefaults {
-            auto_ai_probe: false,
-            default_smart_probe: SmartProbe::Web,
-            default_smart_region: "noHk".into(),
+        let disabled = RoutingDefaults {
             preset_domestic_apps_direct: false,
             preset_domestic_websites_direct: false,
-            preset_ai_smart: false,
-            preset_overseas_independent_smart: true,
-            ..Default::default()
-        };
-        assert_eq!(resolve_app_preset_target(AppRegionClass::Domestic, None, &custom), None);
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Claude), &custom),
-            None
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Overseas, None, &custom),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "noHk".into(),
-                probe: SmartProbe::Web,
-                allow_fallback: true,
-            }))
-        );
-        let (domestic2, overseas2) = preset_website_rules(&custom);
-        assert!(domestic2.is_empty());
-        assert!(
-            overseas2
-                .iter()
-                .any(|r| r.selector == NetworkSelector::Website("github.com".into()))
-        );
-        assert!(
-            !overseas2
-                .iter()
-                .any(|r| r.selector == NetworkSelector::Website("chatgpt.com".into()))
-        );
-    }
-
-    #[test]
-    fn resolve_app_preset_target_normalizes_website_probe_to_web() {
-        let defaults = RoutingDefaults {
-            auto_ai_probe: true,
-            default_smart_probe: SmartProbe::Website,
-            preset_overseas_independent_smart: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Overseas, None, &defaults),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
-                probe: SmartProbe::Web,
-                allow_fallback: true,
-            }))
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Ai, None, &defaults),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
-                probe: SmartProbe::Web,
-                allow_fallback: true,
-            }))
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Website), &defaults),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
-                probe: SmartProbe::Web,
-                allow_fallback: true,
-            }))
-        );
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Claude), &defaults),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
-                probe: SmartProbe::Claude,
-                allow_fallback: true,
-            }))
-        );
-
-        let manual_probe = RoutingDefaults {
-            auto_ai_probe: false,
             ..defaults
         };
-        assert_eq!(
-            resolve_app_preset_target(AppRegionClass::Ai, Some(SmartProbe::Claude), &manual_probe),
-            Some(NetworkTarget::Smart(SmartRoute {
-                region: "us".into(),
-                probe: SmartProbe::Web,
-                allow_fallback: true,
-            }))
-        );
+        assert_eq!(resolve_app_preset_target(AppRegionClass::Domestic, &disabled), None);
+        assert!(preset_website_rules(&disabled).is_empty());
     }
 }

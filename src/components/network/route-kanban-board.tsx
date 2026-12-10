@@ -25,11 +25,7 @@ import {
   useState,
 } from 'react'
 
-import type {
-  NetworkTarget,
-  RoutingDefaults,
-  SmartRoute,
-} from '@/services/bindings'
+import type { NetworkTarget } from '@/services/bindings'
 
 import { ApplicationIcon } from './application-icon'
 import { CustomGroupChoices } from './custom-group-choices'
@@ -42,11 +38,8 @@ import {
   compactSmartLabel,
   defaultSmartRouteFor,
   matchingCandidates,
-  resolveProbeSwitchRegion,
   type RouteMeasurements,
   type RouteOptions,
-  smartRegionLabel,
-  smartRegionOptions,
 } from './route-options'
 import {
   canRestoreRowPreset,
@@ -61,19 +54,6 @@ import type { EnrichedRouteRow } from './routing-view-model'
 
 import './route-policy-strip.scss'
 
-const QUICK_SMART_REGIONS = ['us', 'noHk', 'any', 'jp', 'sg'] as const
-const QUICK_SMART_REGION_SET = new Set<string>(QUICK_SMART_REGIONS)
-
-const BASE_PROBE_CHIPS: readonly {
-  value: SmartRoute['probe']
-  label: string
-}[] = [
-  { value: 'web', label: '日常' },
-  { value: 'chatgpt', label: 'ChatGPT' },
-  { value: 'claude', label: 'Claude' },
-  { value: 'gemini', label: 'Gemini' },
-]
-
 const KANBAN_COLUMNS: readonly {
   policy: ApplicationPolicy
   title: string
@@ -81,7 +61,7 @@ const KANBAN_COLUMNS: readonly {
 }[] = [
   { policy: 'direct', title: '直连', hint: '不经代理节点' },
   { policy: 'subscription', title: '跟随订阅', hint: '使用订阅主出口' },
-  { policy: 'smart', title: '智能选线', hint: '按地区与用途自动优选' },
+  { policy: 'smart', title: '智能选线', hint: '我的组合或自动最快' },
   { policy: 'custom', title: '自选线路', hint: '固定节点、组或备用链路' },
 ]
 
@@ -106,7 +86,6 @@ const KANBAN_SENSORS = [kanbanPointerSensor, KeyboardSensor]
 export interface RouteKanbanBoardProps {
   rows: EnrichedRouteRow[]
   isApp: boolean
-  defaults: RoutingDefaults
   options: RouteOptions
   measurements: RouteMeasurements
   processIcons?: Record<string, string | null>
@@ -127,8 +106,6 @@ type BoardPopover = {
 
 function getCardChipLabel(
   row: EnrichedRouteRow,
-  isApp: boolean,
-  defaults: RoutingDefaults,
   options: RouteOptions,
 ): string {
   switch (row.effectivePolicy) {
@@ -144,19 +121,9 @@ function getCardChipLabel(
             '我的组合',
         )
       }
-      const route =
-        row.effectiveTarget?.kind === 'smart'
-          ? row.effectiveTarget.value
-          : defaultSmartRouteFor({
-              name: row.name,
-              path: row.selector?.value,
-              isWebsite: !isApp,
-              isAi: row.regionClass === 'ai',
-              probeHint: row.probeHint,
-              defaults,
-              candidates: options.smartCandidates,
-            })
-      return compactSmartLabel(route)
+      return row.effectiveTarget?.kind === 'smart'
+        ? compactSmartLabel(row.effectiveTarget.value)
+        : '智能'
     }
     case 'custom': {
       if (row.effectiveTarget?.kind === 'proxy') {
@@ -173,7 +140,6 @@ function getCardChipLabel(
 interface KanbanCardContentProps {
   row: EnrichedRouteRow
   isApp: boolean
-  defaults: RoutingDefaults
   options: RouteOptions
   iconPng?: string | null
   disabled: boolean
@@ -193,7 +159,6 @@ interface KanbanCardContentProps {
 function KanbanCardContent({
   row,
   isApp,
-  defaults,
   options,
   iconPng,
   disabled,
@@ -204,7 +169,7 @@ function KanbanCardContent({
 }: KanbanCardContentProps) {
   const running = isRouteRunning(row)
   const regionBadge = regionClassBadgeLabel(row.regionClass)
-  const chipLabel = getCardChipLabel(row, isApp, defaults, options)
+  const chipLabel = getCardChipLabel(row, options)
   const configurable = isRowConfigurable(row)
   const policyTitle = summarizeRowPolicy(
     row,
@@ -323,7 +288,6 @@ function KanbanCardContent({
 interface KanbanCardProps {
   row: EnrichedRouteRow
   isApp: boolean
-  defaults: RoutingDefaults
   options: RouteOptions
   iconPng?: string | null
   disabled: boolean
@@ -347,7 +311,6 @@ interface KanbanCardProps {
 function KanbanCard({
   row,
   isApp,
-  defaults,
   options,
   iconPng,
   disabled,
@@ -389,7 +352,6 @@ function KanbanCard({
       <KanbanCardContent
         row={row}
         isApp={isApp}
-        defaults={defaults}
         options={options}
         iconPng={iconPng}
         disabled={disabled}
@@ -407,7 +369,6 @@ interface KanbanColumnProps {
   hint: string
   rows: EnrichedRouteRow[]
   isApp: boolean
-  defaults: RoutingDefaults
   options: RouteOptions
   processIcons?: Record<string, string | null>
   disabled: boolean
@@ -434,7 +395,6 @@ function KanbanColumn({
   hint,
   rows,
   isApp,
-  defaults,
   options,
   processIcons,
   disabled,
@@ -493,7 +453,6 @@ function KanbanColumn({
                 key={row.key}
                 row={row}
                 isApp={isApp}
-                defaults={defaults}
                 options={options}
                 iconPng={iconPng}
                 disabled={disabled}
@@ -517,7 +476,6 @@ function KanbanColumn({
 export function RouteKanbanBoard({
   rows,
   isApp,
-  defaults,
   options,
   measurements,
   processIcons,
@@ -662,14 +620,7 @@ export function RouteKanbanBoard({
         return
       }
       if (targetPolicy === 'smart') {
-        onSelectTarget(
-          sourceRow,
-          defaultSmartTargetForRow(sourceRow, {
-            isApp,
-            defaults,
-            candidates: options.smartCandidates,
-          }),
-        )
+        onSelectTarget(sourceRow, defaultSmartTargetForRow(sourceRow))
         return
       }
 
@@ -691,15 +642,7 @@ export function RouteKanbanBoard({
         onOpenAdvanced(sourceRow)
       }
     },
-    [
-      defaults,
-      isApp,
-      onOpenAdvanced,
-      onSelectTarget,
-      options.smartCandidates,
-      resolveConnectedAnchor,
-      rowByKey,
-    ],
+    [isApp, onOpenAdvanced, onSelectTarget, resolveConnectedAnchor, rowByKey],
   )
 
   const draggedRow = activeDragKey ? rowByKey.get(activeDragKey) : undefined
@@ -746,43 +689,11 @@ export function RouteKanbanBoard({
     }
     popoverActionRef.current?.updatePosition()
   }, [columns, popover, popoverRow, resolveConnectedAnchor])
-  const activeSmart = popoverRow
-    ? popoverRow.effectiveTarget?.kind === 'smart'
-      ? popoverRow.effectiveTarget.value
-      : defaultSmartRouteFor({
-          name: popoverRow.name,
-          path: popoverRow.selector?.value,
-          isWebsite: !isApp,
-          isAi: popoverRow.regionClass === 'ai',
-          probeHint: popoverRow.probeHint,
-          defaults,
-          candidates: options.smartCandidates,
-        })
-    : null
-  const activeSmartMatches = activeSmart
-    ? matchingCandidates(options.smartCandidates, activeSmart)
-    : []
-  const regionOptions = activeSmart
-    ? smartRegionOptions(options.smartCandidates, activeSmart)
-    : []
-  const regionCountMap = new Map(
-    regionOptions.map(({ region, count }) => [region, count]),
-  )
-  const extraRegions = activeSmart
-    ? regionOptions.filter(
-        ({ region, count }) =>
-          !QUICK_SMART_REGION_SET.has(region) &&
-          (count > 0 || region === activeSmart.region),
-      )
-    : []
-
-  const probeChips = !isApp
-    ? [
-        BASE_PROBE_CHIPS[0],
-        { value: 'website' as const, label: '本站' },
-        ...BASE_PROBE_CHIPS.slice(1),
-      ]
-    : BASE_PROBE_CHIPS
+  const defaultSmart = defaultSmartRouteFor(!isApp)
+  const defaultSmartCount = matchingCandidates(
+    options.smartCandidates,
+    defaultSmart,
+  ).length
 
   const normalizedSearch = search.trim().toLowerCase()
   const groupProxies: string[] = []
@@ -806,28 +717,6 @@ export function RouteKanbanBoard({
     popoverRow?.effectiveTarget?.kind === 'proxy'
       ? popoverRow.effectiveTarget.value
       : undefined
-
-  const selectSmartRoute = (row: EnrichedRouteRow, next: SmartRoute) => {
-    setPopover(null)
-    onSelectTarget(row, {
-      kind: 'smart',
-      value: { ...next, allowFallback: false },
-    })
-  }
-
-  const selectSmartProbe = (
-    row: EnrichedRouteRow,
-    currentSmart: SmartRoute,
-    nextProbe: SmartRoute['probe'],
-  ) => {
-    const nextRegion = resolveProbeSwitchRegion(
-      options.smartCandidates,
-      currentSmart.region,
-      nextProbe,
-      defaults,
-    )
-    selectSmartRoute(row, { probe: nextProbe, region: nextRegion })
-  }
 
   const renderProxyItem = (row: EnrichedRouteRow, proxyName: string) => {
     const member = measurements.members.get(proxyName)
@@ -880,7 +769,6 @@ export function RouteKanbanBoard({
               hint={column.hint}
               rows={columns[column.policy]}
               isApp={isApp}
-              defaults={defaults}
               options={options}
               processIcons={processIcons}
               disabled={disabled}
@@ -898,7 +786,6 @@ export function RouteKanbanBoard({
               <KanbanCardContent
                 row={draggedRow}
                 isApp={isApp}
-                defaults={defaults}
                 options={options}
                 iconPng={draggedIconPng}
                 disabled={false}
@@ -925,7 +812,7 @@ export function RouteKanbanBoard({
           },
         }}
       >
-        {popover?.kind === 'smart' && popoverRow && activeSmart && (
+        {popover?.kind === 'smart' && popoverRow && (
           <>
             <CustomGroupChoices
               options={options}
@@ -945,102 +832,27 @@ export function RouteKanbanBoard({
               </div>
             )}
 
-            <div className="route-policy-strip-popover__section">
-              <div className="route-policy-strip-popover__label">地区偏好</div>
-              <div className="route-policy-strip-popover__chips">
-                {QUICK_SMART_REGIONS.map((region) => {
-                  const count = regionCountMap.get(region) ?? 0
-                  const selected = activeSmart.region === region
-                  return (
-                    <button
-                      key={region}
-                      type="button"
-                      className="route-policy-strip-popover__chip"
-                      data-selected={selected ? 'true' : undefined}
-                      disabled={count === 0 && !selected}
-                      onClick={() =>
-                        selectSmartRoute(popoverRow, {
-                          ...activeSmart,
-                          region,
-                        })
-                      }
-                    >
-                      {smartRegionLabel(region)}
-                      <span>{count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              {extraRegions.length > 0 && (
-                <select
-                  className="route-policy-strip-popover__select"
-                  aria-label="更多地区"
-                  value={
-                    QUICK_SMART_REGION_SET.has(activeSmart.region)
-                      ? ''
-                      : activeSmart.region
-                  }
-                  onChange={(event) => {
-                    const region = event.target.value
-                    if (region) {
-                      selectSmartRoute(popoverRow, { ...activeSmart, region })
-                    }
-                  }}
-                >
-                  <option value="">更多地区…</option>
-                  {extraRegions.map(({ region, count }) => (
-                    <option
-                      key={region}
-                      value={region}
-                      disabled={count === 0 && region !== activeSmart.region}
-                    >
-                      {smartRegionLabel(region)}（{count} 条）
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div className="route-policy-strip-popover__section">
-              <div className="route-policy-strip-popover__label">测速用途</div>
-              <div className="route-policy-strip-popover__chips">
-                {probeChips.map((probeItem) => {
-                  const selected = activeSmart.probe === probeItem.value
-                  const hasAnyForProbe =
-                    matchingCandidates(options.smartCandidates, {
-                      region: 'any',
-                      probe: probeItem.value,
-                    }).length > 0
-                  return (
-                    <button
-                      key={probeItem.value}
-                      type="button"
-                      className="route-policy-strip-popover__chip"
-                      data-selected={selected ? 'true' : undefined}
-                      disabled={!hasAnyForProbe && !selected}
-                      onClick={() =>
-                        selectSmartProbe(
-                          popoverRow,
-                          activeSmart,
-                          probeItem.value,
-                        )
-                      }
-                    >
-                      {probeItem.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div
-              className="route-policy-strip-popover__hint"
-              data-empty={activeSmartMatches.length === 0 ? 'true' : undefined}
+            <button
+              type="button"
+              className="route-policy-strip-popover__item"
+              data-selected={
+                popoverRow.effectiveTarget?.kind === 'smart' &&
+                popoverRow.effectiveTarget.value.region === 'any' &&
+                popoverRow.effectiveTarget.value.probe === defaultSmart.probe
+                  ? 'true'
+                  : undefined
+              }
+              disabled={defaultSmartCount === 0}
+              onClick={() => {
+                setPopover(null)
+                onSelectTarget(popoverRow, {
+                  kind: 'smart',
+                  value: defaultSmart,
+                })
+              }}
             >
-              {activeSmartMatches.length > 0
-                ? `当前可用 ${activeSmartMatches.length} 条候选线路`
-                : '当前地区与用途下暂无可用线路'}
-            </div>
+              自动最快（全部线路）
+            </button>
 
             <div className="route-policy-strip-popover__footer">
               <button
@@ -1194,14 +1006,6 @@ export function RouteKanbanBoard({
                 type="button"
                 className="route-policy-strip-popover__item"
                 onClick={() => {
-                  onSelectTarget(
-                    popoverRow,
-                    defaultSmartTargetForRow(popoverRow, {
-                      isApp,
-                      defaults,
-                      candidates: options.smartCandidates,
-                    }),
-                  )
                   setPopover({
                     kind: 'smart',
                     rowKey: popoverRow.key,

@@ -134,7 +134,7 @@ export function SmartRoutePanel({ profile }: { profile: string }) {
                       ? '当前 ' + current
                       : '自动测速中'
                     : '没有符合条件的线路，已暂停')
-                : '按地区和用途自动挑选最低延迟线路'}
+                : '按测速用途挑选最低延迟线路'}
           </Typography>
         </Box>
         <Button

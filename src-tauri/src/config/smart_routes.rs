@@ -8,7 +8,8 @@ use std::{
     sync::LazyLock,
 };
 
-pub(crate) const QUICK_MAIN_REGIONS: &[&str] = &["noHk", "us", "any", "jp", "sg"];
+// Keep legacy members available so Mihomo can restore a previously selected exit.
+pub(crate) const QUICK_MAIN_REGIONS: &[&str] = &["any", "noHk", "us", "jp", "sg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -752,8 +753,8 @@ proxy-groups:
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        // Pre-injected available smart groups at top: Exclude HK, US only, All, SG only (JP skipped because pool is empty)
-        assert!(main_proxies.contains(&"Smart · Web · All"));
+        // Pre-injected available smart groups at top: All, Exclude HK, US only, SG only (JP skipped because pool is empty)
+        assert_eq!(main_proxies.first().copied(), Some("Smart · Web · All"));
         assert!(main_proxies.contains(&"Smart · Web · Exclude HK"));
         assert!(main_proxies.contains(&"Smart · Web · US only"));
         assert!(main_proxies.contains(&"Smart · Web · SG only"));

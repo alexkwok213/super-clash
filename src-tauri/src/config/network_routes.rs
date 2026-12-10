@@ -412,37 +412,9 @@ pub(crate) fn inherited_rules(
     inherited
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RuleLayer {
-    Group,
-    L1UserWebsite,
-    L2DomesticWebsite,
-    L3UserApp,
-    L4PresetApp,
-    L5PresetWebsite,
-}
-
 fn normalized_app_key(path: &str) -> String {
     let base = macos_application_bundle(path).unwrap_or(path).trim_end_matches('/');
     application_key(base)
-}
-
-fn process_path_regex_branch(path: &str) -> String {
-    if is_chatgpt_process(path) {
-        return format!("(?i:^{CHATGPT_PROCESS_PATHS}$)");
-    }
-    if path.starts_with('/') {
-        let escaped = escape_mihomo_regex_literal(path);
-        let contents = if macos_application_bundle(path) == Some(path) {
-            "/Contents/.+"
-        } else {
-            ""
-        };
-        format!("^{escaped}{contents}$")
-    } else {
-        let escaped = escape_mihomo_regex_literal(&path.to_lowercase());
-        format!("(?i:^{escaped}$)")
-    }
 }
 
 fn is_excluded_system_app(app: &InstalledApplication) -> bool {
@@ -460,13 +432,12 @@ fn is_excluded_system_app(app: &InstalledApplication) -> bool {
         || name.eq_ignore_ascii_case("App Store.app")
 }
 
-fn collect_l3_apps(user_rules: &[NetworkRule]) -> (Vec<NetworkRule>, HashSet<String>, Option<String>) {
+fn collect_l3_apps(user_rules: &[NetworkRule]) -> (Vec<NetworkRule>, HashSet<String>) {
     let chatgpt_rule = user_rules
         .iter()
         .rfind(|rule| matches!(&rule.selector, NetworkSelector::Application(path) if is_chatgpt_process(path)));
     let mut l3_rules = Vec::new();
     let mut l3_app_keys = HashSet::new();
-    let mut subscription_branches = BTreeSet::new();
 
     for rule in user_rules {
         let NetworkSelector::Application(path) = &rule.selector else {
@@ -476,19 +447,10 @@ fn collect_l3_apps(user_rules: &[NetworkRule]) -> (Vec<NetworkRule>, HashSet<Str
             continue;
         }
         l3_app_keys.insert(normalized_app_key(path));
-        if rule.target == NetworkTarget::Subscription {
-            subscription_branches.insert(process_path_regex_branch(path));
-        }
         l3_rules.push(rule.clone());
     }
 
-    let exclusion_pattern = (!subscription_branches.is_empty()).then(|| {
-        format!(
-            "(?:{})",
-            subscription_branches.into_iter().collect::<Vec<_>>().join("|")
-        )
-    });
-    (l3_rules, l3_app_keys, exclusion_pattern)
+    (l3_rules, l3_app_keys)
 }
 
 fn collect_l4_preset_apps(
@@ -513,9 +475,8 @@ fn collect_l4_preset_apps(
         let preset = routing_presets::match_app_preset(app);
         let override_region = region_overrides.get(&app_key).copied();
         let effective_region = override_region.or_else(|| preset.map(|entry| entry.region_class));
-        let probe_hint = preset.and_then(|entry| entry.probe_hint);
         let target = if let Some(region) = effective_region {
-            routing_presets::resolve_app_preset_target(region, probe_hint, defaults)
+            routing_presets::resolve_app_preset_target(region, defaults)
         } else if defaults.system_background_default == SystemDefaultPolicy::Direct
             && macos_application_bundle(trimmed).is_some()
             && ((app.system && !is_excluded_system_app(app)) || app.background_service)
@@ -620,8 +581,7 @@ fn compile_layered_rules_for_profile(
     }
     l1_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
 
-    let (raw_l2, raw_l5) = routing_presets::preset_website_rules(defaults);
-    let mut l2_rules: Vec<_> = raw_l2
+    let mut l2_rules: Vec<_> = routing_presets::preset_website_rules(defaults)
         .into_iter()
         .filter(|rule| match &rule.selector {
             NetworkSelector::Website(domain) => !l1_domains.contains(&domain.to_ascii_lowercase()),
@@ -630,17 +590,8 @@ fn compile_layered_rules_for_profile(
         .collect();
     l2_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
 
-    let (l3_rules, l3_app_keys, l5_exclusion_pattern) = collect_l3_apps(user_rules);
+    let (l3_rules, l3_app_keys) = collect_l3_apps(user_rules);
     let l4_rules = collect_l4_preset_apps(installed_apps, &l3_app_keys, defaults, region_overrides);
-
-    let mut l5_rules: Vec<_> = raw_l5
-        .into_iter()
-        .filter(|rule| match &rule.selector {
-            NetworkSelector::Website(domain) => !l1_domains.contains(&domain.to_ascii_lowercase()),
-            _ => false,
-        })
-        .collect();
-    l5_rules.sort_by_key(|rule| std::cmp::Reverse(rule.selector.website_depth()));
 
     let has_proxy_groups = config
         .get("proxy-groups")
@@ -655,21 +606,18 @@ fn compile_layered_rules_for_profile(
         && l2_rules.is_empty()
         && l3_rules.is_empty()
         && l4_rules.is_empty()
-        && l5_rules.is_empty()
         && windows_fallback.is_none()
     {
         return custom_names;
     }
 
-    let staged: Vec<(RuleLayer, NetworkRule)> = group_rules
+    let staged = group_rules
         .into_iter()
-        .map(|rule| (RuleLayer::Group, rule))
-        .chain(l1_rules.into_iter().map(|rule| (RuleLayer::L1UserWebsite, rule)))
-        .chain(l2_rules.into_iter().map(|rule| (RuleLayer::L2DomesticWebsite, rule)))
-        .chain(l3_rules.iter().cloned().map(|rule| (RuleLayer::L3UserApp, rule)))
-        .chain(l4_rules.iter().cloned().map(|rule| (RuleLayer::L4PresetApp, rule)))
-        .chain(l5_rules.into_iter().map(|rule| (RuleLayer::L5PresetWebsite, rule)))
-        .collect();
+        .chain(l1_rules)
+        .chain(l2_rules)
+        .chain(l3_rules.iter().cloned())
+        .chain(l4_rules.iter().cloned())
+        .map(|rule| ((), rule));
 
     let expanded = super::smart_routes::expand_tagged(
         config,
@@ -687,7 +635,7 @@ fn compile_layered_rules_for_profile(
     let mut generated_groups = Vec::new();
     let mut generated_rules = Vec::new();
 
-    for (layer, rule, was_smart) in expanded {
+    for ((), rule, was_smart) in expanded {
         if rule.target == NetworkTarget::Subscription || matches!(rule.selector, NetworkSelector::Group { .. }) {
             continue;
         }
@@ -765,26 +713,9 @@ fn compile_layered_rules_for_profile(
             if rule.fallbacks.is_some() && matches!(rule.selector, NetworkSelector::Application(_)) {
                 continue;
             }
-            let target = "REJECT".to_owned();
-            if layer == RuleLayer::L5PresetWebsite
-                && let Some(excluded) = &l5_exclusion_pattern
-            {
-                generated_rules.push(Value::String(format!(
-                    "AND,(({selector}),(NOT,((PROCESS-PATH-REGEX,{excluded})))),{target}"
-                )));
-                continue;
-            }
-            generated_rules.push(Value::String(format!("{selector},{target}")));
+            generated_rules.push(Value::String(format!("{selector},REJECT")));
             continue;
         };
-        if layer == RuleLayer::L5PresetWebsite
-            && let Some(excluded) = &l5_exclusion_pattern
-        {
-            generated_rules.push(Value::String(format!(
-                "AND,(({selector}),(NOT,((PROCESS-PATH-REGEX,{excluded})))),{target}"
-            )));
-            continue;
-        }
         generated_rules.push(Value::String(format!("{selector},{target}")));
         if !was_smart && matches!(rule.target, NetworkTarget::Proxy(_)) && target != "REJECT" {
             // Mihomo continues matching after a proxy that does not support UDP.
@@ -1349,7 +1280,7 @@ mod tests {
                 }),
                 fallbacks: None,
             },
-            // L3: user explicitly sets ChatGPT.app to Subscription (must bypass L5 chatgpt.com)
+            // L3: ChatGPT.app explicitly follows the subscription
             NetworkRule {
                 selector: NetworkSelector::Application("/Applications/ChatGPT.app".into()),
                 target: NetworkTarget::Subscription,
@@ -1393,64 +1324,21 @@ mod tests {
             .iter()
             .position(|r| r.contains("Finder") && r.ends_with(",DIRECT"))
             .unwrap();
-        // L5 chatgpt.com excludes ChatGPT.app because user set ChatGPT.app to Subscription at L3
-        let pos_l5_gpt = out
-            .iter()
-            .position(|r| {
-                r.contains("DOMAIN-SUFFIX,chatgpt.com")
-                    && r.contains("NOT,((PROCESS-PATH-REGEX")
-                    && r.contains("ChatGPT")
-            })
-            .unwrap();
+        assert!(
+            !out.iter()
+                .any(|rule| rule.contains("ChatGPT") || rule.contains("chatgpt.com"))
+        );
         let pos_l6 = out.iter().position(|r| *r == "MATCH,US-01").unwrap();
 
         assert!(pos_l1 < pos_l2 && pos_l2 < pos_l3_chrome);
         assert!(pos_l3_chrome < pos_l4_wechat && pos_l3_chrome < pos_l4_custom && pos_l3_chrome < pos_l4_finder);
-        assert!(pos_l4_wechat < pos_l5_gpt && pos_l5_gpt < pos_l6);
+        assert!(pos_l4_wechat < pos_l6);
         // macOS never emits blanket NOT(installed) DIRECT rule that breaks git/curl/claude CLI
         assert!(!out.iter().any(|r| r.starts_with("AND,((PROCESS-PATH-REGEX,.+),(NOT")));
     }
 
     #[test]
-    fn preset_ai_app_degrades_gracefully_without_us_nodes_and_never_emits_reject() {
-        use super::super::verge::RoutingDefaults;
-        use crate::utils::application_inventory::InstalledApplication;
-
-        let mut config = serde_yaml_ng::from_str::<Mapping>(
-            "proxies:\n  - {name: '🇯🇵 JP-01', type: http}\nrules:\n  - 'MATCH,🇯🇵 JP-01'\n",
-        )
-        .unwrap();
-        let installed = vec![InstalledApplication {
-            name: "Claude".into(),
-            path: "/Applications/Claude.app".into(),
-            bundle_id: Some("com.anthropic.claudefordesktop".into()),
-            ..Default::default()
-        }];
-        compile_layered_rules(
-            &mut config,
-            &[],
-            &[],
-            &installed,
-            &RoutingDefaults::default(),
-            &BTreeMap::new(),
-            None,
-        );
-        let out: Vec<&str> = config["rules"]
-            .as_sequence()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(!out.iter().any(|r| r.ends_with(",REJECT")));
-        assert!(
-            out.iter()
-                .any(|r| r.contains("Claude") && r.contains("Smart · Claude · Exclude HK"))
-        );
-    }
-
-    #[test]
-    fn website_default_smart_probe_sanitizes_app_rules_without_reject() {
-        use super::super::smart_routes::SmartProbe;
+    fn legacy_smart_presets_leave_ai_and_overseas_apps_to_the_subscription() {
         use super::super::verge::{AppRegionClass, RoutingDefaults};
         use crate::utils::application_inventory::InstalledApplication;
 
@@ -1479,8 +1367,7 @@ mod tests {
         ];
         let overrides = BTreeMap::from([(application_key("/Applications/CustomAI.app"), AppRegionClass::Ai)]);
         let defaults = RoutingDefaults {
-            auto_ai_probe: false,
-            default_smart_probe: SmartProbe::Website,
+            preset_ai_smart: true,
             preset_overseas_independent_smart: true,
             ..Default::default()
         };
@@ -1491,93 +1378,10 @@ mod tests {
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        assert!(!out.iter().any(|r| r.ends_with(",REJECT")));
-        assert!(
-            out.iter()
-                .any(|r| r.contains("Claude") && r.contains("Smart · Web · US only"))
-        );
-        assert!(
-            out.iter()
-                .any(|r| r.contains("Telegram") && r.contains("Smart · Web · US only"))
-        );
-        assert!(
-            out.iter()
-                .any(|r| r.contains("CustomAI") && r.contains("Smart · Web · US only"))
-        );
-    }
-
-    #[test]
-    fn l5_subscription_exclusion_escapes_special_chars_and_omits_not_when_empty() {
-        use super::super::verge::RoutingDefaults;
-
-        let mut plain_config = serde_yaml_ng::from_str::<Mapping>(
-            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
-        )
-        .unwrap();
-        compile_layered_rules(
-            &mut plain_config,
-            &[],
-            &[],
-            &[],
-            &RoutingDefaults::default(),
-            &BTreeMap::new(),
-            None,
-        );
-        let plain_rules: Vec<&str> = plain_config["rules"]
-            .as_sequence()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(plain_rules.contains(&"DOMAIN-SUFFIX,chatgpt.com,Smart · ChatGPT · US only"));
-        assert!(!plain_rules.iter().any(|r| r.contains("NOT,((PROCESS-PATH-REGEX")));
-
-        let mut excluded_config = serde_yaml_ng::from_str::<Mapping>(
-            "proxies:\n  - {name: 'US-01', type: http}\nrules:\n  - 'MATCH,US-01'\n",
-        )
-        .unwrap();
-        let special_bundle = "/Applications/Test (Work), Inc.app";
-        let rules = vec![
-            NetworkRule {
-                selector: NetworkSelector::Application("/Applications/ChatGPT.app".into()),
-                target: NetworkTarget::Subscription,
-                fallbacks: None,
-            },
-            NetworkRule {
-                selector: NetworkSelector::Application(special_bundle.into()),
-                target: NetworkTarget::Subscription,
-                fallbacks: None,
-            },
-        ];
-        compile_layered_rules(
-            &mut excluded_config,
-            &rules,
-            &[],
-            &[],
-            &RoutingDefaults::default(),
-            &BTreeMap::new(),
-            None,
-        );
-        let out: Vec<&str> = excluded_config["rules"]
-            .as_sequence()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_str)
-            .collect();
-        let gpt_rule = out
-            .iter()
-            .find(|r| r.starts_with("AND,((DOMAIN-SUFFIX,chatgpt.com),(NOT,((PROCESS-PATH-REGEX,"))
-            .expect("L5 chatgpt.com should wrap L3 Subscription apps in NOT");
-        let pattern = gpt_rule
-            .strip_prefix("AND,((DOMAIN-SUFFIX,chatgpt.com),(NOT,((PROCESS-PATH-REGEX,")
-            .unwrap()
-            .strip_suffix(")))),Smart · ChatGPT · US only")
-            .unwrap();
-        assert!(!pattern.contains(','));
-        let matcher = regex::Regex::new(pattern).unwrap();
-        assert!(matcher.is_match("/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"));
-        assert!(matcher.is_match(&format!("{special_bundle}/Contents/MacOS/Test")));
-        assert!(!matcher.is_match("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+        for app in ["Claude", "Telegram", "CustomAI"] {
+            assert!(!out.iter().any(|rule| rule.contains(app)));
+        }
+        assert_eq!(out.last().copied(), Some("MATCH,US-01"));
     }
 
     #[test]

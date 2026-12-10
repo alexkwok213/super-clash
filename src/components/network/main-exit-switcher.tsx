@@ -28,7 +28,7 @@ import {
   useClashConfigData,
   useProxiesData,
 } from '@/providers/app-data-context'
-import type { RoutingDefaults, SmartRoute } from '@/services/bindings'
+import type { SmartRoute } from '@/services/bindings'
 import delayManager from '@/services/delay'
 import {
   networkRouteError,
@@ -46,7 +46,6 @@ import type {
 import { classifyDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 
 import {
-  DEFAULT_ROUTING_DEFAULTS,
   isCustomSmartGroupName,
   isSmartGroupName,
   localizeSmartGroupName,
@@ -177,6 +176,10 @@ export function resolveMainExitView(
         const childGroup = proxyView.groups.find(
           (group) => group.name === ref.name,
         )
+        const route = parseSmartGroupRoute(ref.name)
+        const isLegacyRegion =
+          childGroup?.hidden && route && route.region !== 'any'
+        if (isLegacyRegion && activeGroup.now !== ref.name) continue
         smartOptions.push({
           rawName: ref.name,
           displayName: localizeSmartGroupName(ref.name) ?? '智能选线',
@@ -305,7 +308,6 @@ function seedCustomSmartRoute(
   profileUid: string | null | undefined,
   groupName: string,
   nowName: string | null,
-  defaults: RoutingDefaults | undefined,
 ): SmartRoute {
   if (profileUid) {
     const saved = rules?.find(
@@ -327,9 +329,7 @@ function seedCustomSmartRoute(
   if (parsed) return parsed
 
   return {
-    region:
-      defaults?.defaultSmartRegion ||
-      DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion,
+    region: 'any',
     probe: 'web',
     allowFallback: false,
   }
@@ -398,7 +398,7 @@ export function MainExitSwitcher({
   )
   const smartSections = [
     { label: '我的组合', options: customOptions },
-    { label: '系统预设', options: systemOptions },
+    { label: '智能线路', options: systemOptions },
   ]
   const manageGroups = onManageCustomGroups && (
     <Button size="small" onClick={onManageCustomGroups}>
@@ -483,7 +483,6 @@ export function MainExitSwitcher({
         current?.uid,
         state.activeGroup.name,
         state.activeGroup.now ?? null,
-        routesData?.routing_defaults,
       ),
     )
   }
@@ -1252,7 +1251,7 @@ export function MainExitSwitcher({
                     }}
                   >
                     <TuneRounded sx={{ fontSize: 14 }} />
-                    <span>自定义地区与测速用途…</span>
+                    <span>调整测速用途…</span>
                   </Box>
                 )}
               </Box>

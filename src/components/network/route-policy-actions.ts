@@ -1,10 +1,7 @@
 import type {
-  AppRegionClass,
   NetworkRuleMutation,
   NetworkSelector,
   NetworkTarget,
-  RoutingDefaults,
-  SmartCandidate,
 } from '@/services/bindings'
 
 import { defaultSmartRouteFor, targetKey, targetLabel } from './route-options'
@@ -34,22 +31,6 @@ export type GroupBatchAction =
   | 'smart'
   | 'restore-preset'
 
-export interface SmartResolutionContext {
-  isApp: boolean
-  defaults: RoutingDefaults
-  candidates: SmartCandidate[]
-}
-
-export const APP_REGION_OVERRIDE_OPTIONS: ReadonlyArray<{
-  value: AppRegionClass | null
-  label: string
-}> = [
-  { value: 'ai', label: 'AI 专属' },
-  { value: 'overseas', label: '海外应用' },
-  { value: 'domestic', label: '国内应用' },
-  { value: null, label: '自动识别' },
-]
-
 export function regionClassBadgeLabel(
   regionClass: RegionGroupKey,
 ): string | null {
@@ -62,25 +43,6 @@ export function regionClassBadgeLabel(
       return '国内'
     default:
       return null
-  }
-}
-
-export function rawRegionClassLabel(
-  region: AppRegionClass | null | undefined,
-): string {
-  switch (region) {
-    case 'ai':
-      return 'AI 专属'
-    case 'overseas':
-      return '海外应用'
-    case 'browser':
-      return '浏览器（海外）'
-    case 'domestic':
-      return '国内应用'
-    case 'localTool':
-      return '本地工具（国内）'
-    default:
-      return '未归类'
   }
 }
 
@@ -258,21 +220,10 @@ export function buildMutationsForTarget(
   return []
 }
 
-export function defaultSmartTargetForRow(
-  row: EnrichedRouteRow,
-  context: SmartResolutionContext,
-): NetworkTarget {
+export function defaultSmartTargetForRow(row: EnrichedRouteRow): NetworkTarget {
   return {
     kind: 'smart',
-    value: defaultSmartRouteFor({
-      name: row.name,
-      path: row.selector?.value,
-      isWebsite: !context.isApp,
-      isAi: row.regionClass === 'ai',
-      probeHint: row.probeHint,
-      defaults: context.defaults,
-      candidates: context.candidates,
-    }),
+    value: defaultSmartRouteFor(row.selector?.kind === 'website'),
   }
 }
 
@@ -308,7 +259,6 @@ export function hasGroupPresetOverrides(
 export function buildBatchSelectedAppMutations(
   cards: readonly EnrichedRouteRow[],
   action: 'direct' | 'subscription' | 'smart',
-  context: SmartResolutionContext,
 ): NetworkRuleMutation[] {
   const mutations: NetworkRuleMutation[] = []
 
@@ -319,7 +269,7 @@ export function buildBatchSelectedAppMutations(
         ? { kind: 'direct' }
         : action === 'subscription'
           ? { kind: 'subscription' }
-          : defaultSmartTargetForRow(card, context)
+          : defaultSmartTargetForRow(card)
 
     mutations.push(...buildMutationsForTarget(card, target))
     if (card.members?.length) {
@@ -341,7 +291,6 @@ export function buildBatchSelectedAppMutations(
 export function buildGroupBatchMutations(
   rows: readonly EnrichedRouteRow[],
   action: GroupBatchAction,
-  context: SmartResolutionContext,
 ): NetworkRuleMutation[] {
   const mutations: NetworkRuleMutation[] = []
 
@@ -359,7 +308,7 @@ export function buildGroupBatchMutations(
         ? { kind: 'direct' }
         : action === 'subscription'
           ? { kind: 'subscription' }
-          : defaultSmartTargetForRow(row, context)
+          : defaultSmartTargetForRow(row)
 
     mutations.push(...buildMutationsForTarget(row, target))
   }
@@ -369,18 +318,11 @@ export function buildGroupBatchMutations(
 
 export function buildAnomalyFixMutations(
   anomaly: RouteAnomaly,
-  context: SmartResolutionContext,
 ): NetworkRuleMutation[] {
-  const mutations: NetworkRuleMutation[] = []
-  for (const row of anomaly.rows) {
-    if (!isRowConfigurable(row)) continue
-    const target: NetworkTarget =
-      anomaly.kind === 'domestic-on-proxy'
-        ? { kind: 'direct' }
-        : defaultSmartTargetForRow(row, context)
-    mutations.push(...buildMutationsForTarget(row, target))
-  }
-  return mutations
+  if (anomaly.kind !== 'domestic-on-proxy') return []
+  return anomaly.rows.flatMap((row) =>
+    buildMutationsForTarget(row, { kind: 'direct' }),
+  )
 }
 
 export function updateAnchorElementMap<T>(

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { DEFAULT_ROUTING_DEFAULTS } from './route-options'
 import {
   buildAnomalyFixMutations,
   buildBatchSelectedAppMutations,
@@ -225,16 +224,10 @@ describe('route policy mutations', () => {
       members: [makeRow({ key: '/Applications/WeChat.app' })],
     })
 
-    const context = {
-      isApp: true,
-      defaults: DEFAULT_ROUTING_DEFAULTS,
-      candidates: [],
-    }
     expect(
       buildBatchSelectedAppMutations(
         [nonPresetGrouped, presetGrouped],
         'subscription',
-        context,
       ),
     ).toEqual([
       {
@@ -264,7 +257,7 @@ describe('route policy mutations', () => {
     ])
   })
 
-  it('uses defaultAiRegion in defaultSmartTargetForRow for AI rows even with autoAiProbe off', () => {
+  it('includes all lines when automatic selection is requested for an AI app', () => {
     const aiRow = makeRow({
       key: '/Applications/Perplexity.app',
       name: 'Perplexity',
@@ -273,20 +266,9 @@ describe('route policy mutations', () => {
       rawRegionClass: 'ai',
       probeHint: 'web',
     })
-    expect(
-      defaultSmartTargetForRow(aiRow, {
-        isApp: true,
-        defaults: {
-          ...DEFAULT_ROUTING_DEFAULTS,
-          autoAiProbe: false,
-          defaultSmartRegion: 'noHk',
-          defaultAiRegion: 'us',
-        },
-        candidates: [],
-      }),
-    ).toEqual({
+    expect(defaultSmartTargetForRow(aiRow)).toEqual({
       kind: 'smart',
-      value: { probe: 'web', region: 'us', allowFallback: true },
+      value: { probe: 'web', region: 'any', allowFallback: false },
     })
   })
 
@@ -325,16 +307,10 @@ describe('route policy mutations', () => {
       hasGroupPresetOverrides([makeRow({ key: 'clean', hasPreset: true })]),
     ).toBe(false)
 
-    const context = {
-      isApp: true,
-      defaults: DEFAULT_ROUTING_DEFAULTS,
-      candidates: [],
-    }
     expect(
       buildGroupBatchMutations(
         [presetApp, standaloneWebsite],
         'restore-preset',
-        context,
       ),
     ).toEqual([
       {
@@ -353,10 +329,10 @@ describe('route policy mutations', () => {
     })
 
     expect(
-      buildAnomalyFixMutations(
-        { kind: 'domestic-on-proxy', rows: [presetApp] },
-        context,
-      ),
+      buildAnomalyFixMutations({
+        kind: 'domestic-on-proxy',
+        rows: [presetApp],
+      }),
     ).toEqual([
       {
         selector: { kind: 'application', value: '/Applications/WeChat.app' },
@@ -366,17 +342,8 @@ describe('route policy mutations', () => {
     ])
 
     expect(
-      buildAnomalyFixMutations({ kind: 'ai-on-hk', rows: [aiApp] }, context),
-    ).toEqual([
-      {
-        selector: { kind: 'application', value: '/Applications/ChatGPT.app' },
-        target: {
-          kind: 'smart',
-          value: { probe: 'chatgpt', region: 'us', allowFallback: true },
-        },
-        fallbacks: null,
-      },
-    ])
+      buildAnomalyFixMutations({ kind: 'ai-on-hk', rows: [aiApp] }),
+    ).toEqual([])
   })
 })
 

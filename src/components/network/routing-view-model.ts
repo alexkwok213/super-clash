@@ -84,6 +84,24 @@ const REGION_SECTIONS: readonly { key: RegionGroupKey; label: string }[] = [
   { key: 'other', label: '其他' },
 ]
 
+export interface AppCategories {
+  custom: string[]
+  assignments: Partial<Record<string, string>>
+}
+
+export function appCategoryOptions(custom: readonly string[]) {
+  return [
+    { key: 'overseas', label: '海外' },
+    { key: 'domestic', label: '国内' },
+    ...custom.map((label) => ({ key: `custom:${label}`, label })),
+    { key: 'other', label: '未分类' },
+  ]
+}
+
+export function defaultAppCategory(region: RegionGroupKey) {
+  return region === 'ai' ? 'overseas' : region
+}
+
 const POLICY_SECTIONS: readonly { key: ApplicationPolicy; label: string }[] = [
   { key: 'smart', label: '智能选线' },
   { key: 'custom', label: '自选线路' },
@@ -216,41 +234,10 @@ function resolveSitePresetTarget(
 ): NetworkTarget | null {
   const defaults = { ...DEFAULT_ROUTING_DEFAULTS, ...defaultsInput }
 
-  switch (site.regionClass) {
-    case 'domestic':
-    case 'localTool':
-      return defaults.presetDomesticWebsitesDirect ? { kind: 'direct' } : null
-    case 'ai': {
-      if (!defaults.presetAiSmart) return null
-      const probe = defaults.autoAiProbe
-        ? (site.probeHint ?? 'website')
-        : defaults.defaultSmartProbe
-      return {
-        kind: 'smart',
-        value: {
-          region:
-            defaults.defaultAiRegion ||
-            DEFAULT_ROUTING_DEFAULTS.defaultAiRegion,
-          probe,
-          allowFallback: defaults.smartRegionFallback,
-        },
-      }
-    }
-    case 'overseas':
-    case 'browser': {
-      if (!defaults.presetOverseasIndependentSmart) return null
-      return {
-        kind: 'smart',
-        value: {
-          region:
-            defaults.defaultSmartRegion ||
-            DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion,
-          probe: 'website',
-          allowFallback: defaults.smartRegionFallback,
-        },
-      }
-    }
-  }
+  return defaults.presetDomesticWebsitesDirect &&
+    (site.regionClass === 'domestic' || site.regionClass === 'localTool')
+    ? { kind: 'direct' }
+    : null
 }
 
 function targetPolicy(target: NetworkTarget | null): ApplicationPolicy {
@@ -650,6 +637,7 @@ function makeSection(
 export function groupRowsByDimension(
   rows: readonly EnrichedRouteRow[],
   dimension: GroupByDimension,
+  appCategories?: AppCategories,
 ): RouteSection[] {
   if (rows.length === 0) return []
 
@@ -659,15 +647,26 @@ export function groupRowsByDimension(
   }
 
   if (dimension === 'region') {
-    const buckets = new Map<RegionGroupKey, EnrichedRouteRow[]>()
+    const options = appCategories
+      ? appCategoryOptions(appCategories.custom)
+      : REGION_SECTIONS
+    const knownCategories = new Set(options.map(({ key }) => key))
+    const buckets = new Map<string, EnrichedRouteRow[]>()
     for (const row of rows) {
-      const list = buckets.get(row.regionClass) ?? []
+      const assigned = appCategories?.assignments[row.key]
+      const key =
+        assigned && knownCategories.has(assigned)
+          ? assigned
+          : appCategories
+            ? defaultAppCategory(row.regionClass)
+            : row.regionClass
+      const list = buckets.get(key) ?? []
       list.push(row)
-      buckets.set(row.regionClass, list)
+      buckets.set(key, list)
     }
 
     const sections: RouteSection[] = []
-    for (const { key, label } of REGION_SECTIONS) {
+    for (const { key, label } of options) {
       const sectionRows = buckets.get(key)
       if (!sectionRows?.length) continue
       sections.push(

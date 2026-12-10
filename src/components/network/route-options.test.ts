@@ -5,11 +5,9 @@ import {
   compactCustomGroupLabel,
   compactProxyLabel,
   compactSmartLabel,
-  DEFAULT_ROUTING_DEFAULTS,
   defaultSmartRouteFor,
   lineLabel,
   localizeSmartGroupName,
-  resolveProbeSwitchRegion,
   smartTargetKey,
 } from './route-options'
 
@@ -116,140 +114,17 @@ describe('smartTargetKey', () => {
 })
 
 describe('defaultSmartRouteFor', () => {
-  it('uses AI probe and defaultAiRegion with allowFallback for AI apps', () => {
-    const route = defaultSmartRouteFor({
-      name: 'ChatGPT',
-      defaults: {
-        ...DEFAULT_ROUTING_DEFAULTS,
-        defaultSmartRegion: 'noHk',
-        defaultAiRegion: 'us',
-        smartRegionFallback: true,
-      },
-      candidates: [{ name: 'US-1', region: 'us', ai: true }],
+  it('runs new automatic selections across all lines with the appropriate latency probe', () => {
+    expect(defaultSmartRouteFor()).toEqual({
+      probe: 'web',
+      region: 'any',
+      allowFallback: false,
     })
-    expect(route).toEqual({
-      probe: 'chatgpt',
-      region: 'us',
-      allowFallback: true,
+    expect(defaultSmartRouteFor(true)).toEqual({
+      probe: 'website',
+      region: 'any',
+      allowFallback: false,
     })
-  })
-
-  it('respects probeHint, autoAiProbe: false, website probe, and app probe sanitization', () => {
-    expect(
-      defaultSmartRouteFor({
-        name: 'Custom AI Tool',
-        probeHint: 'claude',
-        defaults: {
-          ...DEFAULT_ROUTING_DEFAULTS,
-          defaultAiRegion: 'jp',
-          smartRegionFallback: false,
-        },
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'claude', region: 'jp', allowFallback: false })
-
-    expect(
-      defaultSmartRouteFor({
-        name: 'ChatGPT',
-        defaults: {
-          ...DEFAULT_ROUTING_DEFAULTS,
-          autoAiProbe: false,
-          defaultSmartRegion: 'noHk',
-          defaultSmartProbe: 'web',
-        },
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'web', region: 'noHk', allowFallback: true })
-
-    expect(
-      defaultSmartRouteFor({
-        name: 'GitHub',
-        isWebsite: true,
-        defaults: {
-          ...DEFAULT_ROUTING_DEFAULTS,
-          defaultSmartRegion: 'sg',
-          defaultSmartProbe: 'web',
-        },
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'website', region: 'sg', allowFallback: true })
-
-    expect(
-      defaultSmartRouteFor({
-        name: 'Telegram',
-        isWebsite: false,
-        defaults: {
-          ...DEFAULT_ROUTING_DEFAULTS,
-          defaultSmartRegion: 'jp',
-          defaultSmartProbe: 'website',
-        },
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'web', region: 'jp', allowFallback: true })
-  })
-
-  it('uses defaultAiRegion for AI items even when autoAiProbe is off, probeHint is web, or defaultSmartProbe is AI', () => {
-    const defaults = {
-      ...DEFAULT_ROUTING_DEFAULTS,
-      defaultSmartRegion: 'noHk',
-      defaultAiRegion: 'us',
-      smartRegionFallback: true,
-    }
-
-    expect(
-      defaultSmartRouteFor({
-        name: 'Perplexity',
-        isAi: true,
-        probeHint: 'web',
-        defaults,
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'web', region: 'us', allowFallback: true })
-
-    expect(
-      defaultSmartRouteFor({
-        name: 'ChatGPT',
-        isAi: true,
-        defaults: { ...defaults, autoAiProbe: false },
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'web', region: 'us', allowFallback: true })
-
-    expect(
-      defaultSmartRouteFor({
-        name: 'CustomApp',
-        isAi: false,
-        defaults: { ...defaults, defaultSmartProbe: 'claude' },
-        candidates: [],
-      }),
-    ).toEqual({ probe: 'claude', region: 'us', allowFallback: true })
-  })
-})
-
-describe('resolveProbeSwitchRegion', () => {
-  it('prefers defaultSmartRegion for web/website probes and defaultAiRegion for AI probes', () => {
-    const candidates = [
-      { name: '🇯🇵 JP-Web', region: 'jp', ai: false },
-      { name: '🇺🇸 US-AI', region: 'us', ai: true },
-    ]
-    const defaults = {
-      ...DEFAULT_ROUTING_DEFAULTS,
-      defaultSmartRegion: 'jp',
-      defaultAiRegion: 'us',
-    }
-
-    expect(resolveProbeSwitchRegion(candidates, 'sg', 'web', defaults)).toBe(
-      'jp',
-    )
-    expect(
-      resolveProbeSwitchRegion(candidates, 'sg', 'website', defaults),
-    ).toBe('jp')
-    expect(resolveProbeSwitchRegion(candidates, 'jp', 'claude', defaults)).toBe(
-      'us',
-    )
-    expect(resolveProbeSwitchRegion(candidates, 'us', 'claude', defaults)).toBe(
-      'us',
-    )
   })
 })
 

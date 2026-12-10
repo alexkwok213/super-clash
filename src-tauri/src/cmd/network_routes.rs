@@ -94,7 +94,6 @@ fn collect_resolved_smart_rules(
     smart_candidates: &[SmartCandidate],
     rules: &[NetworkRule],
     defaults: &RoutingDefaults,
-    app_region_overrides: &BTreeMap<String, AppRegionClass>,
 ) -> BTreeMap<String, ResolvedSmartRoute> {
     let mut resolved = BTreeMap::new();
     let mut insert = |route: &SmartRoute| {
@@ -109,29 +108,6 @@ fn collect_resolved_smart_rules(
             if let NetworkTarget::Smart(route) = target {
                 insert(route);
             }
-        }
-    }
-
-    for preset in routing_presets::APP_PRESETS {
-        if let Some(NetworkTarget::Smart(route)) =
-            routing_presets::resolve_app_preset_target(preset.region_class, preset.probe_hint, defaults)
-        {
-            insert(&route);
-        }
-    }
-
-    for &region_class in app_region_overrides.values() {
-        if let Some(NetworkTarget::Smart(route)) =
-            routing_presets::resolve_app_preset_target(region_class, None, defaults)
-        {
-            insert(&route);
-        }
-    }
-
-    let (_, site_smart_rules) = routing_presets::preset_website_rules(defaults);
-    for rule in &site_smart_rules {
-        if let NetworkTarget::Smart(route) = &rule.target {
-            insert(route);
         }
     }
 
@@ -290,8 +266,7 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
     let routing_defaults = verge.routing_defaults.clone().unwrap_or_default();
     let app_region_overrides = verge.app_region_overrides.clone();
     let presets = routing_presets::presets_snapshot();
-    let resolved_smart_rules =
-        collect_resolved_smart_rules(&smart_candidates, &rules, &routing_defaults, &app_region_overrides);
+    let resolved_smart_rules = collect_resolved_smart_rules(&smart_candidates, &rules, &routing_defaults);
     Ok(NetworkRoutesView {
         smart_candidates,
         custom_smart_groups: verge.custom_smart_groups.clone().unwrap_or_default(),
@@ -449,7 +424,7 @@ mod resolved_smart_rules_tests {
     use serde_yaml_ng::Mapping;
 
     #[test]
-    fn resolved_smart_rules_uses_canonical_keys_for_rules_presets_and_defaults() {
+    fn resolved_smart_rules_uses_canonical_keys_for_explicit_routes_and_legacy_selectors() {
         let runtime: Mapping = serde_yaml_ng::from_str("proxies:\n  - {name: '🇸🇬 SG1', type: http}\n").unwrap();
         let candidates = smart_routes::candidates(&runtime);
         let rules = vec![NetworkRule {
@@ -462,17 +437,16 @@ mod resolved_smart_rules_tests {
             fallbacks: None,
         }];
         let defaults = RoutingDefaults::default();
-        let overrides = BTreeMap::from([("/Applications/Custom.app".to_owned(), AppRegionClass::Overseas)]);
 
-        let resolved = collect_resolved_smart_rules(&candidates, &rules, &defaults, &overrides);
+        let resolved = collect_resolved_smart_rules(&candidates, &rules, &defaults);
 
-        let chatgpt_preset = &resolved["smart:chatgpt:us:true"];
+        let legacy_chatgpt_route = &resolved["smart:chatgpt:us:true"];
         assert_eq!(
-            chatgpt_preset.effective.as_ref().map(|r| r.region.as_str()),
+            legacy_chatgpt_route.effective.as_ref().map(|r| r.region.as_str()),
             Some("noHk")
         );
-        assert_eq!(chatgpt_preset.fallback_from.as_deref(), Some("us"));
-        assert_eq!(chatgpt_preset.candidate_count, 1);
+        assert_eq!(legacy_chatgpt_route.fallback_from.as_deref(), Some("us"));
+        assert_eq!(legacy_chatgpt_route.candidate_count, 1);
 
         let user_rule = &resolved["smart:website:jp:false"];
         assert_eq!(user_rule.effective.as_ref().map(|r| r.region.as_str()), Some("jp"));

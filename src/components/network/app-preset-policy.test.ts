@@ -63,7 +63,7 @@ describe('resolveLiveAppRouteState', () => {
     expect(state.hasPreset).toBe(true)
   })
 
-  it('resolves AI preset (ChatGPT) to smart route and includes fallback note', () => {
+  it('lets an AI app follow the subscription with legacy smart defaults enabled', () => {
     const row: RouteRow = {
       key: '/Applications/ChatGPT.app',
       name: 'ChatGPT',
@@ -87,17 +87,30 @@ describe('resolveLiveAppRouteState', () => {
       row,
       appPresets: SAMPLE_PRESETS,
       appRegionOverrides: {},
-      defaults: DEFAULT_ROUTING_DEFAULTS,
+      defaults: { ...DEFAULT_ROUTING_DEFAULTS, presetAiSmart: true },
       resolvedSmartRules,
     })
 
-    expect(state.policy).toBe('smart')
-    expect(state.target).toEqual({ kind: 'smart', value: route })
-    expect(state.isPreset).toBe(true)
-    expect(state.hasPreset).toBe(true)
+    expect(state.policy).toBe('subscription')
+    expect(state.target).toBeNull()
+    expect(state.isPreset).toBe(false)
     expect(state.probeHint).toBe('chatgpt')
-    expect(state.resolvedFallbackNote).toContain('仅美国')
-    expect(state.resolvedFallbackNote).toContain('排除香港')
+
+    const explicit = resolveLiveAppRouteState({
+      row: {
+        ...row,
+        rule: {
+          selector: row.selector!,
+          target: { kind: 'smart', value: route },
+        },
+      },
+      appPresets: SAMPLE_PRESETS,
+      appRegionOverrides: {},
+      defaults: DEFAULT_ROUTING_DEFAULTS,
+      resolvedSmartRules,
+    })
+    expect(explicit.target).toEqual({ kind: 'smart', value: route })
+    expect(explicit.resolvedFallbackNote).toContain('排除香港')
   })
 
   it('keeps explicit user rule above preset and marks hasPreset for restore', () => {
@@ -139,8 +152,9 @@ describe('resolveLiveAppRouteState', () => {
       defaults: DEFAULT_ROUTING_DEFAULTS,
       resolvedSmartRules: {},
     })
-    expect(overridden.policy).toBe('smart')
-    expect(overridden.isPreset).toBe(true)
+    expect(overridden.policy).toBe('subscription')
+    expect(overridden.rawRegionClass).toBe('ai')
+    expect(overridden.isPreset).toBe(false)
 
     const safari: RouteRow = {
       key: '/Applications/Safari.app',

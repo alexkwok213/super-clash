@@ -17,7 +17,7 @@ export const DEFAULT_ROUTING_DEFAULTS: Required<RoutingDefaults> = {
   smartRegionFallback: true,
   presetDomesticAppsDirect: true,
   presetDomesticWebsitesDirect: true,
-  presetAiSmart: true,
+  presetAiSmart: false,
   presetOverseasIndependentSmart: false,
   systemBackgroundDefault: 'direct',
   autoCloseTargetConnections: true,
@@ -298,101 +298,11 @@ export function smartTargetKey(route: SmartRoute): string {
   return `smart:${route.probe}:${route.region}:${Boolean(route.allowFallback)}`
 }
 
-function isAiProbe(probe: SmartRoute['probe']): boolean {
-  return probe === 'chatgpt' || probe === 'claude' || probe === 'gemini'
-}
-
-export function resolveProbeSwitchRegion(
-  candidates: SmartCandidate[],
-  currentRegion: string,
-  nextProbe: SmartRoute['probe'],
-  defaults: RoutingDefaults,
-): string {
-  const directMatches = matchingCandidates(candidates, {
-    probe: nextProbe,
-    region: currentRegion,
-  })
-  if (directMatches.length > 0) return currentRegion
-
-  const preferredFallbackRegion = isAiProbe(nextProbe)
-    ? defaults.defaultAiRegion || DEFAULT_ROUTING_DEFAULTS.defaultAiRegion
-    : defaults.defaultSmartRegion || DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion
-
-  return (
-    [preferredFallbackRegion, 'noHk', 'any'].find(
-      (region) =>
-        matchingCandidates(candidates, {
-          probe: nextProbe,
-          region,
-        }).length > 0,
-    ) ?? currentRegion
-  )
-}
-
-function detectAiProbe(
-  name: string,
-  path?: string,
-  probeHint?: SmartRoute['probe'],
-): 'chatgpt' | 'claude' | 'gemini' | undefined {
-  if (probeHint) {
-    return isAiProbe(probeHint)
-      ? (probeHint as 'chatgpt' | 'claude' | 'gemini')
-      : undefined
-  }
-  const leaf = path ? (path.split(/[\\/]/).pop() ?? '') : ''
-  const subject = `${name} ${leaf}`
-  if (/chatgpt|codex|openai/i.test(subject)) return 'chatgpt'
-  if (/claude/i.test(subject)) return 'claude'
-  if (/gemini|antigravity/i.test(subject)) return 'gemini'
-  return undefined
-}
-
-export function defaultSmartRouteFor({
-  name,
-  path,
-  isWebsite = false,
-  isAi = false,
-  probeHint,
-  defaults,
-}: {
-  name: string
-  path?: string
-  isWebsite?: boolean
-  isAi?: boolean
-  probeHint?: SmartRoute['probe']
-  defaults: RoutingDefaults
-  candidates?: SmartCandidate[]
-}): SmartRoute {
-  const autoAiProbe =
-    defaults.autoAiProbe ?? DEFAULT_ROUTING_DEFAULTS.autoAiProbe
-  const defaultAiRegion =
-    defaults.defaultAiRegion || DEFAULT_ROUTING_DEFAULTS.defaultAiRegion
-  const defaultSmartRegion =
-    defaults.defaultSmartRegion || DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion
-  const defaultSmartProbe =
-    defaults.defaultSmartProbe ?? DEFAULT_ROUTING_DEFAULTS.defaultSmartProbe
-  const smartRegionFallback =
-    defaults.smartRegionFallback ?? DEFAULT_ROUTING_DEFAULTS.smartRegionFallback
-
-  const aiProbe = autoAiProbe ? detectAiProbe(name, path, probeHint) : undefined
-  if (aiProbe) {
-    return {
-      probe: aiProbe,
-      region: defaultAiRegion,
-      allowFallback: smartRegionFallback,
-    }
-  }
-
-  const probe = isWebsite
-    ? 'website'
-    : defaultSmartProbe === 'website'
-      ? 'web'
-      : defaultSmartProbe
-  const region = isAi || isAiProbe(probe) ? defaultAiRegion : defaultSmartRegion
+export function defaultSmartRouteFor(isWebsite = false): SmartRoute {
   return {
-    probe,
-    region,
-    allowFallback: smartRegionFallback,
+    probe: isWebsite ? 'website' : 'web',
+    region: 'any',
+    allowFallback: false,
   }
 }
 

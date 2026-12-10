@@ -4,11 +4,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded'
 import { Popover, Tooltip } from '@mui/material'
 import { type MouseEvent, useState } from 'react'
 
-import type {
-  NetworkTarget,
-  RoutingDefaults,
-  SmartRoute,
-} from '@/services/bindings'
+import type { NetworkTarget } from '@/services/bindings'
 
 import { CustomGroupChoices } from './custom-group-choices'
 import { LineLatency } from './route-line'
@@ -20,28 +16,13 @@ import {
   compactSmartLabel,
   defaultSmartRouteFor,
   matchingCandidates,
-  resolveProbeSwitchRegion,
   type RouteMeasurements,
   type RouteOptions,
   smartProbes,
   smartRegionLabel,
-  smartRegionOptions,
   targetLabel,
 } from './route-options'
 import './route-policy-strip.scss'
-
-const QUICK_SMART_REGIONS = ['us', 'noHk', 'any', 'jp', 'sg'] as const
-const QUICK_SMART_REGION_SET = new Set<string>(QUICK_SMART_REGIONS)
-
-const BASE_PROBE_CHIPS: readonly {
-  value: SmartRoute['probe']
-  label: string
-}[] = [
-  { value: 'web', label: '日常' },
-  { value: 'chatgpt', label: 'ChatGPT' },
-  { value: 'claude', label: 'Claude' },
-  { value: 'gemini', label: 'Gemini' },
-]
 
 export interface RoutePolicyStripProps {
   label: string
@@ -53,9 +34,6 @@ export interface RoutePolicyStripProps {
   disabled?: boolean
   compact?: boolean
   isWebsite?: boolean
-  isAi?: boolean
-  probeHint?: SmartRoute['probe']
-  defaults: RoutingDefaults
   options: RouteOptions
   measurements: RouteMeasurements
   onSelectTarget: (target: NetworkTarget | null) => void
@@ -80,9 +58,6 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
     disabled = false,
     compact = false,
     isWebsite = false,
-    isAi = false,
-    probeHint,
-    defaults,
     options,
     measurements,
     onSelectTarget,
@@ -94,38 +69,12 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
   const [menu, setMenu] = useState<StripMenu | null>(null)
   const [search, setSearch] = useState('')
 
-  const defaultSmart = defaultSmartRouteFor({
-    name: label,
-    isWebsite,
-    isAi,
-    probeHint,
-    defaults,
-    candidates: options.smartCandidates,
-  })
-  const activeSmart =
-    policy === 'smart' && target?.kind === 'smart' ? target.value : defaultSmart
-
-  const activeSmartMatches = matchingCandidates(
+  const defaultSmart = defaultSmartRouteFor(isWebsite)
+  const activeSmart = target?.kind === 'smart' ? target.value : defaultSmart
+  const defaultSmartCount = matchingCandidates(
     options.smartCandidates,
-    activeSmart,
-  )
-  const regionOptions = smartRegionOptions(options.smartCandidates, activeSmart)
-  const regionCountMap = new Map(
-    regionOptions.map(({ region, count }) => [region, count]),
-  )
-  const extraRegions = regionOptions.filter(
-    ({ region, count }) =>
-      !QUICK_SMART_REGION_SET.has(region) &&
-      (count > 0 || region === activeSmart.region),
-  )
-
-  const probeChips = isWebsite
-    ? [
-        BASE_PROBE_CHIPS[0],
-        { value: 'website' as const, label: '本站' },
-        ...BASE_PROBE_CHIPS.slice(1),
-      ]
-    : BASE_PROBE_CHIPS
+    defaultSmart,
+  ).length
 
   const directTooltip =
     policy === 'direct'
@@ -150,9 +99,9 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
     ? `★ ${activeCustom.name} · ${availableCustomGroupNodes(activeCustom, options.smartCandidates) || '当前订阅无可用节点'}`
     : policy === 'smart'
       ? [
-          `${smartProbes[activeSmart.probe]}最快 · ${smartRegionLabel(activeSmart.region)}（可用 ${activeSmartMatches.length} 条）${isPreset ? ' · 内置预设' : ''}`,
+          `${smartProbes[activeSmart.probe]}最快 · ${smartRegionLabel(activeSmart.region)}${isPreset ? ' · 内置预设' : ''}`,
           resolvedFallbackNote,
-          '点击调整地区或测速用途',
+          '点击查看可用组合',
         ]
           .filter(Boolean)
           .join('\n')
@@ -190,24 +139,6 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
     setMenu((current) =>
       current?.kind === 'custom' ? null : { kind: 'custom', anchorEl },
     )
-  }
-
-  const selectSmartRoute = (next: SmartRoute) => {
-    setMenu(null)
-    onSelectTarget({
-      kind: 'smart',
-      value: { ...next, allowFallback: false },
-    })
-  }
-
-  const selectSmartProbe = (nextProbe: SmartRoute['probe']) => {
-    const nextRegion = resolveProbeSwitchRegion(
-      options.smartCandidates,
-      activeSmart.region,
-      nextProbe,
-      defaults,
-    )
-    selectSmartRoute({ probe: nextProbe, region: nextRegion })
   }
 
   const normalizedSearch = search.trim().toLowerCase()
@@ -399,115 +330,29 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
                 onSelectTarget({ kind: 'customGroup', value: id })
               }}
             />
-            {(policy !== 'smart' || activeCustomId) && (
-              <button
-                type="button"
-                className="route-policy-strip-popover__footer-btn"
-                onClick={() => {
-                  setMenu(null)
-                  onSelectTarget({ kind: 'smart', value: defaultSmart })
-                }}
-              >
-                使用默认智能
-              </button>
-            )}
+            <button
+              type="button"
+              className="route-policy-strip-popover__item"
+              data-selected={
+                target?.kind === 'smart' &&
+                target.value.region === 'any' &&
+                target.value.probe === defaultSmart.probe
+                  ? 'true'
+                  : undefined
+              }
+              disabled={defaultSmartCount === 0}
+              onClick={() => {
+                setMenu(null)
+                onSelectTarget({ kind: 'smart', value: defaultSmart })
+              }}
+            >
+              自动最快（全部线路）
+            </button>
             {resolvedFallbackNote && (
               <div className="route-policy-strip-popover__note">
                 {resolvedFallbackNote}
               </div>
             )}
-
-            <div className="route-policy-strip-popover__section">
-              <div className="route-policy-strip-popover__label">地区偏好</div>
-              <div className="route-policy-strip-popover__chips">
-                {QUICK_SMART_REGIONS.map((region) => {
-                  const count = regionCountMap.get(region) ?? 0
-                  const selected =
-                    !activeCustomId &&
-                    policy === 'smart' &&
-                    activeSmart.region === region
-                  return (
-                    <button
-                      key={region}
-                      type="button"
-                      className="route-policy-strip-popover__chip"
-                      data-selected={selected ? 'true' : undefined}
-                      disabled={count === 0 && !selected}
-                      onClick={() =>
-                        selectSmartRoute({ ...activeSmart, region })
-                      }
-                    >
-                      {smartRegionLabel(region)}
-                      <span>{count}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              {extraRegions.length > 0 && (
-                <select
-                  className="route-policy-strip-popover__select"
-                  aria-label="更多地区"
-                  value={
-                    QUICK_SMART_REGION_SET.has(activeSmart.region)
-                      ? ''
-                      : activeSmart.region
-                  }
-                  onChange={(event) => {
-                    const region = event.target.value
-                    if (region) selectSmartRoute({ ...activeSmart, region })
-                  }}
-                >
-                  <option value="">更多地区…</option>
-                  {extraRegions.map(({ region, count }) => (
-                    <option
-                      key={region}
-                      value={region}
-                      disabled={count === 0 && region !== activeSmart.region}
-                    >
-                      {smartRegionLabel(region)}（{count} 条）
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-
-            <div className="route-policy-strip-popover__section">
-              <div className="route-policy-strip-popover__label">测速用途</div>
-              <div className="route-policy-strip-popover__chips">
-                {probeChips.map((probeItem) => {
-                  const selected =
-                    !activeCustomId &&
-                    policy === 'smart' &&
-                    activeSmart.probe === probeItem.value
-                  const hasAnyForProbe =
-                    matchingCandidates(options.smartCandidates, {
-                      region: 'any',
-                      probe: probeItem.value,
-                    }).length > 0
-                  return (
-                    <button
-                      key={probeItem.value}
-                      type="button"
-                      className="route-policy-strip-popover__chip"
-                      data-selected={selected ? 'true' : undefined}
-                      disabled={!hasAnyForProbe && !selected}
-                      onClick={() => selectSmartProbe(probeItem.value)}
-                    >
-                      {probeItem.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            <div
-              className="route-policy-strip-popover__hint"
-              data-empty={activeSmartMatches.length === 0 ? 'true' : undefined}
-            >
-              {activeSmartMatches.length > 0
-                ? `当前可用 ${activeSmartMatches.length} 条候选线路`
-                : '当前地区与用途下暂无可用线路'}
-            </div>
 
             <div className="route-policy-strip-popover__footer">
               <button

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { resolveMainExitTab, resolveMainExitView } from './main-exit-switcher'
 
 describe('resolveMainExitView', () => {
-  it('separates pre-injected smart items from manual nodes and humanizes active smart label', () => {
+  it('keeps the current legacy choice visible and hides inactive country shortcuts', () => {
     const view = {
       groups: [
         {
@@ -54,18 +54,11 @@ describe('resolveMainExitView', () => {
         currentNode: '🇲🇾 马来西亚',
         active: true,
       },
-      {
-        rawName: 'Smart · Web · US only',
-        displayName: '智能 · 仅美国',
-        candidateCount: 1,
-        currentNode: '🇺🇸 US-1',
-        active: false,
-      },
     ])
     expect(state.manualMembers.map((m) => m.ref.name)).toEqual(['🇲🇾 马来西亚'])
   })
 
-  it('resolves manual selection in rule mode while preserving smart options', () => {
+  it('preserves manual selection and offers all-line automatic selection', () => {
     const view = {
       groups: [
         {
@@ -74,13 +67,13 @@ describe('resolveMainExitView', () => {
           hidden: false,
           now: '🇲🇾 马来西亚',
           members: [
-            { kind: 'group', name: 'Smart · Web · Exclude HK' },
+            { kind: 'group', name: 'Smart · Web · All' },
             { kind: 'node', name: '🇲🇾 马来西亚', recordId: '1' },
             { kind: 'node', name: '🇺🇸 US-1', recordId: '2' },
           ],
         },
         {
-          name: 'Smart · Web · Exclude HK',
+          name: 'Smart · Web · All',
           type: 'URLTest',
           hidden: true,
           now: '🇺🇸 US-1',

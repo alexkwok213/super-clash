@@ -19,6 +19,12 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.5.0
+
+- 精简应用分流分类为「海外」「国内」「未分类」，支持自建分类并移动应用
+- 精简默认分流，原先自动智能选线的 AI 和海外应用、网站改为跟随订阅
+- 简化智能选线入口，提供全部线路自动优选和「我的组合」
+
 ## v1.4.0
 
 - 合并「组合与测速」与「洞察」，按用途检测当前订阅的全部线路，并可从结果保存智能组合

@@ -2,7 +2,8 @@ import type { NetworkTarget } from '@/services/bindings'
 
 import {
   availableCustomGroupNodes,
-  smartRegionOptions,
+  defaultSmartRouteFor,
+  matchingCandidates,
   targetKey,
   targetLabel,
   type RouteOptions,
@@ -21,15 +22,16 @@ export function ExitSelect({
   disabled?: boolean
   onChange: (target: NetworkTarget | null) => void
 }) {
-  const automatic = smartRegionOptions(smartCandidates, {
-    probe: 'website',
-    region: target?.kind === 'smart' ? target.value.region : 'any',
-  }).map(({ region, count }) => ({
-    count,
-    target: { kind: 'smart', value: { probe: 'website', region } } as const,
-  }))
+  const automatic = {
+    kind: 'smart',
+    value: defaultSmartRouteFor(true),
+  } as const
+  const automaticKey = targetKey(automatic)
+  const hasAutomatic =
+    matchingCandidates(smartCandidates, automatic.value).length > 0
   const value = target?.kind === 'subscription' ? '' : targetKey(target)
   const missing =
+    (target?.kind === 'smart' && value !== automaticKey) ||
     target?.kind === 'adapter' ||
     (target?.kind === 'proxy' && !proxies.includes(target.value))
   return (
@@ -40,10 +42,7 @@ export function ExitSelect({
       value={value}
       onChange={(event) => {
         const next = event.target.value
-        const smart = automatic.find(
-          (option) => targetKey(option.target) === next,
-        )?.target
-        if (smart) onChange(smart)
+        if (next === automaticKey) onChange(automatic)
         else if (!next) onChange(null)
         else if (next === 'direct') onChange({ kind: 'direct' })
         else if (next.startsWith('customGroup:'))
@@ -57,17 +56,9 @@ export function ExitSelect({
     >
       <option value="">跟随订阅</option>
       <option value="direct">直连</option>
-      <optgroup label="智能选线 · 按本站延迟">
-        {automatic.map(({ target: option, count }) => (
-          <option
-            key={option.value.region}
-            value={targetKey(option)}
-            disabled={!count}
-          >
-            {targetLabel(option, adapters)}（{count} 条）
-          </option>
-        ))}
-      </optgroup>
+      <option value={automaticKey} disabled={!hasAutomatic}>
+        自动最快（全部线路）
+      </option>
       {!!customGroups?.length && (
         <optgroup label="我的组合">
           {customGroups.map((group) => (
@@ -92,7 +83,7 @@ export function ExitSelect({
       )}
       {missing && target && (
         <option value={value} disabled>
-          {target.kind === 'adapter'
+          {target.kind === 'adapter' || target.kind === 'smart'
             ? targetLabel(target, adapters) + '（已保存的线路）'
             : targetLabel(target, adapters) + '（已不可用）'}
         </option>

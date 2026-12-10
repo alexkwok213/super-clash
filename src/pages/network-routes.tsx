@@ -7,7 +7,6 @@ import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded'
 import LanguageRounded from '@mui/icons-material/LanguageRounded'
 import LinkRounded from '@mui/icons-material/LinkRounded'
 import SearchRounded from '@mui/icons-material/SearchRounded'
-import TuneRounded from '@mui/icons-material/TuneRounded'
 import UnfoldLessRounded from '@mui/icons-material/UnfoldLessRounded'
 import UnfoldMoreRounded from '@mui/icons-material/UnfoldMoreRounded'
 import ViewKanbanRounded from '@mui/icons-material/ViewKanbanRounded'
@@ -33,7 +32,6 @@ import {
   TextField,
   ToggleButton,
   ToggleButtonGroup,
-  Typography,
   useTheme,
 } from '@mui/material'
 import { useLocalStorage } from 'foxact/use-local-storage'
@@ -80,7 +78,6 @@ import {
   targetLabel,
 } from '@/components/network/route-options'
 import {
-  APP_REGION_OVERRIDE_OPTIONS,
   buildAnomalyFixMutations,
   buildBatchSelectedAppMutations,
   buildGroupBatchMutations,
@@ -91,14 +88,15 @@ import {
   type GroupBatchAction,
   hasGroupPresetOverrides,
   isRowConfigurable,
-  rawRegionClassLabel,
   regionClassBadgeLabel,
-  type SmartResolutionContext,
 } from '@/components/network/route-policy-actions'
 import { RoutePolicyStrip } from '@/components/network/route-policy-strip'
 import { RouteResults } from '@/components/network/route-results'
 import {
+  type AppCategories,
+  appCategoryOptions,
   buildWebsiteViews,
+  defaultAppCategory,
   detectRouteAnomalies,
   type EnrichedRouteRow,
   enrichApplicationRows,
@@ -112,14 +110,12 @@ import {
   type VirtualEntry,
   type WebsiteTab,
 } from '@/components/network/routing-view-model'
-import { SettingRoutingDefaults } from '@/components/setting/setting-routing-defaults'
 import { useAppIcons } from '@/hooks/use-app-icons'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useVerge } from '@/hooks/use-verge'
 import { useVisibility } from '@/hooks/use-visibility'
 import { useProxiesData } from '@/providers/app-data-context'
 import type {
-  AppRegionClass,
   InstalledApplication,
   NetworkRule,
   NetworkRuleMutation,
@@ -136,7 +132,6 @@ import {
   networkRoutesQuery,
   nodeTestingPath,
   runningApplicationsQuery,
-  saveAppRegionOverride,
   saveNetworkRule,
   updateApplicationLinks,
   useOptimisticNetworkRules,
@@ -158,6 +153,7 @@ type RouteDraft = {
 const noConnections: Connection[] = []
 const noRules: NetworkRule[] = []
 const noApplicationLinks: ApplicationLinks = {}
+const emptyAppCategories: AppCategories = { custom: [], assignments: {} }
 const noSmartCandidates: SmartCandidate[] = []
 
 function programRole(member: RouteRow, main: RouteRow) {
@@ -192,7 +188,6 @@ type CategoryMenu = {
   row?: EnrichedRouteRow
   anchor?: HTMLElement
   position?: { top: number; left: number }
-  mode: 'category' | 'context'
 }
 
 type GroupMenuState = {
@@ -417,6 +412,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const [manualCategories, setManualCategories] = useLocalStorage<
     Partial<Record<string, ApplicationCategory>>
   >('application-category-overrides', {})
+  const [appCategories, setAppCategories] = useLocalStorage<AppCategories>(
+    'network-route-app-categories',
+    emptyAppCategories,
+  )
+  const appCategoryChoices = useMemo(
+    () => appCategoryOptions(appCategories.custom),
+    [appCategories.custom],
+  )
   const [storedGroupBy, setGroupBy] = useLocalStorage<GroupByDimension>(
     'network-route-group-by',
     'region',
@@ -440,11 +443,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   >(() => new Set())
   const [anomalyFilterKind, setAnomalyFilterKind] =
     useState<RouteAnomalyKind | null>(null)
-  const [defaultsDrawerOpen, setDefaultsDrawerOpen] = useState(false)
   const [groupMenu, setGroupMenu] = useState<GroupMenuState | null>(null)
   const [linkSource, setLinkSource] = useState<EnrichedRouteRow | null>(null)
   const [expandedCard, setExpandedCard] = useState<string | null>(null)
   const [categoryMenu, setCategoryMenu] = useState<CategoryMenu | null>(null)
+  const [newCategory, setNewCategory] = useState<{
+    name: string
+    keys: string[]
+  } | null>(null)
   const [batch, setBatch] = useState(false)
   const [checkedPaths, setCheckedPaths] = useState(
     () => new Map<string, string>(),
@@ -461,12 +467,12 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   useLayoutEffect(
     () => () => {
       setCategoryMenu(null)
+      setNewCategory(null)
       setGroupMenu(null)
       setSelected(null)
       setAppPickerOpen(false)
       setLinkSource(null)
       setNewRule(null)
-      setDefaultsDrawerOpen(false)
     },
     [],
   )
@@ -505,7 +511,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     )
   }, [enrichedAppCards, isApp, liveCaptureRows, selected, serviceRows])
 
-  const detailCategory = detail ? manualCategories[detail.key] : undefined
   const savedWebsiteSelector =
     detail &&
     !detail.siteDomains?.length &&
@@ -595,8 +600,13 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   ])
 
   const sections = useMemo(
-    () => groupRowsByDimension(baseRows, groupBy),
-    [baseRows, groupBy],
+    () =>
+      groupRowsByDimension(
+        baseRows,
+        groupBy,
+        isApp ? appCategories : undefined,
+      ),
+    [appCategories, baseRows, groupBy, isApp],
   )
 
   const virtualEntries = useMemo<VirtualEntry[]>(() => {
@@ -693,15 +703,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         )
       : undefined
 
-  const smartContext = useMemo<SmartResolutionContext>(
-    () => ({
-      isApp,
-      defaults,
-      candidates: smartCandidates,
-    }),
-    [defaults, isApp, smartCandidates],
-  )
-
   async function run(action: () => Promise<unknown>) {
     setError('')
     setSaving(true)
@@ -796,38 +797,51 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     )
   }
 
-  function changeRegionOverride(
-    row: EnrichedRouteRow,
-    region: AppRegionClass | null,
-  ) {
-    if (row.selector?.kind !== 'application') return
-    const path = row.selector.value
-    setCategoryMenu(null)
-    void run(async () => {
-      await saveAppRegionOverride(path, region)
-      const label = APP_REGION_OVERRIDE_OPTIONS.find(
-        (option) => option.value === region,
-      )?.label
-      showNotice.success(
-        region
-          ? `${row.name} 已归属为「${label}」`
-          : `${row.name} 已恢复自动识别归属`,
-      )
+  function assignAppCategory(keys: string[], target?: string, name?: string) {
+    setAppCategories((stored) => {
+      const previous = stored ?? emptyAppCategories
+      const assignments = { ...previous.assignments }
+      for (const key of keys) {
+        if (target) assignments[key] = target
+        else delete assignments[key]
+      }
+      return {
+        custom: name ? [...previous.custom, name] : previous.custom,
+        assignments,
+      }
     })
+    setCategoryMenu(null)
+    setNewCategory(null)
+    setGroupBy('region')
+    if (target) {
+      setCollapsedSections((previous) => {
+        const next = new Set(previous)
+        next.delete(target)
+        return next
+      })
+    }
   }
 
+  const categoryName = newCategory?.name.trim() ?? ''
+  const categoryNameTaken = appCategoryChoices.some(
+    ({ label }) => label.toLowerCase() === categoryName.toLowerCase(),
+  )
+  const categoryMenuKeys = categoryMenu?.row
+    ? [categoryMenu.row.key]
+    : [...checkedPaths.keys()]
+  const categoryMenuSelection = categoryMenu?.row
+    ? (appCategories.assignments[categoryMenu.row.key] ??
+      defaultAppCategory(categoryMenu.row.regionClass))
+    : undefined
+
   function applyBatchAction(action: 'direct' | 'subscription' | 'smart') {
-    const mutations = buildBatchSelectedAppMutations(
-      selectedCardRows,
-      action,
-      smartContext,
-    )
+    const mutations = buildBatchSelectedAppMutations(selectedCardRows, action)
     const actionLabel =
       action === 'direct'
         ? '直连'
         : action === 'subscription'
           ? '跟随订阅'
-          : '默认智能'
+          : '自动最快'
     const count = batchPaths.size || selectedCardRows.length
     const finishBatch = () => {
       setBatchResult(`已将 ${count} 个程序设为${actionLabel}`)
@@ -851,11 +865,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   }
 
   function applyGroupAction(section: RouteSection, action: GroupBatchAction) {
-    const mutations = buildGroupBatchMutations(
-      section.rows,
-      action,
-      smartContext,
-    )
+    const mutations = buildGroupBatchMutations(section.rows, action)
     setGroupMenu(null)
     if (mutations.length === 0) return
     const actionName =
@@ -864,19 +874,22 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         : action === 'subscription'
           ? '全部跟随订阅'
           : action === 'smart'
-            ? '全部默认智能'
+            ? '全部自动最快'
             : '恢复本组预设'
     applyBatchMutations(mutations, `已将「${section.label}」设为${actionName}`)
   }
 
   function applyAnomalyFix(anomaly: RouteAnomaly) {
-    const mutations = buildAnomalyFixMutations(anomaly, smartContext)
+    if (anomaly.kind === 'ai-on-hk') {
+      openWorkbench()
+      return
+    }
+    const mutations = buildAnomalyFixMutations(anomaly)
     if (mutations.length === 0) return
-    const label =
-      anomaly.kind === 'domestic-on-proxy'
-        ? `已将 ${anomaly.rows.length} 个国内服务一键直连`
-        : `已将 ${anomaly.rows.length} 个 AI 服务切换为默认智能`
-    applyBatchMutations(mutations, label)
+    applyBatchMutations(
+      mutations,
+      `已将 ${anomaly.rows.length} 个国内服务设为直连`,
+    )
     if (anomalyFilterKind === anomaly.kind) {
       setAnomalyFilterKind(null)
     }
@@ -932,15 +945,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
 
   const header = (
     <div className="network-route-tools">
-      <Button
-        size="small"
-        variant="outlined"
-        startIcon={<TuneRounded fontSize="small" />}
-        onClick={() => setDefaultsDrawerOpen(true)}
-        disabled={!data}
-      >
-        默认策略
-      </Button>
       <Button size="small" variant="outlined" onClick={openWorkbench}>
         测速与解锁
       </Button>
@@ -1100,7 +1104,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                 setCategoryMenu({
                   row,
                   position: { left: event.clientX, top: event.clientY },
-                  mode: 'context',
                 })
               }
             : undefined
@@ -1208,9 +1211,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               resolvedFallbackNote={row.resolvedFallbackNote}
               disabled={!data}
               isWebsite={!isApp}
-              isAi={row.regionClass === 'ai'}
-              probeHint={row.probeHint}
-              defaults={defaults}
               options={options}
               measurements={measurements}
               onOpenWorkbench={openWorkbench}
@@ -1446,7 +1446,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                     >
                       {anomaly.kind === 'domestic-on-proxy'
                         ? '一键直连'
-                        : '一键切为默认智能'}
+                        : '测速筛选'}
                     </Button>
                     <IconButton
                       size="small"
@@ -1507,7 +1507,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               }}
               variant="scrollable"
               scrollButtons="auto"
-              aria-label="应用分类"
+              aria-label="应用来源"
             >
               {categories.map(({ id, label }) => (
                 <Tab
@@ -1586,7 +1586,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                   resultRef.current?.scrollTo(0, 0)
                 }}
               >
-                {option.label}
+                {isApp && option.value === 'region' ? '按分类' : option.label}
               </button>
             ))}
           </div>
@@ -1699,7 +1699,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               onClick={(event) =>
                 setCategoryMenu({
                   anchor: event.currentTarget,
-                  mode: 'category',
                 })
               }
               endIcon={<ExpandMoreRounded />}
@@ -1727,7 +1726,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               disabled={!checkedPaths.size || saving}
               onClick={() => applyBatchAction('smart')}
             >
-              设为默认智能
+              设为自动最快
             </Button>
           </div>
         )}
@@ -1741,7 +1740,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           <RouteKanbanBoard
             rows={baseRows}
             isApp={isApp}
-            defaults={defaults}
             options={options}
             measurements={measurements}
             processIcons={processIcons}
@@ -1974,58 +1972,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         </form>
       </Dialog>
 
-      {/* Right-side Liquid Glass Default Routing Drawer */}
-      <Drawer
-        anchor="right"
-        open={defaultsDrawerOpen}
-        onClose={() => setDefaultsDrawerOpen(false)}
-        slotProps={{
-          paper: {
-            sx: {
-              width: 'min(520px, 90vw)',
-              bgcolor: isDark
-                ? 'rgba(20, 24, 34, 0.78)'
-                : 'rgba(250, 252, 255, 0.80)',
-              backdropFilter: 'var(--glass-blur-heavy)',
-              WebkitBackdropFilter: 'var(--glass-blur-heavy)',
-              borderLeft: '1px solid var(--hairline)',
-              boxShadow: 'var(--glass-rim), var(--glass-depth)',
-            },
-          },
-        }}
-      >
-        <Box
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            px: 2.5,
-            py: 1.5,
-            borderBottom: '1px solid var(--hairline)',
-          }}
-        >
-          <Typography sx={{ fontSize: '0.96rem', fontWeight: 620 }}>
-            默认策略与动态预设
-          </Typography>
-          <IconButton
-            size="small"
-            aria-label="关闭默认策略"
-            onClick={() => setDefaultsDrawerOpen(false)}
-          >
-            <CloseRounded fontSize="small" />
-          </IconButton>
-        </Box>
-        <Box
-          sx={{ flex: 1, overflowY: 'auto', p: 2.5 }}
-          data-testid="routing-defaults-drawer-body"
-        >
-          <SettingRoutingDefaults
-            embedded
-            onError={(err) => showNotice.error(networkRouteError(err))}
-          />
-        </Box>
-      </Drawer>
-
       <Drawer
         anchor="right"
         open={detail !== null}
@@ -2076,72 +2022,17 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                     setCategoryMenu({
                       row: detail,
                       anchor: event.currentTarget,
-                      mode: 'category',
                     })
                   }
                 >
                   应用分类 ·{' '}
-                  {detailCategory
-                    ? categoryLabel(detailCategory)
-                    : `自动识别为${categoryLabel(automaticCategory(detail))}`}
+                  {appCategoryChoices.find(
+                    ({ key }) =>
+                      key ===
+                      (appCategories.assignments[detail.key] ??
+                        defaultAppCategory(detail.regionClass)),
+                  )?.label ?? '未分类'}
                 </Button>
-                <Box
-                  component="p"
-                  sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}
-                >
-                  更改分类只会移动列表中的位置，不会改变联网规则。
-                </Box>
-              </Box>
-            )}
-
-            {isApp && detail.selector?.kind === 'application' && (
-              <Box
-                className="network-route-detail-region"
-                sx={{ mt: 1.5, mb: 2.5 }}
-              >
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 1,
-                    mb: 1,
-                  }}
-                >
-                  <strong>海内外归属</strong>
-                  <span className="network-route-muted">
-                    {detail.manualRegionClass
-                      ? `手动：${rawRegionClassLabel(detail.manualRegionClass)}`
-                      : `自动：${rawRegionClassLabel(detail.rawRegionClass)}`}
-                  </span>
-                </Box>
-                <ToggleButtonGroup
-                  exclusive
-                  fullWidth
-                  size="small"
-                  value={detail.manualRegionClass ?? 'auto'}
-                  disabled={saving}
-                  aria-label="海内外归属"
-                  onChange={(_, next: AppRegionClass | 'auto' | null) => {
-                    if (!next) return
-                    changeRegionOverride(detail, next === 'auto' ? null : next)
-                  }}
-                >
-                  {APP_REGION_OVERRIDE_OPTIONS.map((option) => (
-                    <ToggleButton
-                      key={option.value ?? 'auto'}
-                      value={option.value ?? 'auto'}
-                    >
-                      {option.label}
-                    </ToggleButton>
-                  ))}
-                </ToggleButtonGroup>
-                <Box
-                  component="p"
-                  sx={{ mt: 0.75, fontSize: 12.5, color: 'text.secondary' }}
-                >
-                  未单独设线路的应用会自动应用所选分组的动态预设；已手动固定线路的应用保持原设置不变。
-                </Box>
               </Box>
             )}
 
@@ -2201,9 +2092,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                         fallbackCount={member.fallbackCount}
                         resolvedFallbackNote={member.resolvedFallbackNote}
                         disabled={!data}
-                        isAi={member.regionClass === 'ai'}
-                        probeHint={member.probeHint}
-                        defaults={defaults}
                         options={options}
                         measurements={measurements}
                         onOpenWorkbench={openWorkbench}
@@ -2350,7 +2238,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           <MenuItem
             onClick={() => applyGroupAction(groupMenu.section, 'smart')}
           >
-            全部默认智能
+            全部自动最快
           </MenuItem>
           {canRestoreGroupPreset(groupMenu.section.rows) && (
             <MenuItem
@@ -2365,6 +2253,54 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           )}
         </Menu>
       )}
+
+      <Dialog
+        open={newCategory !== null}
+        onClose={() => setNewCategory(null)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!newCategory || !categoryName || categoryNameTaken) return
+            assignAppCategory(
+              newCategory.keys,
+              `custom:${categoryName}`,
+              categoryName,
+            )
+          }}
+        >
+          <DialogTitle>新建分类</DialogTitle>
+          <DialogContent>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label="分类名称"
+              margin="dense"
+              value={newCategory?.name ?? ''}
+              onChange={(event) =>
+                setNewCategory((current) =>
+                  current ? { ...current, name: event.target.value } : current,
+                )
+              }
+              error={categoryNameTaken}
+              helperText={categoryNameTaken ? '已有同名分类' : undefined}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setNewCategory(null)}>取消</Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={!categoryName || categoryNameTaken}
+            >
+              创建并移入
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
 
       {categoryMenu && (
         <Menu
@@ -2384,6 +2320,42 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             {categoryMenu.row
               ? '更改应用分类'
               : `更改 ${checkedPaths.size} 个应用的分类`}
+          </ListSubheader>
+          {appCategoryChoices.map(({ key, label }) => (
+            <MenuItem
+              key={key}
+              onClick={() => assignAppCategory(categoryMenuKeys, key)}
+            >
+              <ListItemIcon>
+                {categoryMenuSelection === key && (
+                  <CheckRounded color="primary" fontSize="small" />
+                )}
+              </ListItemIcon>
+              {label}
+            </MenuItem>
+          ))}
+          {categoryMenuKeys.some((key) => appCategories.assignments[key]) && (
+            <MenuItem onClick={() => assignAppCategory(categoryMenuKeys)}>
+              <ListItemIcon />
+              恢复自动分类
+            </MenuItem>
+          )}
+          <MenuItem
+            onClick={() => {
+              setNewCategory({ name: '', keys: categoryMenuKeys })
+              setCategoryMenu(null)
+            }}
+          >
+            <ListItemIcon>
+              <AddRounded fontSize="small" />
+            </ListItemIcon>
+            新建分类
+          </MenuItem>
+          <ListSubheader
+            disableSticky
+            sx={{ borderTop: 1, borderColor: 'divider' }}
+          >
+            移到应用来源
           </ListSubheader>
           {categories.map(({ id, label }) => (
             <MenuItem key={id} onClick={() => changeCategory(id)}>
@@ -2406,41 +2378,9 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               )}
             </ListItemIcon>
             {categoryMenu.row
-              ? `自动分类（${categoryLabel(automaticCategory(categoryMenu.row))}）`
-              : '恢复自动分类'}
+              ? `自动识别来源（${categoryLabel(automaticCategory(categoryMenu.row))}）`
+              : '恢复自动识别来源'}
           </MenuItem>
-
-          {categoryMenu.mode === 'context' &&
-            categoryMenu.row?.selector?.kind === 'application' && (
-              <>
-                <ListSubheader
-                  disableSticky
-                  sx={{ borderTop: 1, borderColor: 'divider' }}
-                >
-                  海内外归属
-                </ListSubheader>
-                {APP_REGION_OVERRIDE_OPTIONS.map((option) => {
-                  const row = categoryMenu.row!
-                  const active =
-                    option.value === null
-                      ? row.manualRegionClass === null
-                      : row.manualRegionClass === option.value
-                  return (
-                    <MenuItem
-                      key={option.value ?? 'auto'}
-                      onClick={() => changeRegionOverride(row, option.value)}
-                    >
-                      <ListItemIcon>
-                        {active && (
-                          <CheckRounded color="primary" fontSize="small" />
-                        )}
-                      </ListItemIcon>
-                      {option.label}
-                    </MenuItem>
-                  )
-                })}
-              </>
-            )}
 
           {categoryMenu.row?.selector && !batch && (
             <MenuItem

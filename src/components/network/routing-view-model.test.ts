@@ -305,16 +305,14 @@ describe('buildWebsiteViews', () => {
     expect(liveCaptureRows).toHaveLength(0)
 
     const gpt = serviceRows.find((r) => r.presetId === 'site:chatgpt')
-    expect(gpt?.effectivePolicy).toBe('smart')
-    expect(gpt?.isPreset).toBe(true)
-    expect(gpt?.resolvedFallbackNote).toContain('仅美国')
-    expect(gpt?.resolvedFallbackNote).toContain('排除香港')
+    expect(gpt?.effectivePolicy).toBe('subscription')
+    expect(gpt?.isPreset).toBe(false)
     expect(gpt?.subdomains?.[0]?.rule).toEqual(subRule)
 
     const github = serviceRows.find((r) => r.presetId === 'site:github')
     expect(github?.effectivePolicy).toBe('custom')
     expect(github?.isPreset).toBe(false)
-    expect(github?.hasPreset).toBe(true)
+    expect(github?.hasPreset).toBe(false)
 
     const standalone = serviceRows.find((r) => r.key === 'company.internal')
     expect(standalone).toBeDefined()
@@ -382,10 +380,8 @@ describe('buildWebsiteViews', () => {
     const claude = nonAutoProbe.serviceRows.find(
       (r) => r.presetId === 'site:claude',
     )
-    expect(claude?.effectiveTarget).toEqual({
-      kind: 'smart',
-      value: { region: 'jp', probe: 'web', allowFallback: false },
-    })
+    expect(claude?.effectivePolicy).toBe('subscription')
+    expect(claude?.effectiveTarget).toBeNull()
   })
 })
 
@@ -499,9 +495,8 @@ describe('enrichApplicationRows', () => {
     const gpt = enriched.find((r) => r.key === '/Applications/ChatGPT.app')
     expect(gpt?.regionClass).toBe('ai')
     expect(gpt?.presetId).toBe('chatgpt')
-    expect(gpt?.effectivePolicy).toBe('smart')
-    expect(gpt?.isPreset).toBe(true)
-    expect(gpt?.resolvedFallbackNote).toContain('排除香港')
+    expect(gpt?.effectivePolicy).toBe('subscription')
+    expect(gpt?.isPreset).toBe(false)
 
     const safari = enriched.find((r) => r.key === '/Applications/Safari.app')
     expect(safari?.regionClass).toBe('overseas')
@@ -808,6 +803,19 @@ describe('groupRowsByDimension & flattenVirtualEntries', () => {
     expect(byRegion.find((s) => s.key === 'ai')?.runningCount).toBe(1)
     expect(byRegion.find((s) => s.key === 'ai')?.activeCount).toBe(0)
     expect(byRegion.find((s) => s.key === 'domestic')?.activeCount).toBe(1)
+
+    const appSections = groupRowsByDimension(input, 'region', {
+      custom: ['工作'],
+      assignments: { dom: 'custom:工作' },
+    })
+    expect(
+      appSections.map(({ label, rows }) => [label, rows.map(({ key }) => key)]),
+    ).toEqual([
+      ['海外', ['ai']],
+      ['工作', ['dom']],
+      ['未分类', ['other']],
+    ])
+    expect(appSections[1]?.rows[0]?.effectivePolicy).toBe('direct')
 
     const byStatus = groupRowsByDimension(input, 'status')
     expect(byStatus.map((s) => s.key)).toEqual(['all'])

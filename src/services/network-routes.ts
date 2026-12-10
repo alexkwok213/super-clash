@@ -3,7 +3,6 @@ import { useMemo, useSyncExternalStore } from 'react'
 import { closeConnection } from 'tauri-plugin-mihomo-api'
 
 import type {
-  AppRegionClass,
   CustomSmartGroup,
   NetworkRule,
   NetworkRuleMutation,
@@ -19,7 +18,6 @@ import {
   resetNetworkRoutingOverrides as resetRoutingOverrides,
   saveNetworkRule as saveRule,
   saveNetworkRulesBatch as saveRulesBatch,
-  setAppRegionOverride,
   setNetworkManagement,
   updateApplicationLinks as updateLinks,
 } from '@/services/cmds'
@@ -488,16 +486,6 @@ export function useOptimisticNetworkRules(rules: NetworkRule[] | undefined): {
     [effectiveRules, snapshot.pendingKeys],
   )
 }
-
-export const saveAppRegionOverride = (
-  path: string,
-  region: AppRegionClass | null,
-) =>
-  mutate(() => setAppRegionOverride(path, region), {
-    id: 'network-routes',
-    revalidate: [networkRoutesKey],
-    errorNotice: false,
-  })
 
 export const resetNetworkRoutingOverrides = () => {
   ruleBatcher.cancelPending()

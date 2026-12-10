@@ -11,7 +11,6 @@ import {
   DialogTitle,
   Divider,
   InputAdornment,
-  List,
   ListItem,
   ListSubheader,
   MenuItem,
@@ -27,8 +26,6 @@ import { Switch } from '@/components/base'
 import {
   DEFAULT_ROUTING_DEFAULTS,
   smartProbes,
-  smartRegionLabel,
-  smartRegionOptions,
 } from '@/components/network/route-options'
 import { useVerge } from '@/hooks/use-verge'
 import type {
@@ -36,8 +33,6 @@ import type {
   AppRegionClass,
   RoutingDefaults,
   SiteServicePresetInfo,
-  SmartCandidate,
-  SmartProbe,
   SystemDefaultPolicy,
 } from '@/services/bindings'
 import {
@@ -54,23 +49,10 @@ import { SettingItem, SettingList } from './mods/setting-comp'
 
 interface Props {
   onError?: (err: unknown) => void
-  embedded?: boolean
 }
 
-type AppDefaultSmartProbe = Exclude<SmartProbe, 'website'>
-
-const BASE_SMART_REGIONS = ['us', 'noHk', 'any', 'jp', 'sg'] as const
-
-const NO_SMART_CANDIDATES: SmartCandidate[] = []
 const NO_APP_PRESETS: AppPresetInfo[] = []
 const NO_SITE_PRESETS: SiteServicePresetInfo[] = []
-
-const APP_DEFAULT_SMART_PROBES: readonly AppDefaultSmartProbe[] = [
-  'web',
-  'chatgpt',
-  'claude',
-  'gemini',
-]
 
 const PRESET_GROUPS: ReadonlyArray<{
   key: string
@@ -81,13 +63,13 @@ const PRESET_GROUPS: ReadonlyArray<{
   {
     key: 'ai',
     label: 'AI 专属',
-    description: '默认按智能选线（AI 默认地区与专属测速）分流',
+    description: '默认跟随订阅',
     match: (regionClass) => regionClass === 'ai',
   },
   {
     key: 'overseas',
     label: '海外',
-    description: '开启独立智能选线时走默认智能，否则跟随主出口',
+    description: '默认跟随订阅',
     match: (regionClass) => regionClass === 'overseas',
   },
   {
@@ -99,39 +81,13 @@ const PRESET_GROUPS: ReadonlyArray<{
   {
     key: 'browserLocal',
     label: '浏览器与本机工具',
-    description: '浏览器跟随主出口；系统与本机小工具默认直连',
+    description: '浏览器跟随订阅，系统与本机小工具默认直连',
     match: (regionClass) =>
       regionClass === 'browser' || regionClass === 'localTool',
   },
 ]
 
 const selectSx = { minWidth: 162, '> div': { py: '7.5px' } } as const
-
-function buildRegionChoices(
-  candidates: SmartCandidate[],
-  probe: SmartProbe,
-  selectedRegion: string,
-): string[] {
-  const seen = new Set<string>(BASE_SMART_REGIONS)
-  const ordered: string[] = [...BASE_SMART_REGIONS]
-  const discovered = smartRegionOptions(candidates, {
-    probe,
-    region: selectedRegion,
-  })
-
-  for (const { region, count } of discovered) {
-    if (!seen.has(region) && (count > 0 || region === selectedRegion)) {
-      seen.add(region)
-      ordered.push(region)
-    }
-  }
-
-  if (selectedRegion && !seen.has(selectedRegion)) {
-    ordered.push(selectedRegion)
-  }
-
-  return ordered
-}
 
 function appPresetMatchesQuery(app: AppPresetInfo, keyword: string): boolean {
   if (!keyword) return true
@@ -148,7 +104,7 @@ function sitePresetMatchesQuery(
   return fields.some((value) => value.toLowerCase().includes(keyword))
 }
 
-export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
+export function SettingRoutingDefaults({ onError }: Props) {
   const { verge, patchVerge, mutateVerge } = useVerge()
   const { data: routesData, isPending: routesLoading } =
     useQuery(networkRoutesQuery)
@@ -167,30 +123,10 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
     [routesData?.routing_defaults, verge?.routing_defaults],
   )
 
-  const defaultSmartRegion =
-    currentDefaults.defaultSmartRegion ||
-    DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion
-  const defaultAiRegion =
-    currentDefaults.defaultAiRegion || DEFAULT_ROUTING_DEFAULTS.defaultAiRegion
-  const normalizedDefaultProbe: AppDefaultSmartProbe =
-    currentDefaults.defaultSmartProbe === 'website'
-      ? 'web'
-      : currentDefaults.defaultSmartProbe
-
   const latestDefaultsRef = useRef<Required<RoutingDefaults>>(currentDefaults)
   useEffect(() => {
     latestDefaultsRef.current = currentDefaults
   }, [currentDefaults])
-
-  const smartCandidates = routesData?.smart_candidates ?? NO_SMART_CANDIDATES
-  const smartRegionChoices = useMemo(
-    () => buildRegionChoices(smartCandidates, 'web', defaultSmartRegion),
-    [defaultSmartRegion, smartCandidates],
-  )
-  const aiRegionChoices = useMemo(
-    () => buildRegionChoices(smartCandidates, 'chatgpt', defaultAiRegion),
-    [defaultAiRegion, smartCandidates],
-  )
 
   const reportError = (err: unknown) => {
     if (onError) {
@@ -274,9 +210,9 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
   const subheaderSx = {
     background: 'transparent',
     lineHeight: '28px',
-    pt: embedded ? 0.75 : 1.25,
+    pt: 1.25,
     pb: 0.25,
-    px: embedded ? 0.5 : 2,
+    px: 2,
     fontSize: '12px',
     fontWeight: 650,
     color: 'text.secondary',
@@ -284,107 +220,6 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
 
   const items = (
     <>
-      <ListSubheader disableSticky sx={subheaderSx}>
-        一键「智能选线」默认行为
-      </ListSubheader>
-
-      <SettingItem label="默认地区">
-        <GuardState
-          value={defaultSmartRegion}
-          onCatch={reportError}
-          onFormat={onSelectFormat<string>}
-          onChange={(value) =>
-            applyLocalDefaults({ defaultSmartRegion: value })
-          }
-          onGuard={(value) => persistDefaults({ defaultSmartRegion: value })}
-        >
-          <Select size="small" sx={selectSx}>
-            {smartRegionChoices.map((region) => (
-              <MenuItem key={region} value={region}>
-                {smartRegionLabel(region)}
-              </MenuItem>
-            ))}
-          </Select>
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem label="默认测速用途">
-        <GuardState
-          value={normalizedDefaultProbe}
-          onCatch={reportError}
-          onFormat={onSelectFormat<AppDefaultSmartProbe>}
-          onChange={(value) => applyLocalDefaults({ defaultSmartProbe: value })}
-          onGuard={(value) => persistDefaults({ defaultSmartProbe: value })}
-        >
-          <Select size="small" sx={selectSx}>
-            {APP_DEFAULT_SMART_PROBES.map((probe) => (
-              <MenuItem key={probe} value={probe}>
-                {smartProbes[probe]}
-              </MenuItem>
-            ))}
-          </Select>
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem label="AI 应用自动匹配专属测速">
-        <GuardState
-          value={currentDefaults.autoAiProbe}
-          valueProps="checked"
-          onCatch={reportError}
-          onFormat={onSwitchFormat}
-          onChange={(value) => applyLocalDefaults({ autoAiProbe: value })}
-          onGuard={(value) => persistDefaults({ autoAiProbe: value })}
-        >
-          <Switch edge="end" />
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem label="AI 默认地区">
-        <GuardState
-          value={defaultAiRegion}
-          onCatch={reportError}
-          onFormat={onSelectFormat<string>}
-          onChange={(value) => applyLocalDefaults({ defaultAiRegion: value })}
-          onGuard={(value) => persistDefaults({ defaultAiRegion: value })}
-        >
-          <Select size="small" sx={selectSx}>
-            {aiRegionChoices.map((region) => (
-              <MenuItem key={region} value={region}>
-                {smartRegionLabel(region)}
-              </MenuItem>
-            ))}
-          </Select>
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem
-        label="无匹配地区节点时自动降级"
-        secondary="当前订阅缺少所选地区节点时，依次降级为排除香港 → 不限地区，避免断网"
-      >
-        <GuardState
-          value={currentDefaults.smartRegionFallback}
-          valueProps="checked"
-          onCatch={reportError}
-          onFormat={onSwitchFormat}
-          onChange={(value) =>
-            applyLocalDefaults({ smartRegionFallback: value })
-          }
-          onGuard={(value) => persistDefaults({ smartRegionFallback: value })}
-        >
-          <Switch edge="end" />
-        </GuardState>
-      </SettingItem>
-
-      <Divider
-        variant={embedded ? 'fullWidth' : 'middle'}
-        component="li"
-        sx={{ my: 0.75, borderColor: 'var(--hairline)' }}
-      />
-
-      <ListSubheader disableSticky sx={subheaderSx}>
-        出厂动态预设
-      </ListSubheader>
-
       <SettingItem label="国内应用默认直连">
         <GuardState
           value={currentDefaults.presetDomesticAppsDirect}
@@ -419,39 +254,6 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
         </GuardState>
       </SettingItem>
 
-      <SettingItem label="AI 专属应用与网站默认智能选线">
-        <GuardState
-          value={currentDefaults.presetAiSmart}
-          valueProps="checked"
-          onCatch={reportError}
-          onFormat={onSwitchFormat}
-          onChange={(value) => applyLocalDefaults({ presetAiSmart: value })}
-          onGuard={(value) => persistDefaults({ presetAiSmart: value })}
-        >
-          <Switch edge="end" />
-        </GuardState>
-      </SettingItem>
-
-      <SettingItem
-        label="普通海外应用与网站独立智能选线"
-        secondary="关闭时默认跟随顶部菜单栏与首页主出口"
-      >
-        <GuardState
-          value={currentDefaults.presetOverseasIndependentSmart}
-          valueProps="checked"
-          onCatch={reportError}
-          onFormat={onSwitchFormat}
-          onChange={(value) =>
-            applyLocalDefaults({ presetOverseasIndependentSmart: value })
-          }
-          onGuard={(value) =>
-            persistDefaults({ presetOverseasIndependentSmart: value })
-          }
-        >
-          <Switch edge="end" />
-        </GuardState>
-      </SettingItem>
-
       <SettingItem label="系统与后台程序默认策略">
         <GuardState
           value={currentDefaults.systemBackgroundDefault}
@@ -472,7 +274,7 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
       </SettingItem>
 
       <Divider
-        variant={embedded ? 'fullWidth' : 'middle'}
+        variant="middle"
         component="li"
         sx={{ my: 0.75, borderColor: 'var(--hairline)' }}
       />
@@ -499,7 +301,7 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
       </SettingItem>
 
       <Divider
-        variant={embedded ? 'fullWidth' : 'middle'}
+        variant="middle"
         component="li"
         sx={{ my: 0.75, borderColor: 'var(--hairline)' }}
       />
@@ -508,7 +310,7 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
         管理与重置
       </ListSubheader>
 
-      <ListItem sx={{ pt: 1, pb: embedded ? 0.5 : 1.5 }}>
+      <ListItem sx={{ pt: 1, pb: 1.5 }}>
         <Stack
           direction="row"
           spacing={1}
@@ -542,13 +344,7 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
 
   return (
     <>
-      {embedded ? (
-        <List dense disablePadding sx={{ '& .MuiListItem-root': { px: 0.5 } }}>
-          {items}
-        </List>
-      ) : (
-        <SettingList title="默认分流策略">{items}</SettingList>
-      )}
+      <SettingList title="默认分流策略">{items}</SettingList>
 
       <Dialog
         open={presetsOpen}
@@ -565,7 +361,7 @@ export function SettingRoutingDefaults({ onError, embedded = false }: Props) {
             flexWrap: 'wrap',
           }}
         >
-          <span>内置动态预设名单</span>
+          <span>内置应用与网站</span>
           {!routesLoading && (
             <Typography
               component="span"

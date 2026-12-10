@@ -1057,9 +1057,6 @@ const HomePage = () => {
                           fallbackCount={row.fallbackCount}
                           resolvedFallbackNote={row.resolvedFallbackNote}
                           disabled={!selector}
-                          isAi={row.regionClass === 'ai'}
-                          probeHint={row.probeHint}
-                          defaults={routingDefaults}
                           options={routeOptions}
                           measurements={measurements}
                           onOpenWorkbench={() => {

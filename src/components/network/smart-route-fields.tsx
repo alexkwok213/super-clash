@@ -1,11 +1,4 @@
-import {
-  Box,
-  MenuItem,
-  Stack,
-  TextField,
-  ListSubheader,
-  Typography,
-} from '@mui/material'
+import { Box, MenuItem, Stack, TextField, Typography } from '@mui/material'
 
 import type { SmartCandidate, SmartRoute } from '@/services/bindings'
 
@@ -13,7 +6,6 @@ import {
   matchingCandidates,
   smartProbes,
   smartRegionLabel,
-  smartRegionOptions,
 } from './route-options'
 
 export function SmartRouteFields({
@@ -28,33 +20,25 @@ export function SmartRouteFields({
   disabled: boolean
 }) {
   const nodes = matchingCandidates(candidates, route)
-  const regions = smartRegionOptions(candidates, route)
-  const items = regions.map(({ region, count }) => (
-    <MenuItem key={region} value={region} disabled={!count}>
-      {smartRegionLabel(region)}（{count} 条）
-    </MenuItem>
-  ))
   return (
     <Stack spacing={2}>
-      <TextField
-        select
-        size="small"
-        label="线路地区"
-        value={route.region}
-        disabled={disabled}
-        onChange={(event) => onChange({ ...route, region: event.target.value })}
-        slotProps={{
-          select: {
-            MenuProps: { slotProps: { paper: { sx: { maxHeight: 360 } } } },
-          },
-        }}
-      >
-        {items.slice(0, 2)}
-        {items.length > 2 && (
-          <ListSubheader disableSticky>指定地区</ListSubheader>
-        )}
-        {items.slice(2)}
-      </TextField>
+      {route.region !== 'any' && (
+        <TextField
+          select
+          size="small"
+          label="已保存的线路范围"
+          value={route.region}
+          disabled={disabled}
+          onChange={() =>
+            onChange({ ...route, region: 'any', allowFallback: false })
+          }
+        >
+          <MenuItem value={route.region}>
+            {smartRegionLabel(route.region)}
+          </MenuItem>
+          <MenuItem value="any">全部线路</MenuItem>
+        </TextField>
+      )}
       <TextField
         select
         size="small"
@@ -105,7 +89,7 @@ export function SmartRouteFields({
         </Box>
       ) : (
         <Typography variant="body2" role="alert" color="warning.main">
-          当前地区和用途下没有可选线路。请换个地区、用途或订阅。
+          当前没有可用线路。请调整测速用途或切换订阅。
         </Typography>
       )}
       <Stack spacing={0.6} sx={{ color: 'text.secondary' }}>

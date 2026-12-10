@@ -45,10 +45,6 @@ function isExcludedSystemApp(row: RouteRow): boolean {
   return EXCLUDED_SYSTEM_APP_NAMES.has(normalizedLeafName(path))
 }
 
-function sanitizeAppProbe(probe: SmartProbe): SmartProbe {
-  return probe === 'website' ? 'web' : probe
-}
-
 function matchAppPreset(
   row: RouteRow,
   appPresets: readonly AppPresetInfo[] | undefined,
@@ -85,51 +81,6 @@ function matchAppPreset(
   }
 
   return undefined
-}
-
-function resolveAppPresetTarget(
-  region: AppRegionClass,
-  probeHint: SmartProbe | null | undefined,
-  defaultsInput: RoutingDefaults | undefined,
-): NetworkTarget | null {
-  const defaults = { ...DEFAULT_ROUTING_DEFAULTS, ...defaultsInput }
-
-  switch (region) {
-    case 'domestic':
-    case 'localTool':
-      return defaults.presetDomesticAppsDirect ? { kind: 'direct' } : null
-    case 'ai': {
-      if (!defaults.presetAiSmart) return null
-      const probe = defaults.autoAiProbe
-        ? (probeHint ?? defaults.defaultSmartProbe)
-        : defaults.defaultSmartProbe
-      return {
-        kind: 'smart',
-        value: {
-          region:
-            defaults.defaultAiRegion ||
-            DEFAULT_ROUTING_DEFAULTS.defaultAiRegion,
-          probe: sanitizeAppProbe(probe),
-          allowFallback: defaults.smartRegionFallback,
-        },
-      }
-    }
-    case 'overseas': {
-      if (!defaults.presetOverseasIndependentSmart) return null
-      return {
-        kind: 'smart',
-        value: {
-          region:
-            defaults.defaultSmartRegion ||
-            DEFAULT_ROUTING_DEFAULTS.defaultSmartRegion,
-          probe: sanitizeAppProbe(defaults.defaultSmartProbe),
-          allowFallback: defaults.smartRegionFallback,
-        },
-      }
-    }
-    case 'browser':
-      return null
-  }
 }
 
 export function formatResolvedFallbackNote(
@@ -186,7 +137,12 @@ export function resolveLiveAppRouteState({
 
   let presetTarget: NetworkTarget | null = null
   if (rawRegionClass) {
-    presetTarget = resolveAppPresetTarget(rawRegionClass, probeHint, defaults)
+    if (
+      defaults.presetDomesticAppsDirect &&
+      (rawRegionClass === 'domestic' || rawRegionClass === 'localTool')
+    ) {
+      presetTarget = { kind: 'direct' }
+    }
   } else if (defaults.systemBackgroundDefault === 'direct') {
     const trimmedPosixPath = path.startsWith('/')
       ? path.replace(/\/+$/, '')
@@ -235,18 +191,8 @@ export function resolveLiveAppRouteState({
   }
 
   if (presetTarget) {
-    const policy =
-      presetTarget.kind === 'smart'
-        ? 'smart'
-        : presetTarget.kind === 'direct'
-          ? 'direct'
-          : 'subscription'
-    const resolvedFallbackNote =
-      presetTarget.kind === 'smart'
-        ? formatResolvedFallbackNote(presetTarget.value, resolvedSmartRules)
-        : undefined
     return {
-      policy,
+      policy: 'direct',
       target: presetTarget,
       isPreset: true,
       hasPreset: true,
@@ -256,7 +202,6 @@ export function resolveLiveAppRouteState({
       rawRegionClass,
       manualRegionClass,
       probeHint,
-      resolvedFallbackNote,
     }
   }
 
