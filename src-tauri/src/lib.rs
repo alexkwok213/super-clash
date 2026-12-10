@@ -388,6 +388,7 @@ pub fn run() -> std::process::ExitCode {
             });
         }
         tauri::RunEvent::Exit => {
+            feat::node_probe::cancel_window_probes(None);
             // Windows session ending currently reaches Tao as WM_ENDSESSION and
             // destroys the loop without a preventable ExitRequested event.
             if !handle::Handle::global().is_exiting() {
@@ -420,6 +421,7 @@ pub fn run() -> std::process::ExitCode {
         }
         tauri::RunEvent::WindowEvent { label, event, .. } if label == "main" => match event {
             tauri::WindowEvent::CloseRequested { .. } => {
+                feat::node_probe::cancel_window_probes(Some(&label));
                 event_handlers::handle_window_close(&event);
             }
             tauri::WindowEvent::Focused(focused) => {
@@ -430,12 +432,18 @@ pub fn run() -> std::process::ExitCode {
                 }
                 event_handlers::handle_window_focus(focused);
             }
-            #[cfg(target_os = "macos")]
             tauri::WindowEvent::Destroyed => {
+                feat::node_probe::cancel_window_probes(Some(&label));
+                #[cfg(target_os = "macos")]
                 event_handlers::handle_window_destroyed();
             }
             _ => {}
         },
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed,
+            ..
+        } => feat::node_probe::cancel_window_probes(Some(&label)),
         _ => {}
     });
     std::process::ExitCode::SUCCESS

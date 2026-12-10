@@ -159,6 +159,7 @@ pub(crate) enum NetworkTarget {
     Proxy(String),
     Adapter(String),
     Smart(super::smart_routes::SmartRoute),
+    CustomGroup(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
@@ -192,6 +193,7 @@ pub(crate) fn is_rule_mode(config: &Mapping) -> bool {
         .is_some_and(|mode| mode.eq_ignore_ascii_case("rule"))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn apply_network_rules(
     config: &mut Mapping,
     rules: &[NetworkRule],
@@ -199,7 +201,8 @@ pub(crate) async fn apply_network_rules(
     links: &ApplicationLinks,
     defaults: &RoutingDefaults,
     region_overrides: &BTreeMap<String, AppRegionClass>,
-) {
+    custom_groups: &[super::smart_routes::CustomSmartGroup],
+) -> HashMap<String, String> {
     #[cfg(windows)]
     if let Some(tun) = config.get_mut("tun").and_then(Value::as_mapping_mut) {
         tun.insert("device".into(), TUN_DEVICE.into());
@@ -281,7 +284,8 @@ pub(crate) async fn apply_network_rules(
         defaults,
         region_overrides,
         windows_desktop_paths.as_deref(),
-    );
+        custom_groups,
+    )
 }
 
 async fn load_installed_apps_for_rules(
@@ -598,7 +602,9 @@ fn compile_layered_rules_for_profile(
     defaults: &RoutingDefaults,
     region_overrides: &BTreeMap<String, AppRegionClass>,
     windows_desktop_paths: Option<&[String]>,
-) {
+    custom_groups: &[super::smart_routes::CustomSmartGroup],
+) -> HashMap<String, String> {
+    let mut custom_names = HashMap::new();
     let mut l1_rules = Vec::new();
     let mut l1_domains = HashSet::new();
     let mut group_rules = Vec::new();
@@ -642,7 +648,8 @@ fn compile_layered_rules_for_profile(
         .is_some_and(|groups| !groups.is_empty());
     let windows_fallback =
         windows_desktop_paths.filter(|_| defaults.system_background_default == SystemDefaultPolicy::Direct);
-    if !has_proxy_groups
+    if custom_groups.is_empty()
+        && !has_proxy_groups
         && group_rules.is_empty()
         && l1_rules.is_empty()
         && l2_rules.is_empty()
@@ -651,7 +658,7 @@ fn compile_layered_rules_for_profile(
         && l5_rules.is_empty()
         && windows_fallback.is_none()
     {
-        return;
+        return custom_names;
     }
 
     let staged: Vec<(RuleLayer, NetworkRule)> = group_rules
@@ -664,7 +671,14 @@ fn compile_layered_rules_for_profile(
         .chain(l5_rules.into_iter().map(|rule| (RuleLayer::L5PresetWebsite, rule)))
         .collect();
 
-    let expanded = super::smart_routes::expand_tagged(config, staged, profile, defaults.smart_region_fallback);
+    let expanded = super::smart_routes::expand_tagged(
+        config,
+        staged,
+        profile,
+        defaults.smart_region_fallback,
+        custom_groups,
+        &mut custom_names,
+    );
 
     let mut proxy_names = collect_proxy_names(config);
     let mut bindings = HashMap::new();
@@ -682,6 +696,7 @@ fn compile_layered_rules_for_profile(
             NetworkTarget::Direct => Some("DIRECT".to_owned()),
             NetworkTarget::Subscription => None,
             NetworkTarget::Proxy(name) if !name.contains(',') && proxy_names.contains(name) => Some(name.clone()),
+            NetworkTarget::CustomGroup(id) => custom_names.get(id).cloned(),
             NetworkTarget::Proxy(_) | NetworkTarget::Smart(_) => None,
             NetworkTarget::Adapter(id) => {
                 let adapter = adapters
@@ -781,7 +796,7 @@ fn compile_layered_rules_for_profile(
     append_yaml_list(config, "proxy-groups", generated_groups);
 
     if generated_rules.is_empty() && windows_fallback.is_none() {
-        return;
+        return custom_names;
     }
     if let Some(desktop_paths) = windows_fallback {
         generated_rules.push(collect_windows_fallback_rule(desktop_paths, &l3_rules, &l4_rules).into());
@@ -792,6 +807,7 @@ fn compile_layered_rules_for_profile(
         generated_rules.push("MATCH,DIRECT".into());
     }
     config.insert("rules".into(), Value::Sequence(generated_rules));
+    custom_names
 }
 
 #[cfg(test)]
@@ -813,6 +829,7 @@ fn compile_layered_rules(
         defaults,
         region_overrides,
         windows_desktop_paths,
+        &[],
     );
 }
 
@@ -1094,6 +1111,7 @@ mod tests {
             &ApplicationLinks::new(),
             &defaults,
             &BTreeMap::new(),
+            &[],
         )
         .await;
         assert!(is_rule_mode(&config));

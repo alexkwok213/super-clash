@@ -4,13 +4,16 @@ import { closeConnection } from 'tauri-plugin-mihomo-api'
 
 import type {
   AppRegionClass,
+  CustomSmartGroup,
   NetworkRule,
   NetworkRuleMutation,
   NetworkSelector,
   NetworkTarget,
 } from '@/services/bindings'
 import {
+  deleteCustomSmartGroup as deleteGroup,
   getNetworkRoutes,
+  saveCustomSmartGroup as saveGroup,
   listInstalledApplications,
   listRunningApplications,
   resetNetworkRoutingOverrides as resetRoutingOverrides,
@@ -116,6 +119,23 @@ export const browseNetworkApplication = () =>
         ? { name: 'macOS 应用', extensions: ['app'] }
         : { name: 'Windows 应用', extensions: ['exe'] },
     ],
+  })
+
+export const customGroupsWorkbenchPath =
+  '/network-routes?workbench=custom-groups'
+
+export const saveCustomSmartGroup = (group: CustomSmartGroup) =>
+  mutate(() => saveGroup(group), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
+    errorNotice: false,
+  })
+
+export const deleteCustomSmartGroup = (id: string) =>
+  mutate(() => deleteGroup(id), {
+    id: 'network-routes',
+    revalidate: [networkRoutesKey],
+    errorNotice: false,
   })
 
 export const saveNetworkRule = (

@@ -21,10 +21,12 @@ import type {
 } from '@/services/bindings'
 
 import { ApplicationExitSelect } from './application-exit-select'
+import { CustomGroupChoices } from './custom-group-choices'
 import { LineLatency } from './route-line'
 import {
   applicationPolicies,
   applicationPolicy,
+  availableCustomGroupNodes,
   matchingCandidates,
   targetKey,
   targetLineName,
@@ -85,6 +87,10 @@ export function ApplicationRouteEditor({
           : 'web'
     return { probe, region: 'any' }
   })
+  const [customId, setCustomId] = useState(
+    rule?.target.kind === 'customGroup' ? rule.target.value : undefined,
+  )
+  const customGroup = options.customGroups?.find(({ id }) => id === customId)
   const [slots, setSlots] = useState<Slot[]>(() =>
     (rule && rule.target.kind !== 'smart' && rule.target.kind !== 'subscription'
       ? [rule.target, ...(rule.fallbacks ?? [])]
@@ -97,13 +103,19 @@ export function ApplicationRouteEditor({
   const canSave =
     policy &&
     (policy === 'smart'
-      ? matchingCandidates(options.smartCandidates, smart).length > 0
+      ? customId
+        ? Boolean(
+            customGroup &&
+              availableCustomGroupNodes(customGroup, options.smartCandidates),
+          )
+        : matchingCandidates(options.smartCandidates, smart).length > 0
       : policy !== 'custom' ||
         (slots.length === targets.length && targets.length > 0))
   const canAdd =
     slots.length === targets.length &&
     (!chosen.has('direct') ||
-      options.proxies.some((name) => !chosen.has('proxy:' + name)))
+      options.proxies.some((name) => !chosen.has('proxy:' + name)) ||
+      options.customGroups?.some(({ id }) => !chosen.has('customGroup:' + id)))
 
   function moveSlot(from: number, to: number) {
     setSlots((current) => {
@@ -122,7 +134,15 @@ export function ApplicationRouteEditor({
           if (!canSave || saving) return
           if (policy === 'direct') onSave({ kind: 'direct' }, null)
           else if (policy === 'smart')
-            onSave({ kind: 'smart', value: smart }, null)
+            onSave(
+              customId
+                ? { kind: 'customGroup', value: customId }
+                : { kind: 'smart', value: smart },
+              rule?.target.kind === 'customGroup' &&
+                customId === rule.target.value
+                ? (rule.fallbacks ?? null)
+                : null,
+            )
           else if (policy === 'subscription')
             onSave(
               defaultDirect || group || explicitSubscription
@@ -179,12 +199,28 @@ export function ApplicationRouteEditor({
             </details>
           )}
           {policy === 'smart' && (
-            <SmartRouteFields
-              route={smart}
-              onChange={setSmart}
-              candidates={options.smartCandidates}
-              disabled={saving}
-            />
+            <>
+              <CustomGroupChoices
+                options={options}
+                selectedId={customId}
+                onSelect={setCustomId}
+              />
+              {customId ? (
+                <Button
+                  onClick={() => setCustomId(undefined)}
+                  disabled={saving}
+                >
+                  使用系统智能选线
+                </Button>
+              ) : (
+                <SmartRouteFields
+                  route={smart}
+                  onChange={setSmart}
+                  candidates={options.smartCandidates}
+                  disabled={saving}
+                />
+              )}
+            </>
           )}
           {policy === 'custom' && (
             <>
@@ -195,7 +231,11 @@ export function ApplicationRouteEditor({
                       <strong>第 {index + 1} 条线路</strong>
                       {target && (
                         <LineLatency
-                          line={targetLineName(target, measurements.members)}
+                          line={
+                            target.kind === 'customGroup'
+                              ? options.customGroupNames?.[target.value]
+                              : targetLineName(target, measurements.members)
+                          }
                           measurements={measurements}
                         />
                       )}

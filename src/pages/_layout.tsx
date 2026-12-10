@@ -18,7 +18,10 @@ import { supportsAppUpdates } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
 import { useWindowDecorations } from '@/hooks/use-window'
 import { useEventBus } from '@/services/bus'
-import { runningApplicationsQuery } from '@/services/network-routes'
+import {
+  customGroupsWorkbenchPath,
+  runningApplicationsQuery,
+} from '@/services/network-routes'
 import { handleNoticeMessage } from '@/services/notice-handlers'
 import { useQuery } from '@/services/query-client'
 import { useThemeMode } from '@/services/states'
@@ -72,7 +75,10 @@ const Layout = () => {
     [t, navigate],
   )
 
-  useEventBus(handleNotice)
+  const openCustomGroups = useCallback(() => {
+    void navigate(customGroupsWorkbenchPath)
+  }, [navigate])
+  useEventBus(handleNotice, openCustomGroups)
   usePendingFailures()
 
   useEffect(() => {

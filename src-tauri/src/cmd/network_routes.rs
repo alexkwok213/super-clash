@@ -12,7 +12,7 @@ use crate::{
             RouteAdapter, is_rule_mode, list_route_adapters,
         },
         routing_presets::{self, RoutingPresetsSnapshot},
-        smart_routes::{self, ResolvedSmartRoute, SmartCandidate, SmartProbe, SmartRoute},
+        smart_routes::{self, CustomSmartGroup, ResolvedSmartRoute, SmartCandidate, SmartProbe, SmartRoute},
     },
     feat::{self, network_routes::NetworkRuleMutation},
 };
@@ -63,6 +63,8 @@ pub(crate) struct NetworkRoutesView {
     pub application_links: ApplicationLinks,
     pub adapters: Vec<RouteAdapter>,
     pub smart_candidates: Vec<SmartCandidate>,
+    pub custom_smart_groups: Vec<CustomSmartGroup>,
+    pub custom_group_names: BTreeMap<String, String>,
     pub routing_defaults: RoutingDefaults,
     pub app_region_overrides: BTreeMap<String, AppRegionClass>,
     pub presets: RoutingPresetsSnapshot,
@@ -274,11 +276,17 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
     let rules = verge.network_rules.to_owned().unwrap_or_default();
     let active = is_rule_mode(&Config::clash().await.data_arc().0);
     let runtime = Config::runtime().await.data_arc();
-    let smart_candidates = runtime
-        .config
-        .as_ref()
-        .map(smart_routes::candidates)
-        .unwrap_or_default();
+    let smart_candidates = if let Some(config) = &runtime.config {
+        smart_routes::candidates(config)
+    } else {
+        Config::profiles()
+            .await
+            .data_arc()
+            .current_mapping()
+            .await
+            .map(|config| smart_routes::candidates(&config))
+            .unwrap_or_default()
+    };
     let routing_defaults = verge.routing_defaults.clone().unwrap_or_default();
     let app_region_overrides = verge.app_region_overrides.clone();
     let presets = routing_presets::presets_snapshot();
@@ -286,6 +294,8 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
         collect_resolved_smart_rules(&smart_candidates, &rules, &routing_defaults, &app_region_overrides);
     Ok(NetworkRoutesView {
         smart_candidates,
+        custom_smart_groups: verge.custom_smart_groups.clone().unwrap_or_default(),
+        custom_group_names: runtime.custom_group_names.clone().into_iter().collect(),
         active,
         system_proxy: verge.enable_system_proxy.unwrap_or_default(),
         application_test_url: APPLICATION_ROUTE_TEST_URL,
@@ -298,6 +308,41 @@ pub(crate) async fn get_network_routes() -> CmdResult<NetworkRoutesView> {
         presets,
         resolved_smart_rules,
     })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn start_node_probe(
+    window: tauri::WebviewWindow,
+    request: feat::node_probe::NodeProbeRequest,
+    on_event: tauri::ipc::Channel<feat::node_probe::NodeProbeEvent>,
+) -> CmdResult<u64> {
+    feat::node_probe::start(window.label(), request, on_event).map_err(CommandFailure::plain)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) fn cancel_node_probe(window: tauri::WebviewWindow, run_id: u64) -> CmdResult<()> {
+    feat::node_probe::cancel_run(run_id, window.label());
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_custom_smart_group(group: CustomSmartGroup) -> CmdResult<NetworkRoutesView> {
+    feat::network_routes::save_custom_smart_group(group)
+        .await
+        .map_err(|error| proxy_aware_error(&error))?;
+    get_network_routes().await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn delete_custom_smart_group(id: String) -> CmdResult<NetworkRoutesView> {
+    feat::network_routes::delete_custom_smart_group(id)
+        .await
+        .map_err(|error| proxy_aware_error(&error))?;
+    get_network_routes().await
 }
 
 #[tauri::command]

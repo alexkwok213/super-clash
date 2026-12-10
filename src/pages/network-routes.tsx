@@ -45,12 +45,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { BasePage } from '@/components/base/base-page'
 import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
+import { CustomGroupWorkbench } from '@/components/network/custom-group-workbench'
 import { InstalledApplicationPicker } from '@/components/network/installed-application-picker'
 import {
   applicationCategory,
@@ -73,6 +74,7 @@ import { LineLatency } from '@/components/network/route-line'
 import {
   DEFAULT_ROUTING_DEFAULTS,
   isApplicationRouteGroup,
+  isSmartGroupName,
   lineLabel,
   routeMembers,
   targetKey,
@@ -241,6 +243,15 @@ function anomalyMessage(anomaly: RouteAnomaly): string {
 
 function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const isApp = kind === 'application'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const workbenchOpen = searchParams.get('workbench') === 'custom-groups'
+  const setWorkbenchOpen = (open: boolean) => {
+    const next = new URLSearchParams(searchParams)
+    if (open) next.set('workbench', 'custom-groups')
+    else next.delete('workbench')
+    setSearchParams(next, { replace: true })
+  }
+  const openWorkbench = () => setWorkbenchOpen(true)
   const pageVisible = useVisibility()
   const Icon = isApp ? AppsRounded : LanguageRounded
   const { palette } = useTheme()
@@ -299,7 +310,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const proxies = useMemo(() => {
     const names = [
       ...(proxyView?.groups
-        .filter((group) => !(group.hidden && group.name.startsWith('Smart · ')))
+        .filter((group) => !(group.hidden && isSmartGroupName(group.name)))
         .map(({ name }) => name) ?? []),
       ...(proxyView?.standalone.map((id) => proxyView.records[id]?.name) ?? []),
     ]
@@ -323,8 +334,16 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
       adapters,
       proxies,
       smartCandidates,
+      customGroups: data?.custom_smart_groups,
+      customGroupNames: data?.custom_group_names,
     }),
-    [adapters, proxies, smartCandidates],
+    [
+      adapters,
+      proxies,
+      smartCandidates,
+      data?.custom_smart_groups,
+      data?.custom_group_names,
+    ],
   )
 
   const defaults = useMemo(
@@ -930,6 +949,14 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
       <Button
         size="small"
         variant="outlined"
+        onClick={openWorkbench}
+        disabled={!data}
+      >
+        组合与测速
+      </Button>
+      <Button
+        size="small"
+        variant="outlined"
         startIcon={isApp ? undefined : <AddRounded />}
         onClick={addRule}
         disabled={!data || saving}
@@ -1196,6 +1223,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               defaults={defaults}
               options={options}
               measurements={measurements}
+              onOpenWorkbench={openWorkbench}
               onSelectTarget={(nextTarget) =>
                 handleSelectRowTarget(row, nextTarget)
               }
@@ -1287,7 +1315,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                       {sub.connections.length > 0
                         ? `${sub.connections.length} 条连接`
                         : sub.rule
-                          ? `已设：${targetLabel(sub.rule.target, adapters)}`
+                          ? `已设：${targetLabel(sub.rule.target, adapters, options.customGroups)}`
                           : '暂无连接'}
                     </span>
                     {subExits.length > 0 && (
@@ -1351,6 +1379,13 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         '--route-line': palette.divider,
       })}
     >
+      {data && workbenchOpen && (
+        <CustomGroupWorkbench
+          groups={data.custom_smart_groups}
+          nodes={smartCandidates}
+          onClose={() => setWorkbenchOpen(false)}
+        />
+      )}
       {data && !data.active && (
         <div className="network-route-paused">
           <span>切换到规则模式后，应用和网站分流规则生效。</span>
@@ -1728,6 +1763,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             measurements={measurements}
             processIcons={processIcons}
             disabled={!data}
+            onOpenWorkbench={openWorkbench}
             onSelectTarget={handleSelectRowTarget}
             onRestorePreset={handleRestoreRowPreset}
             onOpenAdvanced={isApp ? openAdvancedEditor : undefined}
@@ -2187,6 +2223,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
                         defaults={defaults}
                         options={options}
                         measurements={measurements}
+                        onOpenWorkbench={openWorkbench}
                         onSelectTarget={(nextTarget) => {
                           if (!member.selector) return
                           const resolvedTarget =

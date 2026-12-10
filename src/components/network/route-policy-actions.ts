@@ -415,6 +415,7 @@ export function resolveConnectedAnchor<T extends { isConnected: boolean }>(
 export function summarizeRowPolicy(
   row: EnrichedRouteRow,
   adapters: Parameters<typeof targetLabel>[1],
+  customGroups?: Parameters<typeof targetLabel>[2],
 ): string {
   if (row.members?.length) {
     const baseKey = targetKey(row.effectiveTarget) || row.effectivePolicy
@@ -428,7 +429,7 @@ export function summarizeRowPolicy(
   }
 
   if (row.effectiveTarget) {
-    const label = targetLabel(row.effectiveTarget, adapters)
+    const label = targetLabel(row.effectiveTarget, adapters, customGroups)
     return row.effectiveTarget.kind === 'direct' && row.fallbackCount > 0
       ? `${label}优先`
       : label

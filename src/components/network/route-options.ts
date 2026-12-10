@@ -1,4 +1,5 @@
 import type {
+  CustomSmartGroup,
   NetworkRule,
   NetworkTarget,
   RouteAdapter,
@@ -26,6 +27,8 @@ export type RouteOptions = {
   adapters: RouteAdapter[]
   proxies: string[]
   smartCandidates: SmartCandidate[]
+  customGroups?: CustomSmartGroup[]
+  customGroupNames?: Record<string, string | undefined>
 }
 
 export const applicationPolicies = {
@@ -91,7 +94,8 @@ export function applicationPolicy(
   defaultDirect = false,
 ): ApplicationPolicy {
   if (!rule) return defaultDirect ? 'direct' : 'subscription'
-  if (rule.target.kind === 'smart') return 'smart'
+  if (rule.target.kind === 'smart' || rule.target.kind === 'customGroup')
+    return 'smart'
   if (rule.target.kind === 'subscription') return 'subscription'
   return rule.target.kind === 'direct' && rule.fallbacks == null
     ? 'direct'
@@ -105,7 +109,15 @@ export const targetKey = (target: NetworkTarget | null | undefined) => {
   return 'value' in target ? target.kind + ':' + target.value : target.kind
 }
 
-export function targetLabel(target: NetworkTarget, adapters: RouteAdapter[]) {
+export function targetLabel(
+  target: NetworkTarget,
+  adapters: RouteAdapter[],
+  customGroups?: CustomSmartGroup[],
+) {
+  if (target.kind === 'customGroup') {
+    const group = customGroups?.find(({ id }) => id === target.value)
+    return group ? `★ ${group.name}` : '我的组合'
+  }
   if (target.kind === 'smart')
     return (
       smartProbes[target.value.probe] +
@@ -180,7 +192,11 @@ export function targetLineName(
   members: RouteMeasurements['members'],
 ) {
   if (target.kind === 'direct') return 'DIRECT'
-  if (target.kind === 'subscription' || target.kind === 'smart')
+  if (
+    target.kind === 'subscription' ||
+    target.kind === 'smart' ||
+    target.kind === 'customGroup'
+  )
     return undefined
   if (target.kind === 'proxy') return target.value
   return Array.from(members.keys()).find((name) =>
@@ -234,7 +250,29 @@ const LOCALIZED_SMART_PREFIX: Record<SmartRoute['probe'], string> = {
   gemini: 'Gemini',
 }
 
+export const isCustomSmartGroupName = (name: string) =>
+  name.startsWith('Custom · ') && name.length > 'Custom · '.length
+
+export const isSmartGroupName = (name: string) =>
+  name.startsWith('Smart · ') || isCustomSmartGroupName(name)
+
+export function compactCustomGroupLabel(name: string) {
+  const characters = Array.from(`★ ${name}`)
+  return characters.length <= 7
+    ? characters.join('')
+    : `${characters.slice(0, 6).join('')}…`
+}
+
+export function availableCustomGroupNodes(
+  group: CustomSmartGroup,
+  nodes: SmartCandidate[],
+) {
+  const names = new Set(nodes.map(({ name }) => name))
+  return group.proxies.filter((name) => names.has(name)).length
+}
+
 export function localizeSmartGroupName(name: string): string | null {
+  if (isCustomSmartGroupName(name)) return `★ ${name.slice('Custom · '.length)}`
   if (!name.startsWith('Smart · ')) return null
   const parts = name.slice('Smart · '.length).split(' · ')
   if (parts.length !== 2) return null

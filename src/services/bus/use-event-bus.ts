@@ -14,6 +14,7 @@ import { createEventBus } from './create-bus-handlers'
  */
 export const useEventBus = (
   handleNotice: (payload: [string, string]) => void,
+  openCustomGroups?: () => void,
 ) => {
   const dispatch = useAppDispatch()
   const reads = useAppReads()
@@ -30,6 +31,7 @@ export const useEventBus = (
     const bus = createEventBus({
       dispatch,
       handleNotice,
+      openCustomGroups,
       revalidateKeys,
       readPendingFailures,
       readRunState,
@@ -66,5 +68,5 @@ export const useEventBus = (
       for (const unlisten of unlisteners.splice(0)) unlisten()
       void unlistenFocus.then((unlisten) => unlisten())
     }
-  }, [dispatch, handleNotice, reads])
+  }, [dispatch, handleNotice, openCustomGroups, reads])
 }

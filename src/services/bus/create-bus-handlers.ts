@@ -5,7 +5,12 @@ import type { AppStoreAction } from '@/store/app-state'
 /** Frontend-internal event: home test card → test items. Not in the backend contract. */
 export const TEST_ALL_EVENT = 'verge://test-all'
 
-type BusEventName = keyof VergeEventPayloads | typeof TEST_ALL_EVENT
+export const OPEN_CUSTOM_GROUPS_EVENT = 'verge://open-custom-groups'
+
+type BusEventName =
+  | keyof VergeEventPayloads
+  | typeof TEST_ALL_EVENT
+  | typeof OPEN_CUSTOM_GROUPS_EVENT
 
 type BusHandlers = {
   [Name in BusEventName]: (
@@ -24,6 +29,7 @@ export interface BusHandlerDeps {
   readPendingFailures: () => void
   /** Re-read the run-state snapshot into the store. */
   readRunState: () => void
+  openCustomGroups?: () => void
 }
 
 /**
@@ -89,6 +95,7 @@ export const createEventBus = (deps: BusHandlerDeps) => {
       if (payload.mode !== 'NotRunning') forgetShownStartupError()
     },
     'verge://pending-failures-changed': () => deps.readPendingFailures(),
+    [OPEN_CUSTOM_GROUPS_EVENT]: () => deps.openCustomGroups?.(),
     [TEST_ALL_EVENT]: () => deps.dispatch({ type: 'testAll/requested' }),
   }
 

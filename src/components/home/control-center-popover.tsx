@@ -25,7 +25,9 @@ import {
   useAppRefreshers,
   useClashConfigData,
 } from '@/providers/app-data-context'
+import { emitOpenCustomGroups } from '@/services/bus'
 import { exitApp, patchClashMode } from '@/services/cmds'
+import { customGroupsWorkbenchPath } from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
 import { requestService } from '@/services/service-request'
 import parseTraffic from '@/utils/parse-traffic'
@@ -130,13 +132,14 @@ export const ControlCenterCard = ({
     }
   })
 
-  const openMainWindow = useLockFn(async () => {
+  const openMainWindow = useLockFn(async (manageGroups = false) => {
     try {
       const mainWin = await WebviewWindow.getByLabel('main')
       if (mainWin) {
         await mainWin.unminimize().catch(() => {})
         await mainWin.show()
         await mainWin.setFocus()
+        if (manageGroups) await emitOpenCustomGroups()
       }
       await getCurrentWebviewWindow()
         .hide()
@@ -348,6 +351,13 @@ export const ControlCenterCard = ({
       <MainExitSwitcher
         variant="tray"
         onClose={onNavigateAway}
+        onManageCustomGroups={() => {
+          if (standalone) void openMainWindow(true)
+          else {
+            onNavigateAway?.()
+            void navigate(customGroupsWorkbenchPath)
+          }
+        }}
         onOpenAllProxies={
           standalone
             ? undefined

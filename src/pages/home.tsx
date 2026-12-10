@@ -26,6 +26,7 @@ import {
 } from '@/components/home/optical-signal-stage'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
+import { CustomGroupWorkbench } from '@/components/network/custom-group-workbench'
 import {
   MainExitSwitcher,
   resolveMainExitView,
@@ -41,6 +42,7 @@ import {
 import {
   DEFAULT_ROUTING_DEFAULTS,
   isApplicationRouteGroup,
+  isSmartGroupName,
   lineLabel,
   routeMembers,
 } from '@/components/network/route-options'
@@ -324,6 +326,7 @@ function summarizeAppActivity(row: RouteRow, adapters: RouteAdapter[]) {
 const HomePage = () => {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const [workbench, setWorkbench] = useState<'probe' | 'manage' | null>(null)
   const { pathname } = useLocation()
   const pageVisible = useVisibility()
   const themeMode = useThemeMode()
@@ -556,7 +559,7 @@ const HomePage = () => {
   const proxyChoices = useMemo(() => {
     const names = [
       ...(proxyView?.groups
-        .filter((item) => !(item.hidden && item.name.startsWith('Smart · ')))
+        .filter((item) => !(item.hidden && isSmartGroupName(item.name)))
         .map(({ name }) => name) ?? []),
       ...(proxyView?.standalone.map((id) => proxyView.records[id]?.name) ?? []),
     ]
@@ -575,8 +578,16 @@ const HomePage = () => {
       adapters,
       proxies: proxyChoices,
       smartCandidates: routesData?.smart_candidates ?? [],
+      customGroups: routesData?.custom_smart_groups,
+      customGroupNames: routesData?.custom_group_names,
     }),
-    [adapters, proxyChoices, routesData?.smart_candidates],
+    [
+      adapters,
+      proxyChoices,
+      routesData?.smart_candidates,
+      routesData?.custom_smart_groups,
+      routesData?.custom_group_names,
+    ],
   )
 
   const measurements = useMemo(() => {
@@ -1051,6 +1062,7 @@ const HomePage = () => {
                           defaults={routingDefaults}
                           options={routeOptions}
                           measurements={measurements}
+                          onOpenWorkbench={() => setWorkbench('probe')}
                           onSelectTarget={(nextTarget) => {
                             const mutations = buildMutationsForTarget(
                               row,
@@ -1155,6 +1167,15 @@ const HomePage = () => {
           </section>
         </main>
 
+        {workbench && routesData && (
+          <CustomGroupWorkbench
+            groups={routesData.custom_smart_groups}
+            nodes={routesData.smart_candidates}
+            initialTab={workbench}
+            onClose={() => setWorkbench(null)}
+          />
+        )}
+
         {/* Main Exit Hot-Switcher Liquid Glass Popover */}
         <Popover
           open={Boolean(routeMenuAnchor)}
@@ -1170,6 +1191,10 @@ const HomePage = () => {
         >
           <MainExitSwitcher
             variant="popover"
+            onManageCustomGroups={() => {
+              setRouteMenuAnchor(null)
+              setWorkbench('manage')
+            }}
             onClose={() => setRouteMenuAnchor(null)}
             onOpenAllProxies={() => {
               setRouteMenuAnchor(null)

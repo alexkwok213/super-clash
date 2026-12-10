@@ -6,6 +6,7 @@ import delayManager from '@/services/delay'
 
 import { LineLatency } from './route-line'
 import {
+  availableCustomGroupNodes,
   targetKey,
   targetLabel,
   type RouteMeasurements,
@@ -49,6 +50,15 @@ export function ApplicationExitSelect({
   const allowed = group && new Set(group.members.map(({ name }) => name))
   const exits: ExitOption[] = [
     { target: { kind: 'direct' }, label: '直连', section: '直连' },
+    ...(options.customGroups ?? []).map(
+      (group): ExitOption => ({
+        target: { kind: 'customGroup', value: group.id },
+        label: `★ ${group.name}`,
+        section: '我的组合',
+        line: options.customGroupNames?.[group.id],
+        unavailable: !availableCustomGroupNodes(group, options.smartCandidates),
+      }),
+    ),
     ...groups
       .filter(({ name }) => !group || name === group.name)
       .map(
@@ -80,7 +90,7 @@ export function ApplicationExitSelect({
     current ??
     (target && {
       target,
-      label: targetLabel(target, options.adapters),
+      label: targetLabel(target, options.adapters, options.customGroups),
       section: '当前线路',
       unavailable: true,
     })

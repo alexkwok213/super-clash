@@ -1,6 +1,7 @@
 import type { NetworkTarget } from '@/services/bindings'
 
 import {
+  availableCustomGroupNodes,
   smartRegionOptions,
   targetKey,
   targetLabel,
@@ -10,7 +11,7 @@ import {
 export function ExitSelect({
   name,
   target,
-  options: { adapters, proxies, smartCandidates },
+  options: { adapters, proxies, smartCandidates, customGroups },
   disabled,
   onChange,
 }: {
@@ -45,6 +46,11 @@ export function ExitSelect({
         if (smart) onChange(smart)
         else if (!next) onChange(null)
         else if (next === 'direct') onChange({ kind: 'direct' })
+        else if (next.startsWith('customGroup:'))
+          onChange({
+            kind: 'customGroup',
+            value: next.slice('customGroup:'.length),
+          })
         else if (next.startsWith('proxy:'))
           onChange({ kind: 'proxy', value: next.slice(6) })
       }}
@@ -62,6 +68,19 @@ export function ExitSelect({
           </option>
         ))}
       </optgroup>
+      {!!customGroups?.length && (
+        <optgroup label="我的组合">
+          {customGroups.map((group) => (
+            <option
+              key={group.id}
+              value={`customGroup:${group.id}`}
+              disabled={!availableCustomGroupNodes(group, smartCandidates)}
+            >
+              ★ {group.name}
+            </option>
+          ))}
+        </optgroup>
+      )}
       {proxies.length > 0 && (
         <optgroup label="订阅代理">
           {proxies.map((proxy) => (

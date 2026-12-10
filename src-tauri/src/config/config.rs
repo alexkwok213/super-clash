@@ -249,13 +249,14 @@ impl Config {
         sanitize_tunnels_proxy(&mut config);
         let verge = Self::verge().await.latest_arc();
         let defaults = verge.routing_defaults.clone().unwrap_or_default();
-        super::network_routes::apply_network_rules(
+        let custom_group_names = super::network_routes::apply_network_rules(
             &mut config,
             verge.network_rules.as_deref().unwrap_or_default(),
             profiles.current.as_deref(),
             &verge.application_links,
             &defaults,
             &verge.app_region_overrides,
+            verge.custom_smart_groups.as_deref().unwrap_or_default(),
         )
         .await;
         // Apply only to generated core config so the saved choice survives the next launch.
@@ -266,6 +267,7 @@ impl Config {
         Self::runtime().await.edit_draft(|d| {
             *d = IRuntime {
                 config: Some(config),
+                custom_group_names,
                 dns_override: Some(dns_override),
                 exists_keys,
                 chain_logs: logs,

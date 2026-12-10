@@ -158,6 +158,7 @@ export const commands = {
       | { kind: 'proxy'; value: string }
       | { kind: 'adapter'; value: string }
       | { kind: 'smart'; value: SmartRoute_Deserialize }
+      | { kind: 'customGroup'; value: string }
       | null,
     fallbacks: NetworkTarget_Deserialize[] | null,
   ) =>
@@ -199,6 +200,20 @@ export const commands = {
       profile,
       groupName,
       proxyName,
+    }),
+  startNodeProbe: (
+    request: NodeProbeRequest,
+    onEvent: Channel<NodeProbeEvent>,
+  ) => __TAURI_INVOKE<number>('start_node_probe', { request, onEvent }),
+  cancelNodeProbe: (runId: number) =>
+    __TAURI_INVOKE<null>('cancel_node_probe', { runId }),
+  saveCustomSmartGroup: (group: CustomSmartGroup_Deserialize) =>
+    __TAURI_INVOKE<NetworkRoutesView_Serialize>('save_custom_smart_group', {
+      group,
+    }),
+  deleteCustomSmartGroup: (id: string) =>
+    __TAURI_INVOKE<NetworkRoutesView_Serialize>('delete_custom_smart_group', {
+      id,
     }),
   setAppRegionOverride: (
     path: string,
@@ -368,6 +383,30 @@ export type CoreUpgradeReport = {
   upgraded: boolean
 }
 
+export type CustomGroupStrategy = 'urlTest' | 'fallback'
+
+export type CustomSmartGroup =
+  | CustomSmartGroup_Serialize
+  | CustomSmartGroup_Deserialize
+
+export type CustomSmartGroup_Deserialize = {
+  id: string
+  name: string
+  strategy: CustomGroupStrategy
+  probe: SmartProbe
+  customProbeUrl?: string | null
+  proxies: string[]
+}
+
+export type CustomSmartGroup_Serialize = {
+  id: string
+  name: string
+  strategy: CustomGroupStrategy
+  probe: SmartProbe
+  customProbeUrl?: string | null
+  proxies: string[]
+}
+
 export type DelayHistory = {
   time: string
   delay: number
@@ -467,6 +506,7 @@ export type IVerge_Deserialize = {
   tun_tray_icon?: boolean | null
   enable_tun_mode?: boolean | null
   network_rules?: NetworkRule_Deserialize[] | null
+  custom_smart_groups?: CustomSmartGroup_Deserialize[] | null
   application_links?: { [key in string]: string | null }
   routing_defaults?: RoutingDefaults | null
   app_region_overrides?: { [key in string]: AppRegionClass }
@@ -561,6 +601,7 @@ export type IVerge_Serialize = {
   tun_tray_icon: boolean | null
   enable_tun_mode: boolean | null
   network_rules?: NetworkRule_Serialize[] | null
+  custom_smart_groups?: CustomSmartGroup_Serialize[] | null
   application_links?: { [key in string]: string | null }
   routing_defaults?: RoutingDefaults | null
   app_region_overrides?: { [key in string]: AppRegionClass }
@@ -714,6 +755,8 @@ export type NetworkRoutesView_Deserialize = {
   application_links: { [key in string]: string | null }
   adapters: RouteAdapter[]
   smart_candidates: SmartCandidate[]
+  custom_smart_groups: CustomSmartGroup_Deserialize[]
+  custom_group_names: { [key in string]: string }
   routing_defaults: RoutingDefaults
   app_region_overrides: { [key in string]: AppRegionClass }
   presets: RoutingPresetsSnapshot
@@ -729,6 +772,8 @@ export type NetworkRoutesView_Serialize = {
   application_links: { [key in string]: string | null }
   adapters: RouteAdapter[]
   smart_candidates: SmartCandidate[]
+  custom_smart_groups: CustomSmartGroup_Serialize[]
+  custom_group_names: { [key in string]: string }
   routing_defaults: RoutingDefaults
   app_region_overrides: { [key in string]: AppRegionClass }
   presets: RoutingPresetsSnapshot
@@ -785,6 +830,7 @@ export type NetworkTarget_Deserialize =
   | { kind: 'proxy'; value: string }
   | { kind: 'adapter'; value: string }
   | { kind: 'smart'; value: SmartRoute_Deserialize }
+  | { kind: 'customGroup'; value: string }
 
 export type NetworkTarget_Serialize =
   | ({ kind: 'direct' } & { value?: never })
@@ -792,6 +838,29 @@ export type NetworkTarget_Serialize =
   | { kind: 'proxy'; value: string }
   | { kind: 'adapter'; value: string }
   | { kind: 'smart'; value: SmartRoute_Serialize }
+  | { kind: 'customGroup'; value: string }
+
+export type NodeProbeEvent =
+  | { type: 'started'; runId: number; totalNodes: number }
+  | {
+      type: 'nodeResult'
+      runId: number
+      nodeName: string
+      region: string | null
+      results: ProbeTargetResult[]
+      allPassed: boolean
+      avgLatencyMs: number | null
+    }
+  | { type: 'finished'; runId: number; completed: number; cancelled: boolean }
+  | { type: 'error'; runId: number; message: string }
+
+export type NodeProbeRequest = {
+  targets: ProbeTarget[]
+  regionFilter: string | null
+  nodeNames: string[] | null
+  concurrency: number | null
+  timeoutMs: number | null
+}
 
 export type NoticeStatus =
   | 'info'
@@ -939,6 +1008,19 @@ export type PrfOption_Serialize = {
 export type PrfSelected = {
   name?: string | null
   now?: string | null
+}
+
+export type ProbeTarget =
+  | { kind: 'builtin'; value: string }
+  | { kind: 'url'; value: string }
+
+export type ProbeTargetResult = {
+  target: ProbeTarget
+  passed: boolean
+  region: string | null
+  latencyMs: number | null
+  httpStatus: number | null
+  detail: string | null
 }
 
 export type ProfileCreate = ProfileCreate_Serialize | ProfileCreate_Deserialize

@@ -47,6 +47,8 @@ import { classifyDelay, DEFAULT_DELAY_TIMEOUT } from '@/utils/delay'
 
 import {
   DEFAULT_ROUTING_DEFAULTS,
+  isCustomSmartGroupName,
+  isSmartGroupName,
   localizeSmartGroupName,
   matchingCandidates,
 } from './route-options'
@@ -77,6 +79,7 @@ export interface MainExitSwitcherProps {
   variant: 'popover' | 'tray'
   onClose?: () => void
   onOpenAllProxies?: () => void
+  onManageCustomGroups?: () => void
 }
 
 function findGroupSafe(
@@ -169,7 +172,7 @@ export function resolveMainExitView(
   const manualMembers: InteractableProxyMember[] = []
 
   for (const ref of activeGroup.members) {
-    if (ref.kind === 'group' && ref.name.startsWith('Smart · ')) {
+    if (ref.kind === 'group' && isSmartGroupName(ref.name)) {
       if (!isGlobalMode) {
         const childGroup = proxyView.groups.find(
           (group) => group.name === ref.name,
@@ -190,15 +193,16 @@ export function resolveMainExitView(
   }
 
   const nowName = activeGroup.now || null
-  const displayNowName = nowName?.startsWith('Smart · ')
-    ? (localizeSmartGroupName(nowName) ?? '智能选线')
-    : nowName
+  const displayNowName =
+    nowName && isSmartGroupName(nowName)
+      ? (localizeSmartGroupName(nowName) ?? '智能选线')
+      : nowName
   const smartChildGroup =
-    !isGlobalMode && nowName?.startsWith('Smart · ')
+    !isGlobalMode && nowName && isSmartGroupName(nowName)
       ? proxyView.groups.find((group) => group.name === nowName)
       : undefined
   const isSmartActive =
-    !isGlobalMode && Boolean(nowName?.startsWith('Smart · '))
+    !isGlobalMode && Boolean(nowName && isSmartGroupName(nowName))
   const activeSmartName =
     isSmartActive && nowName
       ? (localizeSmartGroupName(nowName) ?? '智能选线')
@@ -285,7 +289,7 @@ function formatCachedDelay(
 
 function memberSecondaryLabel(member: InteractableProxyMember): string | null {
   if (member.kind !== 'group' || !member.group.now) return null
-  if (member.group.now.startsWith('Smart · ')) {
+  if (isSmartGroupName(member.group.now)) {
     return localizeSmartGroupName(member.group.now) ?? '智能选线'
   }
   return member.group.now
@@ -359,6 +363,7 @@ export function MainExitSwitcher({
   variant,
   onClose,
   onOpenAllProxies,
+  onManageCustomGroups,
 }: MainExitSwitcherProps) {
   const { proxyView } = useProxiesData()
   const { clashConfig } = useClashConfigData()
@@ -384,6 +389,21 @@ export function MainExitSwitcher({
   const state = useMemo(
     () => resolveMainExitView(proxyView, clashMode),
     [proxyView, clashMode],
+  )
+  const customOptions = state.smartOptions.filter(({ rawName }) =>
+    isCustomSmartGroupName(rawName),
+  )
+  const systemOptions = state.smartOptions.filter(
+    ({ rawName }) => !isCustomSmartGroupName(rawName),
+  )
+  const smartSections = [
+    { label: '我的组合', options: customOptions },
+    { label: '系统预设', options: systemOptions },
+  ]
+  const manageGroups = onManageCustomGroups && (
+    <Button size="small" onClick={onManageCustomGroups}>
+      管理组合
+    </Button>
   )
   const timeout = verge?.default_latency_timeout || DEFAULT_DELAY_TIMEOUT
   const activeGroupDelays = useGroupDelays(state.activeGroup?.name ?? null)
@@ -690,73 +710,88 @@ export function MainExitSwitcher({
                 overflowY: 'auto',
               }}
             >
-              {state.smartOptions.map((opt) => (
-                <Box
-                  key={opt.rawName}
-                  component="button"
-                  type="button"
-                  onClick={() => selectGroupMember(opt.rawName)}
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 0.5,
-                    minWidth: 0,
-                    px: 0.85,
-                    py: 0.55,
-                    borderRadius: '9px',
-                    border: '1px solid',
-                    borderColor: opt.active
-                      ? 'color-mix(in srgb, var(--primary-main) 44%, var(--hairline))'
-                      : 'var(--hairline)',
-                    background: opt.active
-                      ? 'color-mix(in srgb, var(--primary-main) 13%, var(--surface-subtle))'
-                      : 'var(--surface-subtle)',
-                    color: opt.active
-                      ? 'var(--primary-main)'
-                      : 'var(--text-primary)',
-                    font: 'inherit',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    transition:
-                      'background-color 140ms ease, border-color 140ms ease',
-                    '&:hover': {
-                      background: opt.active
-                        ? 'color-mix(in srgb, var(--primary-main) 18%, var(--surface-subtle))'
-                        : 'var(--surface-hover)',
-                    },
-                  }}
-                >
-                  <Typography
-                    sx={{
-                      fontSize: '0.72rem',
-                      fontWeight: opt.active ? 640 : 520,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                      minWidth: 0,
-                    }}
-                  >
-                    {opt.displayName}
-                  </Typography>
-                  {opt.active ? (
-                    <CheckRounded sx={{ fontSize: 13, flexShrink: 0 }} />
-                  ) : (
-                    <Typography
-                      component="span"
-                      sx={{
-                        fontSize: '0.64rem',
-                        color: 'var(--text-secondary)',
-                        fontVariantNumeric: 'tabular-nums',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {opt.candidateCount}
-                    </Typography>
-                  )}
-                </Box>
-              ))}
+              {smartSections.map(
+                ({ label, options }) =>
+                  options.length > 0 && (
+                    <Stack key={label} spacing={0.4}>
+                      {customOptions.length > 0 && (
+                        <Typography variant="caption" color="text.secondary">
+                          {label}
+                        </Typography>
+                      )}
+                      {options.map((opt) => (
+                        <Box
+                          key={opt.rawName}
+                          component="button"
+                          type="button"
+                          onClick={() => selectGroupMember(opt.rawName)}
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 0.5,
+                            minWidth: 0,
+                            px: 0.85,
+                            py: 0.55,
+                            borderRadius: '9px',
+                            border: '1px solid',
+                            borderColor: opt.active
+                              ? 'color-mix(in srgb, var(--primary-main) 44%, var(--hairline))'
+                              : 'var(--hairline)',
+                            background: opt.active
+                              ? 'color-mix(in srgb, var(--primary-main) 13%, var(--surface-subtle))'
+                              : 'var(--surface-subtle)',
+                            color: opt.active
+                              ? 'var(--primary-main)'
+                              : 'var(--text-primary)',
+                            font: 'inherit',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            transition:
+                              'background-color 140ms ease, border-color 140ms ease',
+                            '&:hover': {
+                              background: opt.active
+                                ? 'color-mix(in srgb, var(--primary-main) 18%, var(--surface-subtle))'
+                                : 'var(--surface-hover)',
+                            },
+                          }}
+                        >
+                          <Typography
+                            sx={{
+                              fontSize: '0.72rem',
+                              fontWeight: opt.active ? 640 : 520,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              minWidth: 0,
+                            }}
+                          >
+                            {opt.displayName}
+                          </Typography>
+                          {opt.active ? (
+                            <CheckRounded
+                              sx={{ fontSize: 13, flexShrink: 0 }}
+                            />
+                          ) : (
+                            <Typography
+                              component="span"
+                              sx={{
+                                fontSize: '0.64rem',
+                                color: 'var(--text-secondary)',
+                                fontVariantNumeric: 'tabular-nums',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {opt.candidateCount}
+                            </Typography>
+                          )}
+                        </Box>
+                      ))}
+                    </Stack>
+                  ),
+              )}
             </Box>
+            {manageGroups}
             <Typography
               sx={{
                 px: 0.45,
@@ -1074,104 +1109,120 @@ export function MainExitSwitcher({
                     overflowY: 'auto',
                   }}
                 >
-                  {state.smartOptions.map((opt) => (
-                    <Box
-                      key={opt.rawName}
-                      component="button"
-                      type="button"
-                      onClick={() => selectGroupMember(opt.rawName)}
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 1,
-                        width: '100%',
-                        px: 1.2,
-                        py: 0.85,
-                        borderRadius: '11px',
-                        border: '1px solid',
-                        borderColor: opt.active
-                          ? 'color-mix(in srgb, var(--primary-main) 44%, var(--hairline))'
-                          : 'var(--hairline)',
-                        background: opt.active
-                          ? 'color-mix(in srgb, var(--primary-main) 12%, var(--surface-subtle))'
-                          : 'var(--surface-subtle)',
-                        color: 'inherit',
-                        font: 'inherit',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        transition:
-                          'background-color 140ms ease, border-color 140ms ease',
-                        '&:hover': {
-                          background: opt.active
-                            ? 'color-mix(in srgb, var(--primary-main) 16%, var(--surface-subtle))'
-                            : 'var(--surface-hover)',
-                        },
-                      }}
-                    >
-                      <Box sx={{ minWidth: 0, flex: 1 }}>
-                        <Box
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: 0.75,
-                          }}
-                        >
-                          <Typography
-                            sx={{
-                              fontSize: '0.81rem',
-                              fontWeight: opt.active ? 630 : 540,
-                              color: opt.active
-                                ? 'var(--primary-main)'
-                                : 'var(--text-primary)',
-                            }}
-                          >
-                            {opt.displayName}
-                          </Typography>
-                          <Typography
-                            component="span"
-                            sx={{
-                              px: 0.65,
-                              py: 0.05,
-                              borderRadius: '999px',
-                              background: 'var(--surface-panel)',
-                              border: '1px solid var(--hairline)',
-                              fontSize: '0.67rem',
-                              fontVariantNumeric: 'tabular-nums',
-                              color: 'var(--text-secondary)',
-                            }}
-                          >
-                            {opt.candidateCount} 条
-                          </Typography>
-                        </Box>
-                        <Typography
-                          sx={{
-                            mt: 0.18,
-                            fontSize: '0.71rem',
-                            color: 'var(--text-secondary)',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {opt.currentNode
-                            ? `当前：${opt.currentNode}`
-                            : '自动测速匹配'}
-                        </Typography>
-                      </Box>
+                  {smartSections.map(
+                    ({ label, options }) =>
+                      options.length > 0 && (
+                        <Stack key={label} spacing={0.4}>
+                          {customOptions.length > 0 && (
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                            >
+                              {label}
+                            </Typography>
+                          )}
+                          {options.map((opt) => (
+                            <Box
+                              key={opt.rawName}
+                              component="button"
+                              type="button"
+                              onClick={() => selectGroupMember(opt.rawName)}
+                              sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 1,
+                                width: '100%',
+                                px: 1.2,
+                                py: 0.85,
+                                borderRadius: '11px',
+                                border: '1px solid',
+                                borderColor: opt.active
+                                  ? 'color-mix(in srgb, var(--primary-main) 44%, var(--hairline))'
+                                  : 'var(--hairline)',
+                                background: opt.active
+                                  ? 'color-mix(in srgb, var(--primary-main) 12%, var(--surface-subtle))'
+                                  : 'var(--surface-subtle)',
+                                color: 'inherit',
+                                font: 'inherit',
+                                textAlign: 'left',
+                                cursor: 'pointer',
+                                transition:
+                                  'background-color 140ms ease, border-color 140ms ease',
+                                '&:hover': {
+                                  background: opt.active
+                                    ? 'color-mix(in srgb, var(--primary-main) 16%, var(--surface-subtle))'
+                                    : 'var(--surface-hover)',
+                                },
+                              }}
+                            >
+                              <Box sx={{ minWidth: 0, flex: 1 }}>
+                                <Box
+                                  sx={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 0.75,
+                                  }}
+                                >
+                                  <Typography
+                                    sx={{
+                                      fontSize: '0.81rem',
+                                      fontWeight: opt.active ? 630 : 540,
+                                      color: opt.active
+                                        ? 'var(--primary-main)'
+                                        : 'var(--text-primary)',
+                                    }}
+                                  >
+                                    {opt.displayName}
+                                  </Typography>
+                                  <Typography
+                                    component="span"
+                                    sx={{
+                                      px: 0.65,
+                                      py: 0.05,
+                                      borderRadius: '999px',
+                                      background: 'var(--surface-panel)',
+                                      border: '1px solid var(--hairline)',
+                                      fontSize: '0.67rem',
+                                      fontVariantNumeric: 'tabular-nums',
+                                      color: 'var(--text-secondary)',
+                                    }}
+                                  >
+                                    {opt.candidateCount} 条
+                                  </Typography>
+                                </Box>
+                                <Typography
+                                  sx={{
+                                    mt: 0.18,
+                                    fontSize: '0.71rem',
+                                    color: 'var(--text-secondary)',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {opt.currentNode
+                                    ? `当前：${opt.currentNode}`
+                                    : '自动测速匹配'}
+                                </Typography>
+                              </Box>
 
-                      {opt.active && (
-                        <CheckRounded
-                          sx={{
-                            fontSize: 16,
-                            color: 'var(--primary-main)',
-                            flexShrink: 0,
-                          }}
-                        />
-                      )}
-                    </Box>
-                  ))}
+                              {opt.active && (
+                                <CheckRounded
+                                  sx={{
+                                    fontSize: 16,
+                                    color: 'var(--primary-main)',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                              )}
+                            </Box>
+                          ))}
+                        </Stack>
+                      ),
+                  )}
                 </Box>
+                {manageGroups}
 
                 {current?.uid && state.activeGroup.type === 'Selector' && (
                   <Box

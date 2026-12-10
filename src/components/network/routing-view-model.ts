@@ -19,6 +19,7 @@ import {
   isRouteRunning,
   type RouteRow,
 } from './network-route-rows'
+import { isCustomSmartGroupName } from './route-options'
 import {
   type ApplicationPolicy,
   applicationPolicy,
@@ -254,7 +255,7 @@ function resolveSitePresetTarget(
 
 function targetPolicy(target: NetworkTarget | null): ApplicationPolicy {
   if (!target) return 'subscription'
-  if (target.kind === 'smart') return 'smart'
+  if (target.kind === 'smart' || target.kind === 'customGroup') return 'smart'
   if (target.kind === 'direct') return 'direct'
   if (target.kind === 'subscription') return 'subscription'
   return 'custom'
@@ -725,6 +726,7 @@ function isHkChainLine(
   if (line.startsWith('Smart · ')) {
     return line.endsWith(' · HK only')
   }
+  if (isCustomSmartGroupName(line)) return false
   if (HK_EXCLUDE_PATTERN.test(line)) return false
   return HK_NODE_PATTERN.test(line)
 }

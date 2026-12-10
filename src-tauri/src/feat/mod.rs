@@ -8,6 +8,7 @@ mod executor;
 mod icon;
 mod listener;
 pub(crate) mod network_routes;
+pub(crate) mod node_probe;
 mod profile;
 mod proxy;
 mod tun;

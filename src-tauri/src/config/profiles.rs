@@ -1,6 +1,9 @@
 use super::{
     PrfOption,
+    network_routes::{NetworkSelector, NetworkTarget},
     prfitem::{PrfItem, PrfSelected, normalize_profile_home_url},
+    runtime::IRuntime,
+    smart_routes::first_manual_group_member,
 };
 use crate::core::notify::{Refresh, announce};
 use crate::utils::retry::{RetryError, RetryPolicy, retry, retry_with_state};
@@ -900,9 +903,37 @@ impl FirstPassSignal {
     }
 }
 
+fn restore_custom_group_selections(
+    selected: &mut Vec<PrfSelected>,
+    profile_uid: &str,
+    rules: &[super::network_routes::NetworkRule],
+    runtime: &IRuntime,
+) {
+    let Some(config) = &runtime.config else { return };
+    for rule in rules {
+        if let (NetworkSelector::Group { profile, name }, NetworkTarget::CustomGroup(id)) =
+            (&rule.selector, &rule.target)
+            && profile == profile_uid
+        {
+            let now = runtime
+                .custom_group_names
+                .get(id)
+                .cloned()
+                .or_else(|| first_manual_group_member(None, config, name));
+            selected.retain(|entry| entry.name.as_deref() != Some(name));
+            if let Some(now) = now {
+                selected.push(PrfSelected {
+                    name: Some(name.as_str().into()),
+                    now: Some(now.into()),
+                });
+            }
+        }
+    }
+}
+
 async fn activate_selected_nodes_worker(
     profile_uid: String,
-    selected: Vec<PrfSelected>,
+    original: Vec<PrfSelected>,
     generation: u64,
     repair: SelectionRepair,
     mut first_pass_done: FirstPassSignal,
@@ -912,6 +943,15 @@ async fn activate_selected_nodes_worker(
         return Ok(());
     }
 
+    let mut selected = original.clone();
+    let verge = Config::verge().await.data_arc();
+    let runtime = Config::runtime().await.data_arc();
+    restore_custom_group_selections(
+        &mut selected,
+        &profile_uid,
+        verge.network_rules.as_deref().unwrap_or_default(),
+        &runtime,
+    );
     let needs_confirmation = selected_nodes_need_confirmation(&selected, &first_snapshot);
     let immediate_plan = reconcile_selected_nodes(&selected, None, &first_snapshot);
     logging!(
@@ -970,14 +1010,14 @@ async fn activate_selected_nodes_worker(
         return Ok(());
     }
 
-    if plan.repaired_count > 0 && is_activation_current(generation) {
+    if (plan.repaired_count > 0 || plan.selected != original) && is_activation_current(generation) {
         logging!(
             info,
             Type::Config,
             "repairing {} invalid selected node record(s) for profile {profile_uid}",
             plan.repaired_count
         );
-        persist_reconciled_selected(&profile_uid, &selected, plan.selected, generation).await?;
+        persist_reconciled_selected(&profile_uid, &original, plan.selected, generation).await?;
     }
 
     Ok(())
@@ -1041,7 +1081,10 @@ fn activate_selected_nodes_with(repair: SelectionRepair) -> tokio::sync::oneshot
                 .clone()
                 .unwrap_or_default();
 
-            if selected.is_empty() {
+            let has_custom_selection = Config::verge().await.data_arc().network_rules.iter()
+                .flatten().any(|rule| matches!((&rule.selector, &rule.target),
+                    (NetworkSelector::Group { profile, .. }, NetworkTarget::CustomGroup(_)) if profile == current.as_str()));
+            if selected.is_empty() && !has_custom_selection {
                 if is_activation_current(generation) {
                     announce(Refresh::Clash);
                 }

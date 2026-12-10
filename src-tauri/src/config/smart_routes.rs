@@ -20,6 +20,25 @@ pub enum SmartProbe {
     Website,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CustomGroupStrategy {
+    UrlTest,
+    Fallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CustomSmartGroup {
+    pub id: String,
+    pub name: String,
+    pub strategy: CustomGroupStrategy,
+    pub probe: SmartProbe,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_probe_url: Option<String>,
+    pub proxies: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SmartRoute {
@@ -39,8 +58,8 @@ pub(crate) struct ResolvedSmartRoute {
 
 #[derive(Debug, Serialize, specta::Type)]
 pub(crate) struct SmartCandidate {
-    name: String,
-    region: Option<String>,
+    pub(crate) name: String,
+    pub(crate) region: Option<String>,
     ai: bool,
 }
 
@@ -300,7 +319,51 @@ fn region_display_zh(code: &str) -> Cow<'static, str> {
     }
 }
 
+pub(crate) fn custom_group_mihomo_name(group: &CustomSmartGroup) -> String {
+    format!("Custom · {}", group.name)
+}
+
+pub(crate) fn parse_custom_group_name(name: &str) -> Option<&str> {
+    name.strip_prefix("Custom · ").filter(|name| !name.is_empty())
+}
+
+pub(crate) fn is_smart_group_member(name: &str) -> bool {
+    parse_custom_group_name(name).is_some() || name.starts_with("Smart · ") || parse_smart_group_name(name).is_some()
+}
+
+pub(crate) fn first_manual_group_member(
+    live_members: Option<&[String]>,
+    runtime_config: &serde_yaml_ng::Mapping,
+    group_name: &str,
+) -> Option<String> {
+    if let Some(members) = live_members
+        && let Some(member) = members.iter().find(|member| !is_smart_group_member(member))
+    {
+        return Some(member.clone());
+    }
+    runtime_config
+        .get("proxy-groups")
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .and_then(|groups| {
+            groups
+                .iter()
+                .find(|group| group.get("name").and_then(serde_yaml_ng::Value::as_str) == Some(group_name))
+        })
+        .and_then(|group| group.get("proxies"))
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .and_then(|proxies| {
+            proxies
+                .iter()
+                .filter_map(serde_yaml_ng::Value::as_str)
+                .find(|member| !is_smart_group_member(member))
+                .map(str::to_owned)
+        })
+}
+
 pub(crate) fn smart_group_display_label(name: &str) -> Option<String> {
+    if let Some(name) = parse_custom_group_name(name) {
+        return Some(format!("★ {name}"));
+    }
     let route = parse_smart_group_name(name)?;
     let prefix = match route.probe {
         SmartProbe::Web | SmartProbe::Website => "智能",
@@ -328,25 +391,42 @@ fn build_smart_group(
         return "REJECT".to_owned();
     };
     let name = reserve_proxy_name(names, smart_group_name(policy));
-    let is_ai_probe = matches!(
+    generated.push(build_test_group(
+        &name,
+        pool,
+        url,
         policy.probe,
-        SmartProbe::Chatgpt | SmartProbe::Claude | SmartProbe::Gemini
-    );
+        CustomGroupStrategy::UrlTest,
+    ));
+    name
+}
+
+fn build_test_group(
+    name: &str,
+    pool: Vec<Value>,
+    url: String,
+    probe: SmartProbe,
+    strategy: CustomGroupStrategy,
+) -> Value {
+    let is_ai_probe = matches!(probe, SmartProbe::Chatgpt | SmartProbe::Claude | SmartProbe::Gemini);
     // Keep AI sessions sticky across minor latency jitter to avoid mid-stream IP hops.
     let (interval, tolerance) = if is_ai_probe { (600, 80) } else { (300, 50) };
-    generated.push(Value::Mapping(Mapping::from_iter([
-        ("name".into(), name.as_str().into()),
-        ("type".into(), "url-test".into()),
+    let url_test = strategy == CustomGroupStrategy::UrlTest;
+    let mut group = Mapping::from_iter([
+        ("name".into(), name.into()),
+        ("type".into(), if url_test { "url-test" } else { "fallback" }.into()),
         ("proxies".into(), Value::Sequence(pool)),
         ("url".into(), url.into()),
-        ("interval".into(), interval.into()),
-        ("tolerance".into(), tolerance.into()),
+        ("interval".into(), if url_test { interval } else { 300 }.into()),
         ("timeout".into(), 5000.into()),
         ("expected-status".into(), "200-399".into()),
         ("lazy".into(), true.into()),
         ("hidden".into(), true.into()),
-    ])));
-    name
+    ]);
+    if url_test {
+        group.insert("tolerance".into(), tolerance.into());
+    }
+    Value::Mapping(group)
 }
 
 fn find_select_group<'a>(config: &'a mut Mapping, name: &str) -> Option<&'a mut Value> {
@@ -401,6 +481,8 @@ pub(crate) fn expand_tagged<T>(
     items: impl IntoIterator<Item = (T, NetworkRule)>,
     profile: Option<&str>,
     fallback_enabled: bool,
+    custom_groups: &[CustomSmartGroup],
+    custom_names: &mut HashMap<String, String>,
 ) -> Vec<(T, NetworkRule, bool)> {
     let nodes = candidates(config);
     let mut names: HashSet<_> = ["proxies", "proxy-groups"]
@@ -425,7 +507,8 @@ pub(crate) fn expand_tagged<T>(
             .push(smart_group);
     };
 
-    if let Some(primary) = primary_select_group_name(config) {
+    let primary = primary_select_group_name(config);
+    if let Some(primary) = &primary {
         let dummy_selector = NetworkSelector::Group {
             profile: String::new(),
             name: primary.clone(),
@@ -444,11 +527,63 @@ pub(crate) fn expand_tagged<T>(
                 .entry((policy.probe, policy.region.clone(), url.clone()))
                 .or_insert_with(|| build_smart_group(&nodes, &policy, url, &mut names, &mut generated))
                 .clone();
-            queue_group_prepend(&primary, group);
+            queue_group_prepend(primary, group);
         }
     }
 
+    let available: HashSet<_> = nodes.iter().map(|node| node.name.as_str()).collect();
+    for group in custom_groups {
+        let mut seen = HashSet::new();
+        let pool: Vec<Value> = group
+            .proxies
+            .iter()
+            .map(String::as_str)
+            .filter(|name| available.contains(name) && seen.insert(*name))
+            .map(Value::from)
+            .collect();
+        if pool.is_empty() {
+            continue;
+        }
+        let name = reserve_proxy_name(&mut names, custom_group_mihomo_name(group));
+        let url = group
+            .custom_probe_url
+            .as_deref()
+            .and_then(|url| reqwest::Url::parse(url).ok())
+            .filter(|url| matches!(url.scheme(), "https" | "http") && url.host().is_some())
+            .map(String::from)
+            .unwrap_or_else(|| {
+                let probe = if group.probe == SmartProbe::Website {
+                    SmartProbe::Web
+                } else {
+                    group.probe
+                };
+                SmartRoute {
+                    region: "any".into(),
+                    probe,
+                    allow_fallback: false,
+                }
+                .url(&NetworkSelector::Application(String::new()))
+                .unwrap_or_default()
+            });
+        generated.push(build_test_group(&name, pool, url, group.probe, group.strategy));
+        if let Some(primary) = &primary {
+            queue_group_prepend(primary, name.clone());
+        }
+        custom_names.insert(group.id.clone(), name);
+    }
+
     for (tag, rule) in items {
+        if let (NetworkSelector::Group { profile: owner, name }, NetworkTarget::CustomGroup(id)) =
+            (&rule.selector, &rule.target)
+        {
+            if profile == Some(owner.as_str())
+                && primary.as_ref() != Some(name)
+                && let Some(group) = custom_names.get(id)
+            {
+                queue_group_prepend(name, group.clone());
+            }
+            continue;
+        }
         let NetworkTarget::Smart(policy) = &rule.target else {
             output.push((tag, rule, false));
             continue;
@@ -517,6 +652,8 @@ pub(crate) fn expand(
         rules.iter().cloned().map(|rule| ((), rule)),
         profile,
         fallback_enabled,
+        &[],
+        &mut HashMap::new(),
     )
     .into_iter()
     .map(|(_, rule, _)| rule)
@@ -618,6 +755,41 @@ proxy-groups:
         let pos_smart_all = main_proxies.iter().position(|n| *n == "Smart · Web · All").unwrap();
         assert!(pos_smart_all < pos_auto && pos_auto < pos_us);
         assert_eq!(groups[0].get("include-all"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn custom_groups_compile_in_order_and_skip_missing_pools() {
+        let mut yaml: Mapping = serde_yaml_ng::from_str(
+            "proxies: [{name: US-01, type: ss}, {name: JP-02, type: ss}]\nproxy-groups: [{name: Main, type: select, proxies: [US-01, JP-02]}]",
+        ).unwrap();
+        let groups: Vec<CustomSmartGroup> = serde_yaml_ng::from_str(
+            "- {id: ai, name: AI, strategy: urlTest, probe: gemini, proxies: [US-01]}\n- {id: web, name: Web, strategy: fallback, probe: web, proxies: [JP-02, missing, US-01]}\n- {id: empty, name: Empty, strategy: urlTest, probe: web, proxies: [missing]}",
+        ).unwrap();
+        let mut names = HashMap::new();
+        expand_tagged(
+            &mut yaml,
+            Vec::<((), NetworkRule)>::new(),
+            None,
+            true,
+            &groups,
+            &mut names,
+        );
+        assert_eq!(names["ai"], "Custom · AI");
+        assert_eq!(parse_custom_group_name(&names["ai"]), Some("AI"));
+        assert!(!names.contains_key("empty"));
+        let groups = yaml.get("proxy-groups").unwrap().as_sequence().unwrap();
+        let ai = groups.iter().find(|group| group["name"] == "Custom · AI").unwrap();
+        assert_eq!(ai["interval"], 600);
+        assert_eq!(ai["tolerance"], 80);
+        let web = groups.iter().find(|group| group["name"] == "Custom · Web").unwrap();
+        assert_eq!(web["type"], "fallback");
+        assert_eq!(web["interval"], 300);
+        assert_eq!(web["proxies"], Value::Sequence(vec!["JP-02".into(), "US-01".into()]));
+        let members = groups[0]["proxies"].as_sequence().unwrap();
+        assert_eq!(
+            &members[members.len() - 4..],
+            &["Custom · AI", "Custom · Web", "US-01", "JP-02"].map(Value::from)
+        );
     }
 
     #[test]

@@ -180,6 +180,7 @@ impl CoreManager {
         Config::runtime().await.edit_draft(|d| {
             *d = IRuntime {
                 config: Some(clash_config.to_owned()),
+                custom_group_names: Default::default(),
                 dns_override: None,
                 exists_keys: HashSet::new(),
                 chain_logs: Default::default(),

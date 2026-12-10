@@ -215,3 +215,61 @@ describe('resolveMainExitTab', () => {
     ).toBe('smart')
   })
 })
+
+it('resolves a selected custom smart group to its current exit node', () => {
+  const member = { kind: 'node', name: 'US-1', recordId: '1' } as const
+  const capabilities = {
+    udp: false,
+    xudp: false,
+    tfo: false,
+    mptcp: false,
+    smux: false,
+  }
+  const view = {
+    schemaVersion: 1,
+    orderSource: 'runtime',
+    providerState: 'ready',
+    global: null,
+    direct: null,
+    providers: [],
+    groups: [
+      {
+        ...capabilities,
+        history: [],
+        name: 'Main',
+        type: 'Selector',
+        hidden: false,
+        now: 'Custom · Gemini',
+        members: [{ kind: 'group', name: 'Custom · Gemini' }, member],
+      },
+      {
+        ...capabilities,
+        history: [],
+        name: 'Custom · Gemini',
+        type: 'Fallback',
+        hidden: true,
+        now: 'US-1',
+        members: [member],
+      },
+    ],
+    records: {
+      '1': {
+        ...capabilities,
+        history: [],
+        type: 'Shadowsocks',
+        name: 'US-1',
+        recordId: '1',
+        source: { kind: 'core', proxyName: 'US-1' },
+      },
+    },
+    standalone: [],
+  } satisfies Parameters<typeof resolveMainExitView>[0]
+  const state = resolveMainExitView(view, 'rule')
+  expect(state.isSmartActive).toBe(true)
+  expect(state.activeSmartName).toBe('★ Gemini')
+  expect(state.resolvedExitNode).toBe('US-1')
+  expect(state.smartOptions[0]).toMatchObject({
+    rawName: 'Custom · Gemini',
+    active: true,
+  })
+})

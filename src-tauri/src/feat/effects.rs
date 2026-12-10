@@ -130,6 +130,7 @@ verge_registry! {
     network_rules => NoEffect;
     application_links => NoEffect;
     routing_defaults => [ClashConfig];
+    custom_smart_groups => [ClashConfig];
     app_region_overrides => NoEffect;
 }
 
@@ -177,7 +178,7 @@ mod tests {
     fn representative_verge_patches_map_to_frozen_effects() {
         assert_eq!(verge_effects(&IVerge::default()), Effects::new());
 
-        let cases: [(IVerge, &[Effect]); 11] = [
+        let cases: [(IVerge, &[Effect]); 12] = [
             (
                 verge_patch(|p| p.verge_mixed_port = Some(27899)),
                 &[Effect::RestartCore],
@@ -218,6 +219,10 @@ mod tests {
             (verge_patch(|p| p.theme_mode = Some("dark".into())), &[]),
             (
                 verge_patch(|p| p.routing_defaults = Some(crate::config::RoutingDefaults::default())),
+                &[Effect::ClashConfig],
+            ),
+            (
+                verge_patch(|p| p.custom_smart_groups = Some(Vec::new())),
                 &[Effect::ClashConfig],
             ),
             (

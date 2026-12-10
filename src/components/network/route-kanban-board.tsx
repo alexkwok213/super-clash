@@ -32,10 +32,12 @@ import type {
 } from '@/services/bindings'
 
 import { ApplicationIcon } from './application-icon'
+import { CustomGroupChoices } from './custom-group-choices'
 import { isRouteRunning } from './network-route-rows'
 import { LineLatency } from './route-line'
 import {
   type ApplicationPolicy,
+  compactCustomGroupLabel,
   compactProxyLabel,
   compactSmartLabel,
   defaultSmartRouteFor,
@@ -112,6 +114,7 @@ export interface RouteKanbanBoardProps {
   onSelectTarget: (row: EnrichedRouteRow, target: NetworkTarget | null) => void
   onRestorePreset?: (row: EnrichedRouteRow) => void
   onOpenAdvanced?: (row: EnrichedRouteRow) => void
+  onOpenWorkbench: () => void
   onSelectRow?: (row: EnrichedRouteRow) => void
 }
 
@@ -134,6 +137,13 @@ function getCardChipLabel(
     case 'subscription':
       return '跟随订阅'
     case 'smart': {
+      if (row.effectiveTarget?.kind === 'customGroup') {
+        const id = row.effectiveTarget.value
+        return compactCustomGroupLabel(
+          options.customGroups?.find((group) => group.id === id)?.name ??
+            '我的组合',
+        )
+      }
       const route =
         row.effectiveTarget?.kind === 'smart'
           ? row.effectiveTarget.value
@@ -152,7 +162,10 @@ function getCardChipLabel(
       if (row.effectiveTarget?.kind === 'proxy') {
         return compactProxyLabel(row.effectiveTarget.value, 11)
       }
-      return compactProxyLabel(summarizeRowPolicy(row, options.adapters), 11)
+      return compactProxyLabel(
+        summarizeRowPolicy(row, options.adapters, options.customGroups),
+        11,
+      )
     }
   }
 }
@@ -193,7 +206,11 @@ function KanbanCardContent({
   const regionBadge = regionClassBadgeLabel(row.regionClass)
   const chipLabel = getCardChipLabel(row, isApp, defaults, options)
   const configurable = isRowConfigurable(row)
-  const policyTitle = summarizeRowPolicy(row, options.adapters)
+  const policyTitle = summarizeRowPolicy(
+    row,
+    options.adapters,
+    options.customGroups,
+  )
   const chipElRef = useRef<HTMLButtonElement | null>(null)
 
   const setChipRef = useCallback(
@@ -508,6 +525,7 @@ export function RouteKanbanBoard({
   onSelectTarget,
   onRestorePreset,
   onOpenAdvanced,
+  onOpenWorkbench,
   onSelectRow,
 }: RouteKanbanBoardProps) {
   const [popover, setPopover] = useState<BoardPopover | null>(null)
@@ -909,6 +927,18 @@ export function RouteKanbanBoard({
       >
         {popover?.kind === 'smart' && popoverRow && activeSmart && (
           <>
+            <CustomGroupChoices
+              options={options}
+              selectedId={
+                popoverRow.effectiveTarget?.kind === 'customGroup'
+                  ? popoverRow.effectiveTarget.value
+                  : undefined
+              }
+              onSelect={(id) => {
+                setPopover(null)
+                onSelectTarget(popoverRow, { kind: 'customGroup', value: id })
+              }}
+            />
             {popoverRow.resolvedFallbackNote && (
               <div className="route-policy-strip-popover__note">
                 {popoverRow.resolvedFallbackNote}
@@ -1012,6 +1042,18 @@ export function RouteKanbanBoard({
                 : '当前地区与用途下暂无可用线路'}
             </div>
 
+            <div className="route-policy-strip-popover__footer">
+              <button
+                type="button"
+                className="route-policy-strip-popover__footer-btn"
+                onClick={() => {
+                  setPopover(null)
+                  onOpenWorkbench()
+                }}
+              >
+                + 创建组合 / 测速筛选
+              </button>
+            </div>
             {showRestoreInPopover && (
               <div className="route-policy-strip-popover__footer">
                 <button
@@ -1188,6 +1230,18 @@ export function RouteKanbanBoard({
                 <span className="route-policy-strip-popover__item-name">
                   <span>自选节点或代理组…</span>
                 </span>
+              </button>
+            </div>
+            <div className="route-policy-strip-popover__footer">
+              <button
+                type="button"
+                className="route-policy-strip-popover__footer-btn"
+                onClick={() => {
+                  setPopover(null)
+                  onOpenWorkbench()
+                }}
+              >
+                + 创建组合 / 测速筛选
               </button>
             </div>
             {showRestoreInPopover && (

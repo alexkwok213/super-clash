@@ -133,6 +133,8 @@ pub struct IVerge {
 
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) network_rules: Option<Vec<super::network_routes::NetworkRule>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) custom_smart_groups: Option<Vec<super::smart_routes::CustomSmartGroup>>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) application_links: crate::utils::application_inventory::ApplicationLinks,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -587,6 +589,7 @@ impl IVerge {
         patch!(home_cards);
         patch!(enable_external_controller);
         patch!(routing_defaults);
+        patch!(custom_smart_groups);
     }
 
     pub fn get_log_level(&self) -> LevelFilter {
@@ -611,6 +614,28 @@ impl IVerge {
 mod tests {
     use super::*;
     use crate::config::smart_routes::SmartProbe;
+
+    #[test]
+    fn custom_smart_groups_round_trip_and_are_optional() -> Result<()> {
+        let legacy: IVerge = serde_yaml_ng::from_str("enable_tun_mode: false")?;
+        assert!(legacy.custom_smart_groups.is_none());
+        let source = r#"
+custom_smart_groups:
+  - id: selected
+    name: My exits
+    strategy: fallback
+    probe: website
+    customProbeUrl: https://example.org/
+    proxies: [JP-1, US-1]
+"#;
+        let saved: IVerge = serde_yaml_ng::from_str(source)?;
+        let restored: IVerge = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&saved)?)?;
+        assert_eq!(restored.custom_smart_groups, saved.custom_smart_groups);
+        let mut legacy = legacy;
+        legacy.patch_config(&saved);
+        assert_eq!(legacy.custom_smart_groups, saved.custom_smart_groups);
+        Ok(())
+    }
 
     #[test]
     fn routing_defaults_defaults_serde_and_patch_compatibility() {

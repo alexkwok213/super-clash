@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  applicationPolicy,
+  compactCustomGroupLabel,
   compactProxyLabel,
   compactSmartLabel,
   DEFAULT_ROUTING_DEFAULTS,
@@ -261,5 +263,18 @@ describe('compactProxyLabel', () => {
     expect(compactProxyLabel('🇺🇸 美国洛杉矶 CN2 GIA 01', 8)).toBe(
       '🇺🇸 美国洛杉矶…',
     )
+  })
+})
+
+describe('custom smart groups', () => {
+  it('shows custom targets under smart routing with a compact label', () => {
+    expect(
+      applicationPolicy({
+        selector: { kind: 'website', value: 'example.com' },
+        target: { kind: 'customGroup', value: 'stable-id' },
+      }),
+    ).toBe('smart')
+    expect(compactCustomGroupLabel('日本电视优选线路')).toBe('★ 日本电视…')
+    expect(localizeSmartGroupName('Custom · 日本优选')).toBe('★ 日本优选')
   })
 })

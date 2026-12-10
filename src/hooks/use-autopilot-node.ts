@@ -1,6 +1,7 @@
 import { useLockFn } from 'ahooks'
 import { useMemo, useState } from 'react'
 
+import { isSmartGroupName } from '@/components/network/route-options'
 import { useProxySelection } from '@/hooks/use-proxy-selection'
 import { useVerge } from '@/hooks/use-verge'
 import {
@@ -66,7 +67,7 @@ export function useAutopilotNode() {
       .filter(
         (member) =>
           !EXCLUDED_BUILTIN_NAMES.has(member.ref.name) &&
-          !member.ref.name.startsWith('Smart · '),
+          !isSmartGroupName(member.ref.name),
       )
   }, [proxyView, targetGroup])
 

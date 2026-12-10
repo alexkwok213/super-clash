@@ -10,9 +10,12 @@ import type {
   SmartRoute,
 } from '@/services/bindings'
 
+import { CustomGroupChoices } from './custom-group-choices'
 import { LineLatency } from './route-line'
 import {
   type ApplicationPolicy,
+  availableCustomGroupNodes,
+  compactCustomGroupLabel,
   compactProxyLabel,
   compactSmartLabel,
   defaultSmartRouteFor,
@@ -58,6 +61,7 @@ export interface RoutePolicyStripProps {
   onSelectTarget: (target: NetworkTarget | null) => void
   onRestorePreset?: () => void
   onOpenAdvanced?: () => void
+  onOpenWorkbench: () => void
 }
 
 type StripMenu = {
@@ -84,6 +88,7 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
     onSelectTarget,
     onRestorePreset,
     onOpenAdvanced,
+    onOpenWorkbench,
   } = props
 
   const [menu, setMenu] = useState<StripMenu | null>(null)
@@ -136,8 +141,14 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
         : '跟随订阅主出口'
       : '点击切换为跟随订阅'
 
-  const smartTooltip =
-    policy === 'smart'
+  const activeCustomId =
+    target?.kind === 'customGroup' ? target.value : undefined
+  const activeCustom = options.customGroups?.find(
+    ({ id }) => id === activeCustomId,
+  )
+  const smartTooltip = activeCustom
+    ? `★ ${activeCustom.name} · ${availableCustomGroupNodes(activeCustom, options.smartCandidates) || '当前订阅无可用节点'}`
+    : policy === 'smart'
       ? [
           `${smartProbes[activeSmart.probe]}最快 · ${smartRegionLabel(activeSmart.region)}（可用 ${activeSmartMatches.length} 条）${isPreset ? ' · 内置预设' : ''}`,
           resolvedFallbackNote,
@@ -145,7 +156,7 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
         ]
           .filter(Boolean)
           .join('\n')
-      : `点击一键智能选线（${compactSmartLabel(defaultSmart)}）`
+      : '选择智能线路或我的组合'
 
   const customDisplay =
     policy === 'custom'
@@ -167,11 +178,6 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
       : '选择指定节点、代理组或备用线路'
 
   const handleSmartClick = (event: MouseEvent<HTMLButtonElement>) => {
-    if (policy !== 'smart') {
-      setMenu(null)
-      onSelectTarget({ kind: 'smart', value: defaultSmart })
-      return
-    }
     const anchorEl = event.currentTarget
     setMenu((current) =>
       current?.kind === 'smart' ? null : { kind: 'smart', anchorEl },
@@ -320,13 +326,17 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
               data-active={policy === 'smart' ? 'true' : undefined}
               data-preset={policy === 'smart' && isPreset ? 'true' : undefined}
               aria-pressed={policy === 'smart'}
-              aria-haspopup={policy === 'smart' ? 'dialog' : undefined}
+              aria-haspopup="dialog"
               aria-expanded={menu?.kind === 'smart' ? true : undefined}
               disabled={disabled}
               onClick={handleSmartClick}
             >
               <span className="route-policy-strip__text">
-                {policy === 'smart' ? compactSmartLabel(activeSmart) : '智能'}
+                {activeCustom
+                  ? compactCustomGroupLabel(activeCustom.name)
+                  : policy === 'smart'
+                    ? compactSmartLabel(activeSmart)
+                    : '智能'}
               </span>
               {policy === 'smart' && (
                 <ExpandMoreRounded className="route-policy-strip__caret" />
@@ -381,6 +391,26 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
       >
         {menu?.kind === 'smart' && (
           <>
+            <CustomGroupChoices
+              options={options}
+              selectedId={activeCustomId}
+              onSelect={(id) => {
+                setMenu(null)
+                onSelectTarget({ kind: 'customGroup', value: id })
+              }}
+            />
+            {(policy !== 'smart' || activeCustomId) && (
+              <button
+                type="button"
+                className="route-policy-strip-popover__footer-btn"
+                onClick={() => {
+                  setMenu(null)
+                  onSelectTarget({ kind: 'smart', value: defaultSmart })
+                }}
+              >
+                使用默认智能
+              </button>
+            )}
             {resolvedFallbackNote && (
               <div className="route-policy-strip-popover__note">
                 {resolvedFallbackNote}
@@ -392,7 +422,10 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
               <div className="route-policy-strip-popover__chips">
                 {QUICK_SMART_REGIONS.map((region) => {
                   const count = regionCountMap.get(region) ?? 0
-                  const selected = activeSmart.region === region
+                  const selected =
+                    !activeCustomId &&
+                    policy === 'smart' &&
+                    activeSmart.region === region
                   return (
                     <button
                       key={region}
@@ -442,7 +475,10 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
               <div className="route-policy-strip-popover__label">测速用途</div>
               <div className="route-policy-strip-popover__chips">
                 {probeChips.map((probeItem) => {
-                  const selected = activeSmart.probe === probeItem.value
+                  const selected =
+                    !activeCustomId &&
+                    policy === 'smart' &&
+                    activeSmart.probe === probeItem.value
                   const hasAnyForProbe =
                     matchingCandidates(options.smartCandidates, {
                       region: 'any',
@@ -473,6 +509,18 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
                 : '当前地区与用途下暂无可用线路'}
             </div>
 
+            <div className="route-policy-strip-popover__footer">
+              <button
+                type="button"
+                className="route-policy-strip-popover__footer-btn"
+                onClick={() => {
+                  setMenu(null)
+                  onOpenWorkbench()
+                }}
+              >
+                + 创建组合 / 测速筛选
+              </button>
+            </div>
             {onRestorePreset && (
               <div className="route-policy-strip-popover__footer">
                 <button

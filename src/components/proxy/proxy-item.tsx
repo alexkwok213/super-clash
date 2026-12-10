@@ -13,7 +13,10 @@ import {
 import { useTranslation } from 'react-i18next'
 
 import { BaseLoading } from '@/components/base'
-import { localizeSmartGroupName } from '@/components/network/route-options'
+import {
+  isSmartGroupName,
+  localizeSmartGroupName,
+} from '@/components/network/route-options'
 import { useProxyDelayState } from '@/hooks/use-proxy-delay-state'
 import delayManager from '@/services/delay'
 import {
@@ -64,9 +67,7 @@ export const ProxyItem = (props: Props) => {
   const now = member.kind === 'group' ? member.group.now : undefined
 
   const automatic =
-    member.kind === 'group' &&
-    member.group.hidden &&
-    name.startsWith('Smart · ')
+    member.kind === 'group' && member.group.hidden && isSmartGroupName(name)
   const nodeCount = automatic
     ? t('proxies.page.labels.nodeCount', { count: member.group.members.length })
     : undefined
