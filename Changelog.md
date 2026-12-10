@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.4.0
+
+- 合并「组合与测速」与「洞察」，按用途检测当前订阅的全部线路，并可从结果保存智能组合
+- 区分服务的地区风险、地区受限和超时，显示 Gemini 识别的中国大陆出口
+
 ## v1.3.1
 
 - 修复「组合与测速」误报 Gemini 失败，并区分地区不支持和无法确认。

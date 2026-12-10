@@ -12,8 +12,7 @@ import {
   LinearProgress,
   MenuItem,
   Stack,
-  Tab,
-  Tabs,
+  FormControlLabel,
   TextField,
   Typography,
 } from '@mui/material'
@@ -21,12 +20,14 @@ import { Channel } from '@tauri-apps/api/core'
 import { useEffect, useRef, useState } from 'react'
 
 import { VirtualList } from '@/components/base/virtual-list'
+import { DEFAULT_TEST_LIST } from '@/components/test/default-tests'
+import { TestViewer, type TestViewerRef } from '@/components/test/test-viewer'
+import { useVerge } from '@/hooks/use-verge'
 import type {
   CustomGroupStrategy,
   CustomSmartGroup,
   NodeProbeEvent,
   ProbeTarget,
-  ProbeTargetResult,
   SmartCandidate,
 } from '@/services/bindings'
 import { cancelNodeProbe, startNodeProbe } from '@/services/cmds'
@@ -36,23 +37,19 @@ import {
   saveCustomSmartGroup,
 } from '@/services/network-routes'
 
+import { type NodeResult, ProbeResults } from './probe-results'
+import {
+  defaultProbeTargets,
+  normalizeProbeUrl,
+  probeTargetCategories,
+  probeTargetKey,
+} from './probe-targets'
 import {
   availableCustomGroupNodes,
   matchingCandidates,
   smartRegionLabel,
   smartRegionOptions,
 } from './route-options'
-
-const services: Record<string, string> = {
-  gemini: 'Gemini',
-  chatgpt: 'ChatGPT',
-  claude: 'Claude',
-  youtube: 'YouTube',
-  netflix: 'Netflix',
-  disney: 'Disney+',
-  spotify: 'Spotify',
-  tiktok: 'TikTok',
-}
 
 const strategies: Record<CustomGroupStrategy, string> = {
   urlTest: '自动最快',
@@ -67,33 +64,10 @@ const probes = {
   website: '自定义 URL',
 } as const
 
-type NodeResult = Extract<NodeProbeEvent, { type: 'nodeResult' }>
 type ProbeSession = { id?: number; stop: boolean; detached: boolean }
 
 function stopProbe(session: ProbeSession) {
   if (session.id !== undefined) void cancelNodeProbe(session.id).catch(() => {})
-}
-
-function targetName(target: ProbeTarget) {
-  return target.kind === 'builtin' ? services[target.value] : target.value
-}
-
-function resultLabel(result: ProbeTargetResult) {
-  const unsupported =
-    result.detail?.startsWith('No') ||
-    result.detail === 'Unsupported Country/Region'
-  const verdict = result.passed
-    ? '通过'
-    : unsupported
-      ? '不支持'
-      : result.target.kind === 'builtin' && result.detail !== 'timeout'
-        ? '无法确认'
-        : '失败'
-  const detail =
-    result.region ??
-    result.httpStatus ??
-    (result.detail === 'timeout' ? '超时' : null)
-  return `${targetName(result.target)} · ${verdict}${detail ? ` · ${detail}` : ''}`
 }
 
 function RegionSelect({
@@ -101,23 +75,35 @@ function RegionSelect({
   region,
   onChange,
   disabled,
+  currentExit,
+  groupScope,
 }: {
   nodes: SmartCandidate[]
   region: string
   onChange: (region: string) => void
   disabled?: boolean
+  currentExit?: string
+  groupScope?: CustomSmartGroup
 }) {
-  const regions = smartRegionOptions(nodes, { probe: 'web', region })
+  const regions = smartRegionOptions(nodes, { probe: 'web', region }).filter(
+    ({ region }) => region !== 'current' && region !== 'group',
+  )
   return (
     <TextField
       select
       size="small"
-      label="地区范围"
+      label="线路范围"
       value={region}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
       sx={{ minWidth: 150 }}
     >
+      {currentExit && <MenuItem value="current">当前出口（1）</MenuItem>}
+      {groupScope && (
+        <MenuItem value="group">
+          {groupScope.name}（{availableCustomGroupNodes(groupScope, nodes)}）
+        </MenuItem>
+      )}
       {regions.map(({ region: code, count }) => (
         <MenuItem key={code} value={code}>
           {code === 'any' ? '全部线路' : smartRegionLabel(code)}（{count}）
@@ -155,18 +141,26 @@ function StrategySelect({
 export function CustomGroupWorkbench({
   groups,
   nodes,
-  initialTab = 'probe',
-  onClose,
+  tab,
+  onTabChange,
+  currentExit,
 }: {
   groups: CustomSmartGroup[]
   nodes: SmartCandidate[]
-  initialTab?: 'probe' | 'manage'
-  onClose: () => void
+  tab: 'probe' | 'manage'
+  onTabChange: (tab: 'probe' | 'manage') => void
+  currentExit?: string
 }) {
-  const [tab, setTab] = useState(initialTab)
-  const [targets, setTargets] = useState<ProbeTarget[]>([
-    { kind: 'builtin', value: 'gemini' },
-  ])
+  const { verge, patchVerge } = useVerge()
+  const siteViewerRef = useRef<TestViewerRef>(null)
+  const [targets, setTargets] = useState<ProbeTarget[]>(defaultProbeTargets)
+  const [testedTargets, setTestedTargets] = useState<ProbeTarget[]>([])
+  const [category, setCategory] = useState('ai')
+  const [groupScopeId, setGroupScopeId] = useState<string>()
+  const [onlyPassed, setOnlyPassed] = useState(false)
+  const [showSave, setShowSave] = useState(false)
+  const [savingSite, setSavingSite] = useState(false)
+  const [resultRevision, setResultRevision] = useState(0)
   const [urlInput, setUrlInput] = useState('')
   const [region, setRegion] = useState('any')
   const [results, setResults] = useState<NodeResult[]>([])
@@ -197,7 +191,45 @@ export function CustomGroupWorkbench({
     }
   }, [])
 
+  const sites = verge?.test_list ?? []
+  const savedSites = sites.flatMap((item) => {
+    const url = normalizeProbeUrl(item.url ?? '')
+    return url
+      ? [
+          {
+            item,
+            name: item.name || url,
+            target: { kind: 'url', value: url } as const,
+          },
+        ]
+      : []
+  })
+  const groupScope = groups.find(({ id }) => id === groupScopeId)
+  const scope =
+    (region === 'current' && !currentExit) ||
+    (region === 'group' && !groupScope)
+      ? 'any'
+      : region
+  const selectedTargetKeys = new Set(targets.map(probeTargetKey))
+  const targetName = (target: ProbeTarget) =>
+    [
+      ...savedSites,
+      ...probeTargetCategories.flatMap(({ choices }) => choices),
+    ].find((item) => probeTargetKey(item.target) === probeTargetKey(target))
+      ?.name ??
+    (target.kind === 'url' && URL.canParse(target.value)
+      ? new URL(target.value).hostname
+      : target.value)
   const passed = results.filter(({ allPassed }) => allPassed)
+  const rows = onlyPassed ? passed : results
+  const displayRows = running
+    ? rows
+    : [...rows].sort(
+        (first, second) =>
+          Number(second.allPassed) - Number(first.allPassed) ||
+          (first.baselineLatencyMs ?? Infinity) -
+            (second.baselineLatencyMs ?? Infinity),
+      )
   const selectedGroup = groups.find(({ id }) => id === destination)
   const filteredNodes = matchingCandidates(nodes, {
     probe: 'web',
@@ -205,26 +237,88 @@ export function CustomGroupWorkbench({
   }).filter(({ name }) =>
     name.toLowerCase().includes(nodeSearch.trim().toLowerCase()),
   )
+  const activeChoices =
+    probeTargetCategories.find(({ id }) => id === category)?.choices ?? []
+  const visibleChoices =
+    category === 'custom'
+      ? [
+          ...new Map(
+            savedSites.map((choice) => [probeTargetKey(choice.target), choice]),
+          ).values(),
+        ]
+      : activeChoices
+  const visibleKeys = new Set(
+    visibleChoices.map(({ target }) => probeTargetKey(target)),
+  )
+  const resultTargetsChanged =
+    testedTargets.length > 0 &&
+    (testedTargets.length !== targets.length ||
+      testedTargets.some(
+        (target) => !selectedTargetKeys.has(probeTargetKey(target)),
+      ))
+  const currentOptions = [
+    ...visibleChoices,
+    ...targets
+      .filter((target) => !visibleKeys.has(probeTargetKey(target)))
+      .map((target) => ({ name: targetName(target), target })),
+  ]
 
-  function addUrl() {
-    const value = urlInput.trim()
-    if (!value) return
-    try {
-      const url = new URL(value.includes('://') ? value : `https://${value}`)
-      if (url.protocol !== 'https:' || url.username || url.password)
-        throw new Error()
-      url.hash = ''
-      if (
-        !targets.some(
-          (target) => target.kind === 'url' && target.value === url.href,
-        )
-      ) {
-        setTargets([...targets, { kind: 'url', value: url.href }])
-      }
-      setUrlInput('')
-      setError('')
-    } catch {
+  function toggleTarget(target: ProbeTarget) {
+    const key = probeTargetKey(target)
+    setTargets((previous) =>
+      previous.some((item) => probeTargetKey(item) === key)
+        ? previous.filter((item) => probeTargetKey(item) !== key)
+        : [...previous, target],
+    )
+  }
+
+  async function addUrl() {
+    if (savingSite) return
+    const url = normalizeProbeUrl(urlInput)
+    if (!url) {
       setError('请输入有效的 HTTPS 网址')
+      return
+    }
+    setUrlInput('')
+    setError('')
+    const target = { kind: 'url', value: url } as const
+    setTargets((previous) =>
+      previous.some((item) => probeTargetKey(item) === probeTargetKey(target))
+        ? previous
+        : [...previous, target],
+    )
+    if (savedSites.some((saved) => saved.target.value === url)) return
+    setSavingSite(true)
+    try {
+      await patchVerge({
+        test_list: [
+          ...(verge?.test_list ?? DEFAULT_TEST_LIST),
+          {
+            uid: crypto.randomUUID(),
+            name: new URL(url).hostname,
+            url,
+            icon: '',
+          },
+        ],
+      })
+    } catch (reason) {
+      setError(`网址已加入本次检测，保存失败：${networkRouteError(reason)}`)
+    } finally {
+      setSavingSite(false)
+    }
+  }
+
+  function runFromToolbar() {
+    const session = sessionRef.current
+    if (session) {
+      session.stop = true
+      stopProbe(session)
+    } else if (scope === 'current' && currentExit) {
+      void start(targets, 'any', [currentExit])
+    } else if (scope === 'group' && groupScope) {
+      void start(targets, 'any', groupScope.proxies)
+    } else {
+      void start(targets, scope)
     }
   }
 
@@ -235,7 +329,11 @@ export function CustomGroupWorkbench({
   ) {
     if (sessionRef.current || !targetList.length) return
     setResults([])
+    setTestedTargets(targetList)
+    setOnlyPassed(false)
     setSelected(new Set())
+    setShowSave(false)
+    setResultRevision((value) => value + 1)
     setTotal(null)
     setError('')
     setStatus('')
@@ -301,11 +399,13 @@ export function CustomGroupWorkbench({
       : service
         ? { kind: 'builtin', value: group.probe }
         : { kind: 'url', value: 'https://www.gstatic.com/generate_204' }
-    setTab('probe')
-    setTargets([target])
-    setRegion('any')
+    const saved = group.testTargets?.length ? group.testTargets : [target]
+    onTabChange('probe')
+    setTargets(saved)
+    setRegion('group')
+    setGroupScopeId(group.id)
     setDestination(group.id)
-    void start([target], 'any', group.proxies)
+    void start(saved, 'any', group.proxies)
   }
 
   async function persist(group: CustomSmartGroup) {
@@ -316,6 +416,7 @@ export function CustomGroupWorkbench({
       await saveCustomSmartGroup(group)
       setDraft(null)
       setNewName('')
+      setShowSave(false)
       setStatus(`已保存「${group.name.trim()}」`)
     } catch (reason) {
       setError(`保存失败：${networkRouteError(reason)}`)
@@ -363,496 +464,557 @@ export function CustomGroupWorkbench({
           : proxies
       void persist({ ...selectedGroup, proxies: combined })
     } else {
-      const testedTargets =
-        results[0]?.results.map(({ target }) => target) ?? []
       const probe = testedTargets.find(
         ({ kind, value }) =>
           kind === 'builtin' && ['gemini', 'chatgpt', 'claude'].includes(value),
       )?.value as 'gemini' | 'chatgpt' | 'claude' | undefined
-      const customProbeUrl = testedTargets.find(
-        ({ kind }) => kind === 'url',
-      )?.value
+      const customProbeUrl = probe
+        ? undefined
+        : testedTargets.find(({ kind }) => kind === 'url')?.value
       void persist({
         id: crypto.randomUUID(),
         name: newName,
         strategy,
         probe: probe ?? (customProbeUrl ? 'website' : 'web'),
         customProbeUrl,
+        testTargets: testedTargets,
         proxies,
       })
     }
   }
 
   return (
-    <Dialog
-      open
-      fullWidth
-      maxWidth="md"
-      onClose={saving ? undefined : onClose}
-      aria-labelledby="custom-group-title"
-    >
-      <DialogTitle id="custom-group-title">组合与测速</DialogTitle>
-      <Tabs
-        value={tab}
-        onChange={(_, next: typeof tab) => {
-          setTab(next)
-          setError('')
-        }}
-        aria-label="组合与测速"
-      >
-        <Tab value="probe" label="线路测速 & 筛选入组" />
-        <Tab value="manage" label="管理我的组合" />
-      </Tabs>
-      <DialogContent dividers>
-        <Stack spacing={1.5}>
-          {error && <Alert severity="error">{error}</Alert>}
-          {status && (
-            <Typography color="text.secondary" role="status">
-              {status}
-            </Typography>
-          )}
-          {tab === 'probe' ? (
-            <>
-              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
-                {Object.entries(services).map(([value, label]) => {
-                  const checked = targets.some(
-                    (target) =>
-                      target.kind === 'builtin' && target.value === value,
+    <section className="insight-workbench" aria-labelledby="insight-heading">
+      <header className="insight-heading">
+        <h1 id="insight-heading">
+          {tab === 'probe' ? '测速与解锁' : '我的组合'}
+        </h1>
+        <Button
+          variant="outlined"
+          size="small"
+          onClick={() => {
+            onTabChange(tab === 'probe' ? 'manage' : 'probe')
+            setError('')
+          }}
+        >
+          {tab === 'probe' ? '我的组合' : '返回检测'}
+        </Button>
+      </header>
+      <Stack spacing={1.5}>
+        {error && <Alert severity="error">{error}</Alert>}
+        {tab === 'probe' ? (
+          <>
+            <Stack className="insight-panel insight-config" spacing={1.25}>
+              <Stack
+                direction="row"
+                sx={{ flexWrap: 'wrap', gap: 0.5 }}
+                aria-label="检测目标分类"
+              >
+                {probeTargetCategories.map(({ id, label, choices }) => {
+                  const items = id === 'custom' ? savedSites : choices
+                  const count = items.filter(({ target }) =>
+                    selectedTargetKeys.has(probeTargetKey(target)),
+                  ).length
+                  return (
+                    <Button
+                      key={id}
+                      size="small"
+                      color={id === category ? 'primary' : 'inherit'}
+                      variant={id === category ? 'outlined' : 'text'}
+                      aria-pressed={id === category}
+                      onClick={() => setCategory(id)}
+                    >
+                      {label}
+                      {count ? `（${count}）` : ''}
+                    </Button>
                   )
+                })}
+              </Stack>
+              <Stack
+                direction="row"
+                sx={{ flexWrap: 'wrap', gap: 0.75 }}
+                aria-label="检测目标"
+              >
+                {currentOptions.map(({ name, target }) => {
+                  const key = probeTargetKey(target)
+                  const checked = selectedTargetKeys.has(key)
                   return (
                     <Chip
-                      key={value}
-                      label={label}
+                      key={key}
+                      label={name}
                       disabled={running}
                       color={checked ? 'primary' : 'default'}
                       variant={checked ? 'filled' : 'outlined'}
                       aria-pressed={checked}
-                      onClick={() =>
-                        setTargets(
-                          checked
-                            ? targets.filter(
-                                (target) =>
-                                  target.kind !== 'builtin' ||
-                                  target.value !== value,
-                              )
-                            : [...targets, { kind: 'builtin', value }],
-                        )
-                      }
+                      onClick={() => toggleTarget(target)}
                     />
                   )
                 })}
-                {targets
-                  .filter(({ kind }) => kind === 'url')
-                  .map((target) => (
-                    <Chip
-                      key={target.value}
-                      label={target.value}
-                      disabled={running}
-                      sx={{ maxWidth: '100%' }}
-                      onDelete={() =>
-                        setTargets(targets.filter((item) => item !== target))
-                      }
+              </Stack>
+              {category === 'custom' && (
+                <>
+                  <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                    <TextField
+                      size="small"
+                      label="自定义 HTTPS 网址"
+                      value={urlInput}
+                      disabled={running || savingSite}
+                      onChange={(event) => setUrlInput(event.target.value)}
+                      sx={{ flex: 1, minWidth: 180 }}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'Enter' &&
+                          !event.nativeEvent.isComposing
+                        ) {
+                          event.preventDefault()
+                          void addUrl()
+                        }
+                      }}
                     />
-                  ))}
-              </Stack>
-              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                <TextField
-                  size="small"
-                  label="自定义 HTTPS 网址"
-                  value={urlInput}
-                  disabled={running}
-                  onChange={(event) => setUrlInput(event.target.value)}
-                  sx={{ flex: 1, minWidth: 180 }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      addUrl()
+                    <Button
+                      disabled={running || savingSite || !urlInput.trim()}
+                      onClick={() => void addUrl()}
+                    >
+                      添加网址
+                    </Button>
+                  </Stack>
+                  {sites.length > 0 && (
+                    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                      {sites.map((item) => (
+                        <Button
+                          key={item.uid}
+                          size="small"
+                          disabled={running}
+                          onClick={() => siteViewerRef.current?.edit(item)}
+                        >
+                          编辑 {item.name || item.url}
+                        </Button>
+                      ))}
+                    </Stack>
+                  )}
+                </>
+              )}
+              <Divider />
+              <div className="insight-toolbar">
+                <Stack
+                  direction="row"
+                  sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 1 }}
+                >
+                  <RegionSelect
+                    nodes={nodes}
+                    region={scope}
+                    onChange={setRegion}
+                    disabled={running}
+                    currentExit={currentExit}
+                    groupScope={groupScope}
+                  />
+                  <Button
+                    variant={running ? 'outlined' : 'contained'}
+                    disabled={
+                      !running &&
+                      (!targets.length || !nodes.length || savingSite)
                     }
-                  }}
-                />
-                <Button disabled={running || !urlInput.trim()} onClick={addUrl}>
-                  添加网址
-                </Button>
-              </Stack>
-              <Stack
-                direction="row"
-                sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 1 }}
-              >
-                <RegionSelect
-                  nodes={nodes}
-                  region={region}
-                  onChange={setRegion}
-                  disabled={running}
-                />
-                {running ? (
-                  <Button
-                    variant="outlined"
-                    onClick={() => {
-                      const session = sessionRef.current
-                      if (session) {
-                        session.stop = true
-                        stopProbe(session)
-                      }
-                    }}
+                    onClick={runFromToolbar}
                   >
-                    停止测试
+                    {running ? '停止检测' : '开始检测'}
                   </Button>
-                ) : (
-                  <Button
-                    variant="contained"
-                    disabled={!targets.length}
-                    onClick={() => void start(targets, region)}
-                  >
-                    开始测试
-                  </Button>
-                )}
-                {total !== null && (
-                  <Typography role="status">
-                    {results.length} / {total}
-                  </Typography>
-                )}
-              </Stack>
+                </Stack>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  role="status"
+                >
+                  {[
+                    status,
+                    total === null ? null : `${results.length} / ${total}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Typography>
+              </div>
               {running && (
                 <LinearProgress
-                  aria-label="测速进度"
+                  aria-label="检测进度"
                   variant={total ? 'determinate' : 'indeterminate'}
                   value={total ? (results.length / total) * 100 : undefined}
                 />
               )}
+            </Stack>
+            <section
+              className="insight-panel"
+              aria-labelledby="insight-results"
+            >
+              <header className="insight-toolbar insight-padded">
+                <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                  <h2 id="insight-results">检测结果</h2>
+                  {resultTargetsChanged && (
+                    <Typography variant="caption" color="text.secondary">
+                      上次检测
+                    </Typography>
+                  )}
+                </Stack>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={onlyPassed}
+                      disabled={!results.length}
+                      onChange={(_, checked) => setOnlyPassed(checked)}
+                    />
+                  }
+                  label={`只看全部通过（${passed.length}）`}
+                />
+              </header>
+              {displayRows.length ? (
+                <ProbeResults
+                  key={resultRevision}
+                  rows={displayRows}
+                  targets={testedTargets}
+                  targetName={targetName}
+                  currentExit={currentExit}
+                  selected={selected}
+                  onToggle={(name, checked) =>
+                    setSelected((current) => {
+                      const next = new Set(current)
+                      if (checked) next.add(name)
+                      else next.delete(name)
+                      return next
+                    })
+                  }
+                />
+              ) : (
+                <Typography
+                  className="insight-padded"
+                  variant="body2"
+                  color="text.secondary"
+                >
+                  {running
+                    ? '等待线路返回结果…'
+                    : onlyPassed && results.length
+                      ? '暂无全部通过的线路'
+                      : '暂无检测结果'}
+                </Typography>
+              )}
               {results.length > 0 && (
-                <VirtualList
-                  count={results.length}
-                  estimateSize={60}
-                  getItemKey={(index) => results[index].nodeName}
-                  style={{ height: Math.min(results.length * 68, 320) }}
-                  renderItem={(index) => {
-                    const result = results[index]
-                    return (
-                      <Box
-                        sx={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          borderBottom: '1px solid',
-                          borderColor: 'divider',
-                          py: 0.5,
+                <div className="insight-toolbar insight-padded">
+                  <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                    <Button
+                      size="small"
+                      disabled={!passed.length}
+                      onClick={() =>
+                        setSelected(
+                          new Set(
+                            displayRows
+                              .filter(({ allPassed }) => allPassed)
+                              .map(({ nodeName }) => nodeName),
+                          ),
+                        )
+                      }
+                    >
+                      全选通过线路（{passed.length}）
+                    </Button>
+                    {selected.size > 0 && (
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setSelected(new Set())
+                          setShowSave(false)
                         }}
                       >
+                        清空选择
+                      </Button>
+                    )}
+                  </Stack>
+                  <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+                    {selected.size > 0 && (
+                      <Typography variant="body2" color="text.secondary">
+                        已选 {selected.size} 条
+                      </Typography>
+                    )}
+                    <Button
+                      variant="contained"
+                      size="small"
+                      disabled={!selected.size || saving}
+                      onClick={() => {
+                        setError('')
+                        setShowSave(true)
+                      }}
+                    >
+                      保存为组合
+                    </Button>
+                  </Stack>
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <Stack className="insight-panel insight-padded" spacing={1.5}>
+            {status && (
+              <Typography variant="body2" role="status">
+                {status}
+              </Typography>
+            )}
+            {draft ? (
+              <>
+                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                  <TextField
+                    size="small"
+                    label="组合名称"
+                    value={draft.name}
+                    onChange={(event) =>
+                      setDraft({ ...draft, name: event.target.value })
+                    }
+                  />
+                  <StrategySelect
+                    value={draft.strategy}
+                    onChange={(strategy) => setDraft({ ...draft, strategy })}
+                  />
+                  <TextField
+                    select
+                    size="small"
+                    label="测速用途"
+                    value={draft.customProbeUrl ? 'website' : draft.probe}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        probe: event.target.value as CustomSmartGroup['probe'],
+                        customProbeUrl: null,
+                      })
+                    }
+                    sx={{ minWidth: 130 }}
+                  >
+                    {Object.entries(probes).map(([value, label]) => (
+                      <MenuItem key={value} value={value}>
+                        {label}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                  {(draft.probe === 'website' || draft.customProbeUrl) && (
+                    <TextField
+                      size="small"
+                      label="测速 URL"
+                      value={draft.customProbeUrl ?? ''}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          customProbeUrl: event.target.value,
+                        })
+                      }
+                    />
+                  )}
+                </Stack>
+                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+                  <TextField
+                    size="small"
+                    label="搜索节点"
+                    type="search"
+                    value={nodeSearch}
+                    onChange={(event) => setNodeSearch(event.target.value)}
+                  />
+                  <RegionSelect
+                    nodes={nodes}
+                    region={nodeRegion}
+                    onChange={setNodeRegion}
+                  />
+                </Stack>
+                <VirtualList
+                  count={filteredNodes.length}
+                  estimateSize={40}
+                  style={{ height: Math.min(filteredNodes.length * 40, 200) }}
+                  getItemKey={(index) => filteredNodes[index].name}
+                  renderItem={(index) => {
+                    const { name } = filteredNodes[index]
+                    const checked = draft.proxies.includes(name)
+                    return (
+                      <Box
+                        component="label"
+                        sx={{ display: 'flex', alignItems: 'center' }}
+                      >
                         <Checkbox
-                          checked={selected.has(result.nodeName)}
+                          checked={checked}
                           size="small"
-                          slotProps={{
-                            input: { 'aria-label': result.nodeName },
-                          }}
-                          onChange={(_, checked) =>
-                            setSelected((current) => {
-                              const next = new Set(current)
-                              if (checked) next.add(result.nodeName)
-                              else next.delete(result.nodeName)
-                              return next
-                            })
+                          onChange={() =>
+                            updateDraftNodes(
+                              checked
+                                ? draft.proxies.filter((node) => node !== name)
+                                : [...draft.proxies, name],
+                            )
                           }
                         />
-                        <Stack spacing={0.4} sx={{ flex: 1, minWidth: 0 }}>
-                          <Typography variant="body2">
-                            {result.nodeName}
-                            {result.region
-                              ? ` · ${result.region.toUpperCase()}`
-                              : ''}
-                            {result.avgLatencyMs !== null
-                              ? ` · ${result.avgLatencyMs} ms`
-                              : ''}
-                          </Typography>
-                          <Stack
-                            direction="row"
-                            sx={{ flexWrap: 'wrap', gap: 0.5 }}
-                          >
-                            {result.results.map((item) => (
-                              <Chip
-                                key={`${item.target.kind}:${item.target.value}`}
-                                size="small"
-                                variant="outlined"
-                                color={item.passed ? 'success' : 'error'}
-                                label={resultLabel(item)}
-                                sx={{ maxWidth: '100%' }}
-                              />
-                            ))}
-                          </Stack>
-                        </Stack>
+                        <Typography variant="body2">{name}</Typography>
                       </Box>
                     )
                   }}
                 />
-              )}
-            </>
-          ) : draft ? (
-            <>
-              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                <TextField
-                  size="small"
-                  label="组合名称"
-                  value={draft.name}
-                  onChange={(event) =>
-                    setDraft({ ...draft, name: event.target.value })
-                  }
-                />
-                <StrategySelect
-                  value={draft.strategy}
-                  onChange={(strategy) => setDraft({ ...draft, strategy })}
-                />
-                <TextField
-                  select
-                  size="small"
-                  label="测速用途"
-                  value={draft.customProbeUrl ? 'website' : draft.probe}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      probe: event.target.value as CustomSmartGroup['probe'],
-                      customProbeUrl: null,
-                    })
-                  }
-                  sx={{ minWidth: 130 }}
-                >
-                  {Object.entries(probes).map(([value, label]) => (
-                    <MenuItem key={value} value={value}>
-                      {label}
-                    </MenuItem>
-                  ))}
-                </TextField>
-                {(draft.probe === 'website' || draft.customProbeUrl) && (
-                  <TextField
-                    size="small"
-                    label="测速 URL"
-                    value={draft.customProbeUrl ?? ''}
-                    onChange={(event) =>
-                      setDraft({ ...draft, customProbeUrl: event.target.value })
-                    }
+                <Divider />
+                <Typography variant="body2">
+                  已选 {draft.proxies.length} 条
+                </Typography>
+                {draft.proxies.length > 0 && (
+                  <VirtualList
+                    count={draft.proxies.length}
+                    estimateSize={39}
+                    style={{ height: Math.min(draft.proxies.length * 39, 190) }}
+                    getItemKey={(index) => draft.proxies[index]}
+                    renderItem={(index) => {
+                      const name = draft.proxies[index]
+                      return (
+                        <Stack
+                          direction="row"
+                          sx={{ alignItems: 'center', gap: 0.5 }}
+                        >
+                          <Typography variant="body2" sx={{ flex: 1 }}>
+                            {index + 1}. {name}
+                          </Typography>
+                          {draft.strategy === 'fallback' && (
+                            <>
+                              <Button
+                                size="small"
+                                disabled={index === 0}
+                                onClick={() => moveNode(index, -1)}
+                                aria-label={`上移 ${name}`}
+                              >
+                                ↑
+                              </Button>
+                              <Button
+                                size="small"
+                                disabled={index === draft.proxies.length - 1}
+                                onClick={() => moveNode(index, 1)}
+                                aria-label={`下移 ${name}`}
+                              >
+                                ↓
+                              </Button>
+                            </>
+                          )}
+                          <Button
+                            size="small"
+                            onClick={() =>
+                              updateDraftNodes(
+                                draft.proxies.filter((node) => node !== name),
+                              )
+                            }
+                          >
+                            移除
+                          </Button>
+                        </Stack>
+                      )
+                    }}
                   />
                 )}
-              </Stack>
-              <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                <TextField
-                  size="small"
-                  label="搜索节点"
-                  type="search"
-                  value={nodeSearch}
-                  onChange={(event) => setNodeSearch(event.target.value)}
-                />
-                <RegionSelect
-                  nodes={nodes}
-                  region={nodeRegion}
-                  onChange={setNodeRegion}
-                />
-              </Stack>
-              <VirtualList
-                count={filteredNodes.length}
-                estimateSize={40}
-                style={{ height: Math.min(filteredNodes.length * 40, 200) }}
-                getItemKey={(index) => filteredNodes[index].name}
-                renderItem={(index) => {
-                  const { name } = filteredNodes[index]
-                  const checked = draft.proxies.includes(name)
-                  return (
-                    <Box
-                      component="label"
-                      sx={{ display: 'flex', alignItems: 'center' }}
-                    >
-                      <Checkbox
-                        checked={checked}
-                        size="small"
-                        onChange={() =>
-                          updateDraftNodes(
-                            checked
-                              ? draft.proxies.filter((node) => node !== name)
-                              : [...draft.proxies, name],
-                          )
-                        }
-                      />
-                      <Typography variant="body2">{name}</Typography>
-                    </Box>
-                  )
-                }}
-              />
-              <Divider />
-              <Typography variant="body2">
-                已选 {draft.proxies.length} 条
-              </Typography>
-              {draft.proxies.length > 0 && (
-                <VirtualList
-                  count={draft.proxies.length}
-                  estimateSize={39}
-                  style={{ height: Math.min(draft.proxies.length * 39, 190) }}
-                  getItemKey={(index) => draft.proxies[index]}
-                  renderItem={(index) => {
-                    const name = draft.proxies[index]
-                    return (
-                      <Stack
-                        direction="row"
-                        sx={{ alignItems: 'center', gap: 0.5 }}
-                      >
-                        <Typography variant="body2" sx={{ flex: 1 }}>
-                          {index + 1}. {name}
-                        </Typography>
-                        {draft.strategy === 'fallback' && (
-                          <>
-                            <Button
-                              size="small"
-                              disabled={index === 0}
-                              onClick={() => moveNode(index, -1)}
-                              aria-label={`上移 ${name}`}
-                            >
-                              ↑
-                            </Button>
-                            <Button
-                              size="small"
-                              disabled={index === draft.proxies.length - 1}
-                              onClick={() => moveNode(index, 1)}
-                              aria-label={`下移 ${name}`}
-                            >
-                              ↓
-                            </Button>
-                          </>
-                        )}
-                        <Button
-                          size="small"
-                          onClick={() =>
-                            updateDraftNodes(
-                              draft.proxies.filter((node) => node !== name),
-                            )
-                          }
-                        >
-                          移除
-                        </Button>
-                      </Stack>
-                    )
-                  }}
-                />
-              )}
-              <Stack direction="row" sx={{ gap: 1 }}>
-                <Button disabled={saving} onClick={() => setDraft(null)}>
-                  返回
-                </Button>
-                <Button
-                  variant="contained"
-                  disabled={
-                    saving ||
-                    !draft.name.trim() ||
-                    !draft.proxies.length ||
-                    (draft.probe === 'website' && !draft.customProbeUrl?.trim())
-                  }
-                  onClick={() => void persist(draft)}
-                >
-                  保存组合
-                </Button>
-              </Stack>
-            </>
-          ) : (
-            <>
-              <Box>
-                <Button
-                  variant="outlined"
-                  onClick={() =>
-                    editGroup({
-                      id: crypto.randomUUID(),
-                      name: '',
-                      strategy: 'urlTest',
-                      probe: 'web',
-                      proxies: [],
-                    })
-                  }
-                >
-                  新建组合
-                </Button>
-              </Box>
-              {!groups.length && (
-                <Typography color="text.secondary">暂无组合</Typography>
-              )}
-              {groups.map((group) => {
-                const available = availableCustomGroupNodes(group, nodes)
-                return (
-                  <Stack
-                    key={group.id}
-                    direction="row"
-                    sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}
+                <Stack direction="row" sx={{ gap: 1 }}>
+                  <Button disabled={saving} onClick={() => setDraft(null)}>
+                    返回
+                  </Button>
+                  <Button
+                    variant="contained"
+                    disabled={
+                      saving ||
+                      !draft.name.trim() ||
+                      !draft.proxies.length ||
+                      (draft.probe === 'website' &&
+                        !draft.customProbeUrl?.trim())
+                    }
+                    onClick={() => void persist(draft)}
                   >
-                    <Box sx={{ flex: 1, minWidth: 160 }}>
-                      <Typography>
-                        {group.strategy === 'urlTest' ? '⚡' : '↕'} {group.name}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {strategies[group.strategy]} · {group.proxies.length} 条
-                        ·{' '}
-                        {available
-                          ? `可用 ${available} 条`
-                          : '当前订阅无可用节点'}
-                      </Typography>
-                    </Box>
-                    <Button
-                      size="small"
-                      disabled={saving}
-                      onClick={() => editGroup(group)}
+                    保存组合
+                  </Button>
+                </Stack>
+              </>
+            ) : (
+              <>
+                <Box>
+                  <Button
+                    variant="outlined"
+                    onClick={() =>
+                      editGroup({
+                        id: crypto.randomUUID(),
+                        name: '',
+                        strategy: 'urlTest',
+                        probe: 'web',
+                        proxies: [],
+                      })
+                    }
+                  >
+                    新建组合
+                  </Button>
+                </Box>
+                {!groups.length && (
+                  <Typography color="text.secondary">暂无组合</Typography>
+                )}
+                {groups.map((group) => {
+                  const available = availableCustomGroupNodes(group, nodes)
+                  return (
+                    <Stack
+                      key={group.id}
+                      direction="row"
+                      sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}
                     >
-                      编辑
-                    </Button>
-                    <Button
-                      size="small"
-                      disabled={saving}
-                      onClick={() =>
-                        editGroup({
-                          ...group,
-                          id: crypto.randomUUID(),
-                          name: `${group.name} 副本`,
-                        })
-                      }
-                    >
-                      复制
-                    </Button>
-                    <Button
-                      size="small"
-                      disabled={running || !available}
-                      onClick={() => retest(group)}
-                    >
-                      重测
-                    </Button>
-                    <Button
-                      size="small"
-                      color="error"
-                      disabled={saving}
-                      onClick={() => setDeleteGroup(group)}
-                    >
-                      删除
-                    </Button>
-                  </Stack>
-                )
-              })}
-            </>
-          )}
-        </Stack>
-      </DialogContent>
-      <DialogActions
-        sx={{ flexWrap: 'wrap', justifyContent: 'space-between', gap: 0.75 }}
+                      <Box sx={{ flex: 1, minWidth: 160 }}>
+                        <Typography>
+                          {group.strategy === 'urlTest' ? '⚡' : '↕'}{' '}
+                          {group.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {strategies[group.strategy]} · {group.proxies.length}{' '}
+                          条 ·{' '}
+                          {available
+                            ? `可用 ${available} 条`
+                            : '当前订阅无可用节点'}
+                        </Typography>
+                      </Box>
+                      <Button
+                        size="small"
+                        disabled={saving}
+                        onClick={() => editGroup(group)}
+                      >
+                        编辑
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={saving}
+                        onClick={() =>
+                          editGroup({
+                            ...group,
+                            id: crypto.randomUUID(),
+                            name: `${group.name} 副本`,
+                          })
+                        }
+                      >
+                        复制
+                      </Button>
+                      <Button
+                        size="small"
+                        disabled={running || !available}
+                        onClick={() => retest(group)}
+                      >
+                        重测
+                      </Button>
+                      <Button
+                        size="small"
+                        color="error"
+                        disabled={saving}
+                        onClick={() => setDeleteGroup(group)}
+                      >
+                        删除
+                      </Button>
+                    </Stack>
+                  )
+                })}
+              </>
+            )}
+          </Stack>
+        )}
+      </Stack>
+      <Dialog
+        open={showSave && selected.size > 0 && tab === 'probe'}
+        fullWidth
+        maxWidth="xs"
+        onClose={saving ? undefined : () => setShowSave(false)}
       >
-        {tab === 'probe' && (
-          <Stack
-            direction="row"
-            sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}
-          >
-            <Button
-              size="small"
-              disabled={!passed.length}
-              onClick={() =>
-                setSelected(new Set(passed.map(({ nodeName }) => nodeName)))
-              }
-            >
-              全选全部通过（{passed.length}）
-            </Button>
-            <Button
-              size="small"
-              disabled={!selected.size}
-              onClick={() => setSelected(new Set())}
-            >
-              清空选择
-            </Button>
+        <DialogTitle>保存为组合</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ pt: 0.5 }}>
+            {error && <Alert severity="error">{error}</Alert>}
             <TextField
               select
               size="small"
@@ -899,14 +1061,38 @@ export function CustomGroupWorkbench({
               }
               onClick={saveSelected}
             >
-              保存（{selected.size}）
+              保存
             </Button>
           </Stack>
-        )}
-        <Button disabled={saving} onClick={onClose}>
-          关闭
-        </Button>
-      </DialogActions>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={saving} onClick={() => setShowSave(false)}>
+            取消
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <TestViewer
+        ref={siteViewerRef}
+        onChange={(_, patch) => {
+          const url = patch?.url && normalizeProbeUrl(patch.url)
+          if (url) {
+            const previous = savedSites.find(
+              ({ item }) => item.uid === patch.uid,
+            )?.target.value
+            setTargets((current) =>
+              current.some(
+                (target) => target.kind === 'url' && target.value === previous,
+              )
+                ? current.map((target) =>
+                    target.kind === 'url' && target.value === previous
+                      ? { kind: 'url', value: url }
+                      : target,
+                  )
+                : current,
+            )
+          }
+        }}
+      />
       <Dialog
         open={Boolean(deleteGroup)}
         onClose={saving ? undefined : () => setDeleteGroup(null)}
@@ -926,6 +1112,6 @@ export function CustomGroupWorkbench({
           </Button>
         </DialogActions>
       </Dialog>
-    </Dialog>
+    </section>
   )
 }

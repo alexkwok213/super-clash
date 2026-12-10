@@ -1,6 +1,6 @@
 use crate::config::{
     Config,
-    smart_routes::{SmartCandidate, candidates},
+    smart_routes::{ProbeTarget, SmartCandidate, candidates},
 };
 use anyhow::{Context as _, Result, ensure};
 use parking_lot::Mutex;
@@ -21,12 +21,7 @@ use std::{
 use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
-#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
-pub(crate) enum ProbeTarget {
-    Builtin(String),
-    Url(String),
-}
+const BASELINE_URL: &str = "https://www.gstatic.com/generate_204";
 
 #[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +57,7 @@ pub(crate) enum NodeProbeEvent {
         region: Option<String>,
         results: Vec<ProbeTargetResult>,
         all_passed: bool,
-        avg_latency_ms: Option<u64>,
+        baseline_latency_ms: Option<u64>,
     },
     Finished {
         run_id: u64,
@@ -85,6 +80,11 @@ fn builtin_name(key: &str) -> Option<&'static str> {
         "disney" => "Disney+",
         "spotify" => "Spotify",
         "tiktok" => "TikTok",
+        "muse" => "Muse AI",
+        "prime" => "Prime Video",
+        "bahamut" => "Bahamut Anime",
+        "bilibili-cn" => "哔哩哔哩大陆",
+        "bilibili-hk" => "哔哩哔哩港澳台",
         _ => return None,
     })
 }
@@ -105,22 +105,26 @@ fn normalize_url(input: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub(crate) fn normalize_targets(targets: Vec<ProbeTarget>) -> Result<Vec<ProbeTarget>> {
+    let mut seen = HashSet::new();
+    let mut targets = targets
+        .into_iter()
+        .map(|target| match target {
+            ProbeTarget::Builtin(name) => {
+                ensure!(builtin_name(&name).is_some(), "Unknown service: {name}");
+                Ok(ProbeTarget::Builtin(name))
+            }
+            ProbeTarget::Url(url) => Ok(ProbeTarget::Url(normalize_url(&url)?.into())),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    targets.retain(|target| seen.insert(target.clone()));
+    Ok(targets)
+}
+
 impl NodeProbeRequest {
     fn validate(mut self) -> Result<Self> {
         ensure!(!self.targets.is_empty(), "Select at least one probe target");
-        let mut seen = HashSet::new();
-        self.targets = self
-            .targets
-            .into_iter()
-            .map(|target| match target {
-                ProbeTarget::Builtin(name) => {
-                    ensure!(builtin_name(&name).is_some(), "Unknown service: {name}");
-                    Ok(ProbeTarget::Builtin(name))
-                }
-                ProbeTarget::Url(url) => Ok(ProbeTarget::Url(normalize_url(&url)?.into())),
-            })
-            .collect::<Result<Vec<_>>>()?;
-        self.targets.retain(|target| seen.insert(target.clone()));
+        self.targets = normalize_targets(self.targets)?;
         if let Some(region) = self.region_filter.as_deref() {
             ensure!(
                 matches!(region, "any" | "noHk")
@@ -507,17 +511,23 @@ async fn run_probe(
                     .error_for_status()?;
                 // A new pool and cookie store keep requests from reusing the previous node's tunnels or session.
                 let probe_client = proxy_client(port, timeout)?;
-                let results = futures::future::join_all(
+                let baseline = ProbeTarget::Url(BASELINE_URL.into());
+                let extra_baseline = !targets.contains(&baseline);
+                let mut results = futures::future::join_all(
                     targets
                         .iter()
                         .cloned()
+                        .chain(extra_baseline.then(|| baseline.clone()))
                         .map(|target| probe_target(&probe_client, target, timeout)),
                 )
                 .await;
-                let (sum, count) = results
+                let baseline_latency_ms = results
                     .iter()
-                    .filter_map(|result| result.latency_ms)
-                    .fold((0, 0), |(sum, count), latency| (sum + latency, count + 1));
+                    .find(|result| result.target == baseline && result.http_status == Some(204))
+                    .and_then(|result| result.latency_ms);
+                if extra_baseline {
+                    results.pop();
+                }
                 let all_passed = results.iter().all(|result| result.passed);
                 send_event(
                     channel,
@@ -527,7 +537,7 @@ async fn run_probe(
                         region: node.region.clone(),
                         results,
                         all_passed,
-                        avg_latency_ms: sum.checked_div(count),
+                        baseline_latency_ms,
                     },
                 )?;
                 completed.fetch_add(1, Ordering::Relaxed);

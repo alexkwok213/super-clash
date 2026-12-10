@@ -271,7 +271,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
       {
         id: 'nav-dashboard',
         title: '洞察 · 测速与解锁',
-        subtitle: '线路延迟、网站响应与服务检测 · ⌘3',
+        subtitle: '检测订阅线路、查看服务结果与管理组合 · ⌘3',
         keywords: 'dashboard insights 洞察 测速 解锁 数据 看板',
         group: 'navigate',
         icon: <BarChartRounded fontSize="small" />,

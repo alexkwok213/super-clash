@@ -1,6 +1,7 @@
-import { createBrowserRouter, Navigate } from 'react-router'
+import { createBrowserRouter, Navigate, redirect } from 'react-router'
 
 import { PopoverShell } from '@/components/home/control-center-popover'
+import { customGroupsWorkbenchPath } from '@/services/network-routes'
 
 import Layout from './_layout'
 import { navItems } from './_navigation'
@@ -18,7 +19,19 @@ export const router = createBrowserRouter([
     Component: Layout,
     children: [
       ...navItems.map(({ path, Component }) => ({ path, Component })),
-      { path: '/network-routes', Component: ApplicationRoutes },
+      {
+        path: '/network-routes',
+        loader: ({ request }) => {
+          if (
+            new URL(request.url).searchParams.get('workbench') ===
+            'custom-groups'
+          ) {
+            return redirect(customGroupsWorkbenchPath)
+          }
+          return null
+        },
+        Component: ApplicationRoutes,
+      },
       {
         path: navigationItems.profiles.path,
         element: <HomePage key="subscriptions" />,

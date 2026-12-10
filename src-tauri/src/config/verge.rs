@@ -626,11 +626,19 @@ custom_smart_groups:
     strategy: fallback
     probe: website
     customProbeUrl: https://example.org/
+    testTargets: [{kind: builtin, value: gemini}, {kind: url, value: "https://example.org/"}]
     proxies: [JP-1, US-1]
 "#;
         let saved: IVerge = serde_yaml_ng::from_str(source)?;
         let restored: IVerge = serde_yaml_ng::from_str(&serde_yaml_ng::to_string(&saved)?)?;
         assert_eq!(restored.custom_smart_groups, saved.custom_smart_groups);
+        assert_eq!(
+            restored
+                .custom_smart_groups
+                .as_ref()
+                .map(|groups| groups[0].test_targets.len()),
+            Some(2)
+        );
         let mut legacy = legacy;
         legacy.patch_config(&saved);
         assert_eq!(legacy.custom_smart_groups, saved.custom_smart_groups);

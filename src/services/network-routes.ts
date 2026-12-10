@@ -121,8 +121,8 @@ export const browseNetworkApplication = () =>
     ],
   })
 
-export const customGroupsWorkbenchPath =
-  '/network-routes?workbench=custom-groups'
+export const nodeTestingPath = '/dashboard'
+export const customGroupsWorkbenchPath = `${nodeTestingPath}?tab=groups`
 
 export const saveCustomSmartGroup = (group: CustomSmartGroup) =>
   mutate(() => saveGroup(group), {

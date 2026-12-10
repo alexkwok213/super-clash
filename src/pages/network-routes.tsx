@@ -45,13 +45,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { BasePage } from '@/components/base/base-page'
 import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
-import { CustomGroupWorkbench } from '@/components/network/custom-group-workbench'
 import { InstalledApplicationPicker } from '@/components/network/installed-application-picker'
 import {
   applicationCategory,
@@ -135,6 +134,7 @@ import {
   installedApplicationsQuery,
   networkRouteError,
   networkRoutesQuery,
+  nodeTestingPath,
   runningApplicationsQuery,
   saveAppRegionOverride,
   saveNetworkRule,
@@ -243,15 +243,10 @@ function anomalyMessage(anomaly: RouteAnomaly): string {
 
 function NetworkRoutes({ kind }: { kind: RouteKind }) {
   const isApp = kind === 'application'
-  const [searchParams, setSearchParams] = useSearchParams()
-  const workbenchOpen = searchParams.get('workbench') === 'custom-groups'
-  const setWorkbenchOpen = (open: boolean) => {
-    const next = new URLSearchParams(searchParams)
-    if (open) next.set('workbench', 'custom-groups')
-    else next.delete('workbench')
-    setSearchParams(next, { replace: true })
+  const navigate = useNavigate()
+  const openWorkbench = () => {
+    void navigate(nodeTestingPath)
   }
-  const openWorkbench = () => setWorkbenchOpen(true)
   const pageVisible = useVisibility()
   const Icon = isApp ? AppsRounded : LanguageRounded
   const { palette } = useTheme()
@@ -946,13 +941,8 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
       >
         默认策略
       </Button>
-      <Button
-        size="small"
-        variant="outlined"
-        onClick={openWorkbench}
-        disabled={!data}
-      >
-        组合与测速
+      <Button size="small" variant="outlined" onClick={openWorkbench}>
+        测速与解锁
       </Button>
       <Button
         size="small"
@@ -1379,13 +1369,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         '--route-line': palette.divider,
       })}
     >
-      {data && workbenchOpen && (
-        <CustomGroupWorkbench
-          groups={data.custom_smart_groups}
-          nodes={smartCandidates}
-          onClose={() => setWorkbenchOpen(false)}
-        />
-      )}
       {data && !data.active && (
         <div className="network-route-paused">
           <span>切换到规则模式后，应用和网站分流规则生效。</span>

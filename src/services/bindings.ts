@@ -395,6 +395,7 @@ export type CustomSmartGroup_Deserialize = {
   strategy: CustomGroupStrategy
   probe: SmartProbe
   customProbeUrl?: string | null
+  testTargets?: ProbeTarget[]
   proxies: string[]
 }
 
@@ -404,6 +405,7 @@ export type CustomSmartGroup_Serialize = {
   strategy: CustomGroupStrategy
   probe: SmartProbe
   customProbeUrl?: string | null
+  testTargets?: ProbeTarget[]
   proxies: string[]
 }
 
@@ -849,7 +851,7 @@ export type NodeProbeEvent =
       region: string | null
       results: ProbeTargetResult[]
       allPassed: boolean
-      avgLatencyMs: number | null
+      baselineLatencyMs: number | null
     }
   | { type: 'finished'; runId: number; completed: number; cancelled: boolean }
   | { type: 'error'; runId: number; message: string }

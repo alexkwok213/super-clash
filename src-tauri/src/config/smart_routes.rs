@@ -27,6 +27,13 @@ pub(crate) enum CustomGroupStrategy {
     Fallback,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize, Serialize, specta::Type)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub(crate) enum ProbeTarget {
+    Builtin(String),
+    Url(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CustomSmartGroup {
@@ -36,6 +43,8 @@ pub(crate) struct CustomSmartGroup {
     pub probe: SmartProbe,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_probe_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub test_targets: Vec<ProbeTarget>,
     pub proxies: Vec<String>,
 }
 

@@ -665,6 +665,7 @@ pub(crate) async fn update_application_links(
 }
 
 pub(crate) async fn save_custom_smart_group(mut group: CustomSmartGroup) -> Result<()> {
+    group.test_targets = super::node_probe::normalize_targets(group.test_targets)?;
     group.name = group.name.trim().to_owned();
     ensure!(!group.id.trim().is_empty(), "Custom group ID is required");
     ensure!(

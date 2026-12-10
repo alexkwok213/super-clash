@@ -26,7 +26,6 @@ import {
 } from '@/components/home/optical-signal-stage'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
-import { CustomGroupWorkbench } from '@/components/network/custom-group-workbench'
 import {
   MainExitSwitcher,
   resolveMainExitView,
@@ -87,6 +86,8 @@ import {
   isConfigUpdateBusy,
   networkRouteError,
   networkRoutesQuery,
+  nodeTestingPath,
+  customGroupsWorkbenchPath,
   runningApplicationsQuery,
   useOptimisticNetworkRules,
 } from '@/services/network-routes'
@@ -326,7 +327,6 @@ function summarizeAppActivity(row: RouteRow, adapters: RouteAdapter[]) {
 const HomePage = () => {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [workbench, setWorkbench] = useState<'probe' | 'manage' | null>(null)
   const { pathname } = useLocation()
   const pageVisible = useVisibility()
   const themeMode = useThemeMode()
@@ -1062,7 +1062,9 @@ const HomePage = () => {
                           defaults={routingDefaults}
                           options={routeOptions}
                           measurements={measurements}
-                          onOpenWorkbench={() => setWorkbench('probe')}
+                          onOpenWorkbench={() => {
+                            void navigate(nodeTestingPath)
+                          }}
                           onSelectTarget={(nextTarget) => {
                             const mutations = buildMutationsForTarget(
                               row,
@@ -1167,15 +1169,6 @@ const HomePage = () => {
           </section>
         </main>
 
-        {workbench && routesData && (
-          <CustomGroupWorkbench
-            groups={routesData.custom_smart_groups}
-            nodes={routesData.smart_candidates}
-            initialTab={workbench}
-            onClose={() => setWorkbench(null)}
-          />
-        )}
-
         {/* Main Exit Hot-Switcher Liquid Glass Popover */}
         <Popover
           open={Boolean(routeMenuAnchor)}
@@ -1193,7 +1186,7 @@ const HomePage = () => {
             variant="popover"
             onManageCustomGroups={() => {
               setRouteMenuAnchor(null)
-              setWorkbench('manage')
+              void navigate(customGroupsWorkbenchPath)
             }}
             onClose={() => setRouteMenuAnchor(null)}
             onOpenAllProxies={() => {
