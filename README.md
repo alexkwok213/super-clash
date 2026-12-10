@@ -10,7 +10,7 @@ Super Clash 是基于开源项目 Clash Verge 的二次开发，直接继承自 
 
 ## 下载
 
-从 [GitHub Releases](https://github.com/alexkwok213/super-clash/releases) 下载 Windows x64 安装包。
+从 [最新版发布页](https://github.com/alexkwok213/super-clash/releases/latest) 下载 Windows x64 安装包或 macOS（Apple 芯片）DMG。
 
 ## 主要功能
 
