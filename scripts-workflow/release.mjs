@@ -1,6 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
+import {
+  readVersion,
+  versionFiles,
+  versionPatternFor,
+} from '../scripts/version-files.mjs'
+
 const env = process.env
 const repository = env.GITHUB_REPOSITORY
 const refreshLabel = 'Refresh this PR from latest dev'
@@ -13,12 +19,6 @@ const checked = (body, label = refreshLabel) =>
 const versionPattern = '(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)'
 const rcPattern = new RegExp(`^v${versionPattern}-rc(?:\\.(0|[1-9][0-9]*))?$`)
 const stablePattern = new RegExp(`^v${versionPattern}$`)
-const versionFiles = [
-  'package.json',
-  'src-tauri/tauri.conf.json',
-  'src-tauri/Cargo.toml',
-  'Cargo.lock',
-]
 const read = (path) => readFileSync(path, 'utf8')
 const json = (path) => JSON.parse(read(path))
 const run = (command, args, options = {}) =>
@@ -69,19 +69,10 @@ function output(values) {
   )
 }
 
-function versionPatternFor(path) {
-  if (path.endsWith('.json')) return /("version"\s*:\s*")[^"]+/
-  return path === 'Cargo.lock'
-    ? /(\[\[package\]\]\r?\nname = "clash-verge"\r?\nversion = ")[^"]+/
-    : /(^version\s*=\s*")[^"]+/m
-}
-
 function validateVersions(tag, sha) {
   for (const path of versionFiles) {
     const content = sha ? gitFile(sha, path) : read(path)
-    const version = path.endsWith('.json')
-      ? JSON.parse(content).version
-      : content.match(versionPatternFor(path))?.[0].split('"').at(-1)
+    const version = readVersion(path, content)
     if (`v${version}` !== tag)
       throw new Error(`${path} version does not match ${tag}.`)
   }

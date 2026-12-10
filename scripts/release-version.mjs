@@ -22,15 +22,26 @@
  *
  */
 
-import { execSync } from 'child_process'
-import fs from 'fs/promises'
-import path from 'path'
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { constants } from 'node:fs'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 
 import { program } from 'commander'
+import { compareVersions } from 'compare-versions'
+
+import {
+  readVersion,
+  versionFiles,
+  versionPatternFor,
+} from './version-files.mjs'
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
 
 function getGitShortCommit() {
   try {
-    return execSync('git rev-parse --short HEAD').toString().trim()
+    return git('rev-parse', '--short', 'HEAD')
   } catch {
     console.warn("[WARN]: Failed to get git short commit, fallback to 'nogit'")
     return 'nogit'
@@ -39,14 +50,12 @@ function getGitShortCommit() {
 
 function getLatestTauriCommit() {
   try {
-    const fullHash = execSync(
-      'bash ./scripts-workflow/get_latest_tauri_commit.bash',
-    )
-      .toString()
-      .trim()
-    const shortHash = execSync(`git rev-parse --short ${fullHash}`)
-      .toString()
-      .trim()
+    const fullHash = execFileSync(
+      'bash',
+      ['./scripts-workflow/get_latest_tauri_commit.bash'],
+      { encoding: 'utf8' },
+    ).trim()
+    const shortHash = git('rev-parse', '--short', fullHash)
     console.log(`[INFO]: Latest Tauri-related commit: ${shortHash}`)
     return shortHash
   } catch (error) {
@@ -87,157 +96,136 @@ function isValidVersion(version) {
   )
 }
 
-function normalizeVersion(version) {
-  return version.startsWith('v') ? version : `v${version}`
-}
-
 function getBaseVersion(version) {
   let base = version.replace(/-(alpha|beta|rc)(\.\d+)?/i, '')
   base = base.replace(/\+[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)*/g, '')
   return base
 }
 
-async function updatePackageVersion(newVersion) {
-  const _dirname = process.cwd()
-  const packageJsonPath = path.join(_dirname, 'package.json')
-  try {
-    const data = await fs.readFile(packageJsonPath, 'utf8')
-    const packageJson = JSON.parse(data)
-
-    console.log(
-      '[INFO]: Current package.json version is: ',
-      packageJson.version,
-    )
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
-    const updatedData = data.replace(
-      /^(\s*"version"\s*:\s*)"[^"]+"/m,
-      `$1"${versionWithoutV}"`,
-    )
-
-    if (updatedData === data) {
-      throw new Error('version field was not found in package.json')
+async function updateVersions(version) {
+  // Validate every source and stage its replacement before touching the tracked files.
+  const changes = []
+  for (const file of versionFiles) {
+    const original = await fs.readFile(file, 'utf8')
+    const current = readVersion(file, original)
+    const pattern = versionPatternFor(file)
+    if (typeof current !== 'string' || !pattern.test(original)) {
+      throw new Error(`Version field was not found in ${file}`)
     }
+    if (current !== version) {
+      changes.push({
+        file,
+        original,
+        updated: original.replace(pattern, (_, prefix) => prefix + version),
+        mode: (await fs.stat(file)).mode,
+        temporary: `${file}.${randomUUID()}.tmp`,
+      })
+    }
+  }
 
-    await fs.writeFile(packageJsonPath, updatedData, 'utf8')
-    console.log(`[INFO]: package.json version updated to: ${versionWithoutV}`)
+  const installed = []
+  try {
+    for (const change of changes) {
+      await fs.writeFile(change.temporary, change.updated, { flag: 'wx' })
+      await fs.chmod(change.temporary, change.mode)
+    }
+    for (const change of changes) {
+      await fs.rename(change.temporary, change.file)
+      installed.push(change)
+    }
   } catch (error) {
-    console.error('Error updating package.json version:', error)
+    await Promise.all(
+      installed.map(({ file, original }) => fs.writeFile(file, original)),
+    )
     throw error
+  } finally {
+    await Promise.all(
+      changes.map(({ temporary }) => fs.rm(temporary, { force: true })),
+    )
   }
 }
 
-async function updateCargoVersion(newVersion) {
-  const _dirname = process.cwd()
-  const cargoTomlPath = path.join(_dirname, 'src-tauri', 'Cargo.toml')
-  try {
-    const data = await fs.readFile(cargoTomlPath, 'utf8')
-    const lines = data.split('\n')
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
+async function localMacBuild(version, currentVersion) {
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+    throw new Error('Pass a stable version for a local macOS release')
+  }
+  const tag = `super-clash-${version}`
+  if (git('tag', '--list', tag)) throw new Error(`Tag ${tag} already exists`)
+  if (compareVersions(version, currentVersion) < 0) {
+    throw new Error(`Version ${version} is older than ${currentVersion}`)
+  }
+  const changelog = await fs.readFile('Changelog.md', 'utf8')
+  if (changelog.match(/^## (v\S+)$/m)?.[1] !== `v${version}`) {
+    throw new Error(
+      `Add the current ## v${version} section to Changelog.md before packaging`,
+    )
+  }
+  if (process.platform !== 'darwin')
+    throw new Error('This build requires macOS')
 
-    const updatedLines = lines.map((line) => {
-      if (line.trim().startsWith('version =')) {
-        return line.replace(
-          /version\s*=\s*"[^"]+"/,
-          `version = "${versionWithoutV}"`,
-        )
-      }
-      return line
+  const config = JSON.parse(
+    await fs.readFile('src-tauri/tauri.conf.json', 'utf8'),
+  )
+  const metadata = JSON.parse(
+    execFileSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], {
+      encoding: 'utf8',
+    }),
+  )
+  const directory = path.join(
+    metadata.target_directory,
+    'fast-release',
+    'bundle',
+    'dmg',
+  )
+  const archive = path.join(metadata.target_directory, 'releases')
+  const prefix = `${config.productName}_${version}_`
+  const artifacts = async (folder) => {
+    const files = await fs.readdir(folder).catch((error) => {
+      if (error.code === 'ENOENT') return []
+      throw error
     })
-
-    await fs.writeFile(cargoTomlPath, updatedLines.join('\n'), 'utf8')
-    console.log(`[INFO]: Cargo.toml version updated to: ${versionWithoutV}`)
-  } catch (error) {
-    console.error('Error updating Cargo.toml version:', error)
-    throw error
-  }
-}
-
-async function updateCargoLockVersion(newVersion) {
-  const _dirname = process.cwd()
-  const cargoLockPath = path.join(_dirname, 'Cargo.lock')
-  const versionWithoutV = newVersion.startsWith('v')
-    ? newVersion.slice(1)
-    : newVersion
-  const packageVersionPattern =
-    /(\[\[package\]\]\r?\nname = "clash-verge"\r?\nversion = )"[^"]+"/
-
-  try {
-    const data = await fs.readFile(cargoLockPath, 'utf8')
-    const updatedData = data.replace(
-      packageVersionPattern,
-      `$1"${versionWithoutV}"`,
+    return files.filter(
+      (file) => file.startsWith(prefix) && file.endsWith('.dmg'),
     )
-
-    if (updatedData === data) {
-      throw new Error('clash-verge package entry was not found in Cargo.lock')
+  }
+  for (const folder of [archive, directory]) {
+    if ((await artifacts(folder)).length) {
+      throw new Error(`A DMG for ${version} already exists in ${folder}`)
     }
+  }
 
-    await fs.writeFile(cargoLockPath, updatedData, 'utf8')
-    console.log(`[INFO]: Cargo.lock version updated to: ${versionWithoutV}`)
-  } catch (error) {
-    console.error('Error updating Cargo.lock version:', error)
-    throw error
+  await updateVersions(version)
+  execFileSync('pnpm', ['build:fast'], { stdio: 'inherit' })
+  const outputs = await artifacts(directory)
+  if (!outputs.length)
+    throw new Error(`No DMG for ${version} was generated in ${directory}`)
+  await fs.mkdir(archive, { recursive: true })
+  for (const file of outputs) {
+    const archived = path.join(archive, file)
+    await fs.copyFile(
+      path.join(directory, file),
+      archived,
+      constants.COPYFILE_EXCL,
+    )
+    console.log(archived)
   }
 }
 
-async function updateTauriConfigVersion(newVersion) {
-  const _dirname = process.cwd()
-  const tauriConfigPath = path.join(_dirname, 'src-tauri', 'tauri.conf.json')
-  try {
-    const data = await fs.readFile(tauriConfigPath, 'utf8')
-    const tauriConfig = JSON.parse(data)
-    const versionWithoutV = newVersion.startsWith('v')
-      ? newVersion.slice(1)
-      : newVersion
-
-    console.log(
-      '[INFO]: Current tauri.conf.json version is: ',
-      tauriConfig.version,
-    )
-
-    const updatedData = data.replace(
-      /^(\s*"version"\s*:\s*)"[^"]+"/m,
-      `$1"${versionWithoutV}"`,
-    )
-
-    if (updatedData === data) {
-      throw new Error('version field was not found in tauri.conf.json')
-    }
-
-    await fs.writeFile(tauriConfigPath, updatedData, 'utf8')
-    console.log(
-      `[INFO]: tauri.conf.json version updated to: ${versionWithoutV}`,
-    )
-  } catch (error) {
-    console.error('Error updating tauri.conf.json version:', error)
-    throw error
-  }
-}
-
-async function getCurrentVersion() {
-  const _dirname = process.cwd()
-  const packageJsonPath = path.join(_dirname, 'package.json')
-  try {
-    const data = await fs.readFile(packageJsonPath, 'utf8')
-    const packageJson = JSON.parse(data)
-    return packageJson.version
-  } catch (error) {
-    console.error('Error getting current version:', error)
-    throw error
-  }
-}
-
-async function main(versionArg) {
+async function main(versionArg, { buildMacos }) {
   if (!versionArg) {
     console.error('Error: Version argument is required')
     process.exit(1)
   }
 
   try {
+    const currentVersion = readVersion(
+      'package.json',
+      await fs.readFile('package.json', 'utf8'),
+    )
+    if (buildMacos) {
+      await localMacBuild(versionArg.replace(/^v/, ''), currentVersion)
+      return
+    }
     let newVersion
     const validTags = [
       'alpha',
@@ -249,7 +237,6 @@ async function main(versionArg) {
     ]
 
     if (validTags.includes(versionArg.toLowerCase())) {
-      const currentVersion = await getCurrentVersion()
       const baseVersion = getBaseVersion(currentVersion)
 
       if (versionArg.toLowerCase() === 'autobuild') {
@@ -267,14 +254,11 @@ async function main(versionArg) {
         console.error('Error: Invalid version format')
         process.exit(1)
       }
-      newVersion = normalizeVersion(versionArg)
+      newVersion = versionArg.replace(/^v/i, '')
     }
 
     console.log(`[INFO]: Updating versions to: ${newVersion}`)
-    await updatePackageVersion(newVersion)
-    await updateCargoVersion(newVersion)
-    await updateCargoLockVersion(newVersion)
-    await updateTauriConfigVersion(newVersion)
+    await updateVersions(newVersion)
     console.log('[SUCCESS]: All version updates completed successfully!')
   } catch (error) {
     console.error('[ERROR]: Failed to update versions:', error)
@@ -286,5 +270,6 @@ program
   .name('pnpm release-version')
   .description('Update project version numbers')
   .argument('<version>', 'version tag or full version')
+  .option('--build-macos', 'prepare and build a new local macOS release')
   .action(main)
   .parse(process.argv)

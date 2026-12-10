@@ -59,7 +59,8 @@ the ownership evidence the AI-slop review evaluates (see
     `pr-ai-slop-review.lock.yml`. Never edit the lock file directly.
 11. **Changelog.** Entries follow the rules in
     [`template/Changelog.md`](template/Changelog.md): one line per
-    user-visible change, no internals.
+    user-visible change, no internals. For local macOS release deliverables, use
+    `pnpm release:mac X.Y.Z` with the matching changelog section.
 
 ## Issue and PR Workflows
 

@@ -19,9 +19,16 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
-## v1.2.0
+## v1.3.0
 
 - 新增可在分流、总览和托盘复用的智能组合，支持按服务解锁与地区测速筛选节点
+- 新增默认分流策略，支持按应用和网站调整规则、选择测速用途与地区偏好
+- 优化应用与网站分流页，支持看板、列表和分组浏览，常用策略可在卡片上直接切换
+- 优化总览与托盘主出口切换，集中显示智能预设、自定义组合与手动线路
+- 修复单出口规则可能跳过指定线路的问题，并完善 AI 服务域名和选线稳定性
+
+## v1.2.0
+
 - 重构主窗口为顶部悬浮胶囊导航与「总览」「分流」「洞察」三大工作区
 - 新增「总览」实时光学通道舞台、一键「智能优选」最快节点与活跃应用行内一键分流
 - 新增全局命令面板（⌘K）快捷优选节点与工作区直达

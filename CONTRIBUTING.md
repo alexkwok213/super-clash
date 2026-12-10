@@ -113,6 +113,24 @@ Fast build for testing:
 pnpm build:fast
 ```
 
+### Package a Local macOS Release
+
+Add a new `## vX.Y.Z` section at the top of [Changelog.md](Changelog.md)
+with the user-visible changes. Use [Changelog.history.md](docs/Changelog.history.md)
+to look up archived releases.
+
+```bash
+git fetch --tags origin
+pnpm release:mac X.Y.Z
+```
+
+The command checks the changelog and refuses an existing `super-clash-X.Y.Z`
+tag or an already packaged DMG with that version. It updates all four
+version files and copies the packaged DMG to `target/releases/`. Commit the
+resulting version files and changelog before publishing. Development builds
+made with `pnpm build:fast` can reuse the current version without replacing
+the archived installer.
+
 ### Publish a Windows x64 Update
 
 Build the versioned NSIS installer, then run the following with the Super Clash
