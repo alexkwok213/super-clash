@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.3.1
+
+- 修复「组合与测速」误报 Gemini 失败，并区分地区不支持和无法确认。
+
 ## v1.3.0
 
 - 新增可在分流、总览和托盘复用的智能组合，支持按服务解锁与地区测速筛选节点

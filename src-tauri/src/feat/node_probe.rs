@@ -336,6 +336,8 @@ fn worker_config(proxies: &[Value], worker_ports: &[u16], controller_port: u16, 
 
 fn proxy_client(port: u16, timeout: Duration) -> Result<Client> {
     Ok(Client::builder()
+        // Match the media unlock client: Gemini's probe can fail over HTTP/2.
+        .http1_only()
         .proxy(Proxy::all(format!("http://127.0.0.1:{port}"))?)
         .timeout(timeout)
         .cookie_store(true)

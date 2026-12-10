@@ -79,7 +79,16 @@ function targetName(target: ProbeTarget) {
 }
 
 function resultLabel(result: ProbeTargetResult) {
-  const verdict = result.passed ? '通过' : '失败'
+  const unsupported =
+    result.detail?.startsWith('No') ||
+    result.detail === 'Unsupported Country/Region'
+  const verdict = result.passed
+    ? '通过'
+    : unsupported
+      ? '不支持'
+      : result.target.kind === 'builtin' && result.detail !== 'timeout'
+        ? '无法确认'
+        : '失败'
   const detail =
     result.region ??
     result.httpStatus ??
