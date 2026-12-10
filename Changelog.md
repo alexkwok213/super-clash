@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.0
+
+- 新增测速测试点的「全部」和「已选」视图，切换分类时只显示本类项目
+- 支持新增、编辑和删除测速分类及测试点，删除分类时保留其中的测试点
+
 ## v1.5.0
 
 - 精简应用分流分类为「海外」「国内」「未分类」，支持自建分类并移动应用

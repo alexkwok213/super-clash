@@ -17,11 +17,10 @@ import {
   Typography,
 } from '@mui/material'
 import { Channel } from '@tauri-apps/api/core'
-import { useEffect, useRef, useState } from 'react'
+import { useLocalStorage } from 'foxact/use-local-storage'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { VirtualList } from '@/components/base/virtual-list'
-import { DEFAULT_TEST_LIST } from '@/components/test/default-tests'
-import { TestViewer, type TestViewerRef } from '@/components/test/test-viewer'
 import { useVerge } from '@/hooks/use-verge'
 import type {
   CustomGroupStrategy,
@@ -37,11 +36,14 @@ import {
   saveCustomSmartGroup,
 } from '@/services/network-routes'
 
+import { ProbeCatalogDialog } from './probe-catalog-dialog'
 import { type NodeResult, ProbeResults } from './probe-results'
 import {
+  choicesInCategory,
+  createProbeCatalog,
   defaultProbeTargets,
-  normalizeProbeUrl,
-  probeTargetCategories,
+  presetServices,
+  type ProbeCatalog,
   probeTargetKey,
 } from './probe-targets'
 import {
@@ -151,17 +153,27 @@ export function CustomGroupWorkbench({
   onTabChange: (tab: 'probe' | 'manage') => void
   currentExit?: string
 }) {
-  const { verge, patchVerge } = useVerge()
-  const siteViewerRef = useRef<TestViewerRef>(null)
-  const [targets, setTargets] = useState<ProbeTarget[]>(defaultProbeTargets)
+  const { verge } = useVerge()
+  const [savedCatalog, setCatalog] = useLocalStorage<ProbeCatalog>(
+    'insight-probe-catalog',
+  )
+  const catalog = useMemo(
+    () => savedCatalog ?? createProbeCatalog(verge?.test_list ?? []),
+    [savedCatalog, verge?.test_list],
+  )
+  const [targetSelection, setTargetSelection] = useState<ProbeTarget[] | null>(
+    null,
+  )
   const [testedTargets, setTestedTargets] = useState<ProbeTarget[]>([])
-  const [category, setCategory] = useState('ai')
+  const [testedLabels, setTestedLabels] = useState<Map<string, string>>(
+    () => new Map(),
+  )
+  const [category, setCategory] = useState('all')
+  const [manageCatalog, setManageCatalog] = useState(false)
   const [groupScopeId, setGroupScopeId] = useState<string>()
   const [onlyPassed, setOnlyPassed] = useState(false)
   const [showSave, setShowSave] = useState(false)
-  const [savingSite, setSavingSite] = useState(false)
   const [resultRevision, setResultRevision] = useState(0)
-  const [urlInput, setUrlInput] = useState('')
   const [region, setRegion] = useState('any')
   const [results, setResults] = useState<NodeResult[]>([])
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
@@ -191,19 +203,32 @@ export function CustomGroupWorkbench({
     }
   }, [])
 
-  const sites = verge?.test_list ?? []
-  const savedSites = sites.flatMap((item) => {
-    const url = normalizeProbeUrl(item.url ?? '')
-    return url
-      ? [
-          {
-            item,
-            name: item.name || url,
-            target: { kind: 'url', value: url } as const,
-          },
-        ]
-      : []
-  })
+  const catalogLabels = useMemo(
+    () =>
+      new Map(
+        catalog.choices.map(({ target, name }) => [
+          probeTargetKey(target),
+          name,
+        ]),
+      ),
+    [catalog],
+  )
+  const categories = [
+    { id: 'all', label: '全部' },
+    ...catalog.categories,
+    ...(choicesInCategory(catalog, 'unassigned').length
+      ? [{ id: 'unassigned', label: '未分类' }]
+      : []),
+  ]
+  const activeCategory =
+    category === 'selected' || categories.some(({ id }) => id === category)
+      ? category
+      : 'all'
+  const targets =
+    targetSelection ??
+    defaultProbeTargets.filter((target) =>
+      catalogLabels.has(probeTargetKey(target)),
+    )
   const groupScope = groups.find(({ id }) => id === groupScopeId)
   const scope =
     (region === 'current' && !currentExit) ||
@@ -212,14 +237,11 @@ export function CustomGroupWorkbench({
       : region
   const selectedTargetKeys = new Set(targets.map(probeTargetKey))
   const targetName = (target: ProbeTarget) =>
-    [
-      ...savedSites,
-      ...probeTargetCategories.flatMap(({ choices }) => choices),
-    ].find((item) => probeTargetKey(item.target) === probeTargetKey(target))
-      ?.name ??
+    catalogLabels.get(probeTargetKey(target)) ??
     (target.kind === 'url' && URL.canParse(target.value)
       ? new URL(target.value).hostname
-      : target.value)
+      : (presetServices.find((choice) => choice.target.value === target.value)
+          ?.name ?? target.value))
   const passed = results.filter(({ allPassed }) => allPassed)
   const rows = onlyPassed ? passed : results
   const displayRows = running
@@ -237,75 +259,47 @@ export function CustomGroupWorkbench({
   }).filter(({ name }) =>
     name.toLowerCase().includes(nodeSearch.trim().toLowerCase()),
   )
-  const activeChoices =
-    probeTargetCategories.find(({ id }) => id === category)?.choices ?? []
   const visibleChoices =
-    category === 'custom'
-      ? [
-          ...new Map(
-            savedSites.map((choice) => [probeTargetKey(choice.target), choice]),
-          ).values(),
-        ]
-      : activeChoices
-  const visibleKeys = new Set(
-    visibleChoices.map(({ target }) => probeTargetKey(target)),
-  )
+    activeCategory === 'selected'
+      ? targets.map((target) => ({ name: targetName(target), target }))
+      : choicesInCategory(catalog, activeCategory)
   const resultTargetsChanged =
     testedTargets.length > 0 &&
     (testedTargets.length !== targets.length ||
       testedTargets.some(
         (target) => !selectedTargetKeys.has(probeTargetKey(target)),
       ))
-  const currentOptions = [
-    ...visibleChoices,
-    ...targets
-      .filter((target) => !visibleKeys.has(probeTargetKey(target)))
-      .map((target) => ({ name: targetName(target), target })),
-  ]
-
   function toggleTarget(target: ProbeTarget) {
     const key = probeTargetKey(target)
-    setTargets((previous) =>
-      previous.some((item) => probeTargetKey(item) === key)
+    setTargetSelection((current) => {
+      const previous = current ?? targets
+      return previous.some((item) => probeTargetKey(item) === key)
         ? previous.filter((item) => probeTargetKey(item) !== key)
-        : [...previous, target],
-    )
+        : [...previous, target]
+    })
   }
 
-  async function addUrl() {
-    if (savingSite) return
-    const url = normalizeProbeUrl(urlInput)
-    if (!url) {
-      setError('请输入有效的 HTTPS 网址')
-      return
-    }
-    setUrlInput('')
-    setError('')
-    const target = { kind: 'url', value: url } as const
-    setTargets((previous) =>
-      previous.some((item) => probeTargetKey(item) === probeTargetKey(target))
-        ? previous
-        : [...previous, target],
-    )
-    if (savedSites.some((saved) => saved.target.value === url)) return
-    setSavingSite(true)
-    try {
-      await patchVerge({
-        test_list: [
-          ...(verge?.test_list ?? DEFAULT_TEST_LIST),
-          {
-            uid: crypto.randomUUID(),
-            name: new URL(url).hostname,
-            url,
-            icon: '',
-          },
-        ],
-      })
-    } catch (reason) {
-      setError(`网址已加入本次检测，保存失败：${networkRouteError(reason)}`)
-    } finally {
-      setSavingSite(false)
-    }
+  function updateCatalog(
+    next: ProbeCatalog,
+    previous?: ProbeTarget,
+    replacement?: ProbeTarget,
+  ) {
+    setCatalog(next)
+    if (!previous) return
+    const key = probeTargetKey(previous)
+    setTargetSelection((current) => [
+      ...new Map(
+        (current ?? targets)
+          .flatMap((target) =>
+            probeTargetKey(target) === key
+              ? replacement
+                ? [replacement]
+                : []
+              : [target],
+          )
+          .map((target) => [probeTargetKey(target), target]),
+      ).values(),
+    ])
   }
 
   function runFromToolbar() {
@@ -330,6 +324,14 @@ export function CustomGroupWorkbench({
     if (sessionRef.current || !targetList.length) return
     setResults([])
     setTestedTargets(targetList)
+    setTestedLabels(
+      new Map(
+        targetList.map((target) => [
+          probeTargetKey(target),
+          targetName(target),
+        ]),
+      ),
+    )
     setOnlyPassed(false)
     setSelected(new Set())
     setShowSave(false)
@@ -401,7 +403,8 @@ export function CustomGroupWorkbench({
         : { kind: 'url', value: 'https://www.gstatic.com/generate_204' }
     const saved = group.testTargets?.length ? group.testTargets : [target]
     onTabChange('probe')
-    setTargets(saved)
+    setTargetSelection(saved)
+    setCategory('selected')
     setRegion('group')
     setGroupScopeId(group.id)
     setDestination(group.id)
@@ -505,37 +508,62 @@ export function CustomGroupWorkbench({
         {tab === 'probe' ? (
           <>
             <Stack className="insight-panel insight-config" spacing={1.25}>
-              <Stack
-                direction="row"
-                sx={{ flexWrap: 'wrap', gap: 0.5 }}
-                aria-label="检测目标分类"
-              >
-                {probeTargetCategories.map(({ id, label, choices }) => {
-                  const items = id === 'custom' ? savedSites : choices
-                  const count = items.filter(({ target }) =>
-                    selectedTargetKeys.has(probeTargetKey(target)),
-                  ).length
-                  return (
+              <div className="insight-toolbar">
+                <Stack
+                  direction="row"
+                  sx={{ flexWrap: 'wrap', gap: 0.5 }}
+                  role="group"
+                  aria-label="检测目标分类"
+                >
+                  {categories.map(({ id, label }) => (
                     <Button
                       key={id}
                       size="small"
-                      color={id === category ? 'primary' : 'inherit'}
-                      variant={id === category ? 'outlined' : 'text'}
-                      aria-pressed={id === category}
+                      color={id === activeCategory ? 'primary' : 'inherit'}
+                      variant={id === activeCategory ? 'outlined' : 'text'}
+                      aria-pressed={id === activeCategory}
                       onClick={() => setCategory(id)}
                     >
                       {label}
-                      {count ? `（${count}）` : ''}
                     </Button>
-                  )
-                })}
-              </Stack>
+                  ))}
+                </Stack>
+                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                  <Button
+                    size="small"
+                    variant={
+                      activeCategory === 'selected' ? 'outlined' : 'text'
+                    }
+                    aria-pressed={activeCategory === 'selected'}
+                    onClick={() => setCategory('selected')}
+                  >
+                    已选（{targets.length}）
+                  </Button>
+                  <Button
+                    size="small"
+                    disabled={running}
+                    onClick={() => setManageCatalog(true)}
+                  >
+                    管理测试点
+                  </Button>
+                </Stack>
+              </div>
               <Stack
                 direction="row"
                 sx={{ flexWrap: 'wrap', gap: 0.75 }}
-                aria-label="检测目标"
+                role="group"
+                aria-label={
+                  activeCategory === 'selected' ? '已选测试点' : '分类测试点'
+                }
               >
-                {currentOptions.map(({ name, target }) => {
+                {visibleChoices.length === 0 && (
+                  <Typography variant="body2" color="text.secondary">
+                    {activeCategory === 'selected'
+                      ? '还没有选择测试点。'
+                      : '该分类暂无测试点。'}
+                  </Typography>
+                )}
+                {visibleChoices.map(({ name, target }) => {
                   const key = probeTargetKey(target)
                   const checked = selectedTargetKeys.has(key)
                   return (
@@ -551,49 +579,6 @@ export function CustomGroupWorkbench({
                   )
                 })}
               </Stack>
-              {category === 'custom' && (
-                <>
-                  <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-                    <TextField
-                      size="small"
-                      label="自定义 HTTPS 网址"
-                      value={urlInput}
-                      disabled={running || savingSite}
-                      onChange={(event) => setUrlInput(event.target.value)}
-                      sx={{ flex: 1, minWidth: 180 }}
-                      onKeyDown={(event) => {
-                        if (
-                          event.key === 'Enter' &&
-                          !event.nativeEvent.isComposing
-                        ) {
-                          event.preventDefault()
-                          void addUrl()
-                        }
-                      }}
-                    />
-                    <Button
-                      disabled={running || savingSite || !urlInput.trim()}
-                      onClick={() => void addUrl()}
-                    >
-                      添加网址
-                    </Button>
-                  </Stack>
-                  {sites.length > 0 && (
-                    <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                      {sites.map((item) => (
-                        <Button
-                          key={item.uid}
-                          size="small"
-                          disabled={running}
-                          onClick={() => siteViewerRef.current?.edit(item)}
-                        >
-                          编辑 {item.name || item.url}
-                        </Button>
-                      ))}
-                    </Stack>
-                  )}
-                </>
-              )}
               <Divider />
               <div className="insight-toolbar">
                 <Stack
@@ -610,10 +595,7 @@ export function CustomGroupWorkbench({
                   />
                   <Button
                     variant={running ? 'outlined' : 'contained'}
-                    disabled={
-                      !running &&
-                      (!targets.length || !nodes.length || savingSite)
-                    }
+                    disabled={!running && (!targets.length || !nodes.length)}
                     onClick={runFromToolbar}
                   >
                     {running ? '停止检测' : '开始检测'}
@@ -670,7 +652,10 @@ export function CustomGroupWorkbench({
                   key={resultRevision}
                   rows={displayRows}
                   targets={testedTargets}
-                  targetName={targetName}
+                  targetName={(target) =>
+                    testedLabels.get(probeTargetKey(target)) ??
+                    targetName(target)
+                  }
                   currentExit={currentExit}
                   selected={selected}
                   onToggle={(name, checked) =>
@@ -1071,28 +1056,14 @@ export function CustomGroupWorkbench({
           </Button>
         </DialogActions>
       </Dialog>
-      <TestViewer
-        ref={siteViewerRef}
-        onChange={(_, patch) => {
-          const url = patch?.url && normalizeProbeUrl(patch.url)
-          if (url) {
-            const previous = savedSites.find(
-              ({ item }) => item.uid === patch.uid,
-            )?.target.value
-            setTargets((current) =>
-              current.some(
-                (target) => target.kind === 'url' && target.value === previous,
-              )
-                ? current.map((target) =>
-                    target.kind === 'url' && target.value === previous
-                      ? { kind: 'url', value: url }
-                      : target,
-                  )
-                : current,
-            )
-          }
-        }}
-      />
+      {manageCatalog && (
+        <ProbeCatalogDialog
+          catalog={catalog}
+          initialCategory={activeCategory}
+          onChange={updateCatalog}
+          onClose={() => setManageCatalog(false)}
+        />
+      )}
       <Dialog
         open={Boolean(deleteGroup)}
         onClose={saving ? undefined : () => setDeleteGroup(null)}

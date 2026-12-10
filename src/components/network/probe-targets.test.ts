@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest'
 import type { ProbeTargetResult } from '@/services/bindings'
 
 import {
+  choicesInCategory,
+  createProbeCatalog,
   defaultProbeTargets,
   describeProbeResult,
   probeTargetCategories,
+  removeProbeCategory,
 } from './probe-targets'
 
 function gemini(overrides: Partial<ProbeTargetResult> = {}): ProbeTargetResult {
@@ -21,6 +24,34 @@ function gemini(overrides: Partial<ProbeTargetResult> = {}): ProbeTargetResult {
 }
 
 describe('insight probe results', () => {
+  it('lists only members of the browsed category and includes every point under All', () => {
+    const catalog = createProbeCatalog([
+      { name: 'Example', url: 'example.org#section' },
+    ])
+    expect(
+      choicesInCategory(catalog, 'search').map(({ name }) => name),
+    ).toEqual(['Google', 'Bing'])
+    expect(
+      choicesInCategory(catalog, 'custom').map(({ target }) => target.value),
+    ).toEqual(['https://example.org/'])
+    expect(choicesInCategory(catalog, 'all')).toHaveLength(
+      catalog.choices.length,
+    )
+    expect(choicesInCategory(catalog, 'all').map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Google', 'Gemini 网页', 'Example']),
+    )
+  })
+
+  it('moves points to Uncategorized when their category is removed', () => {
+    const catalog = createProbeCatalog([])
+    const next = removeProbeCategory(catalog, 'search')
+    expect(next.categories.some(({ id }) => id === 'search')).toBe(false)
+    expect(
+      choicesInCategory(next, 'unassigned').map(({ name }) => name),
+    ).toEqual(['Google', 'Bing'])
+    expect(choicesInCategory(next, 'all')).toHaveLength(catalog.choices.length)
+  })
+
   it('starts with the AI choices and groups the other targets by use', () => {
     expect(defaultProbeTargets.map(({ value }) => value)).toEqual([
       'gemini',

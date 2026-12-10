@@ -1,6 +1,16 @@
-import type { ProbeTarget, ProbeTargetResult } from '@/services/bindings'
+import type {
+  IVergeTestItem,
+  ProbeTarget,
+  ProbeTargetResult,
+} from '@/services/bindings'
 
 type ProbeChoice = { name: string; target: ProbeTarget }
+
+export type CatalogChoice = ProbeChoice & { categoryId: string | null }
+export type ProbeCatalog = {
+  categories: { id: string; label: string }[]
+  choices: CatalogChoice[]
+}
 
 const builtin = (value: string, name: string): ProbeChoice => ({
   name,
@@ -82,6 +92,56 @@ export function normalizeProbeUrl(input: string) {
     return url.href
   } catch {
     return null
+  }
+}
+
+export const presetServices = probeTargetCategories.flatMap(({ choices }) =>
+  choices.filter(({ target }) => target.kind === 'builtin'),
+)
+
+export function createProbeCatalog(
+  legacySites: readonly IVergeTestItem[],
+): ProbeCatalog {
+  const categories = probeTargetCategories.map(({ id, label }) => ({
+    id,
+    label,
+  }))
+  const choices: CatalogChoice[] = probeTargetCategories.flatMap(
+    ({ id, choices }) =>
+      choices.map((choice) => ({ ...choice, categoryId: id })),
+  )
+  const known = new Set(choices.map(({ target }) => probeTargetKey(target)))
+  for (const site of legacySites) {
+    const value = normalizeProbeUrl(site.url ?? '')
+    if (!value) continue
+    const target = { kind: 'url', value } as const
+    const key = probeTargetKey(target)
+    if (known.has(key)) continue
+    known.add(key)
+    choices.push({
+      name: site.name?.trim() || new URL(value).hostname,
+      target,
+      categoryId: 'custom',
+    })
+  }
+  return { categories, choices }
+}
+
+export function choicesInCategory(catalog: ProbeCatalog, categoryId: string) {
+  if (categoryId === 'all') return catalog.choices
+  const id = categoryId === 'unassigned' ? null : categoryId
+  return catalog.choices.filter((choice) => choice.categoryId === id)
+}
+
+export function removeProbeCategory(
+  catalog: ProbeCatalog,
+  id: string,
+): ProbeCatalog {
+  return {
+    categories: catalog.categories.filter((category) => category.id !== id),
+    choices: catalog.choices.map((choice) =>
+      choice.categoryId === id ? { ...choice, categoryId: null } : choice,
+    ),
   }
 }
 
