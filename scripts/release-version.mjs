@@ -32,6 +32,10 @@ import { program } from 'commander'
 import { compareVersions } from 'compare-versions'
 
 import {
+  resolveMacReleaseIdentity,
+  verifyMacArtifacts,
+} from './macos-distribution.mjs'
+import {
   readVersion,
   versionFiles,
   versionPatternFor,
@@ -167,6 +171,7 @@ async function localMacBuild(version, currentVersion) {
     process.env.TAURI_SIGNING_PRIVATE_KEY_PATH
   if (!signingKey)
     throw new Error('Set the macOS updater signing key before packaging')
+  const signingIdentity = resolveMacReleaseIdentity()
 
   const config = JSON.parse(
     await fs.readFile('src-tauri/tauri.conf.json', 'utf8'),
@@ -218,7 +223,11 @@ async function localMacBuild(version, currentVersion) {
     ],
     {
       stdio: 'inherit',
-      env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY: signingKey },
+      env: {
+        ...process.env,
+        APPLE_SIGNING_IDENTITY: signingIdentity,
+        TAURI_SIGNING_PRIVATE_KEY: signingKey,
+      },
     },
   )
   const outputs = await artifacts(directory)
@@ -256,6 +265,11 @@ async function localMacBuild(version, currentVersion) {
     url: `https://github.com/alexkwok213/super-clash/releases/download/${tag}/${updateAsset}`,
     signature,
   }
+  await verifyMacArtifacts(
+    path.join(directory, outputs[0]),
+    updateBundle,
+    config.productName,
+  )
   await fs.mkdir(archive, { recursive: true })
   const updateDestination = path.join(archive, updateAsset)
   const manifestDestination = path.join(

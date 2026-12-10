@@ -43,6 +43,19 @@ function fixture(t, overrides = {}) {
         encoding: 'utf8',
         env,
       }),
+    setEnv: (changes) => Object.assign(env, changes),
+    stubSecurity: (output) => {
+      const bin = path.join(root, 'bin')
+      mkdirSync(bin)
+      writeFileSync(
+        path.join(bin, 'security'),
+        `#!/bin/sh\ncat <<'EOF'\n${output}\nEOF\n`,
+        {
+          mode: 0o755,
+        },
+      )
+      env.PATH = bin + path.delimiter + env.PATH
+    },
     git: (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }),
   }
 }
@@ -69,6 +82,51 @@ test('a macOS release without a signing key leaves the version unchanged', {
   const result = repo.run('1.3.0', '--build-macos')
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /Set the macOS updater signing key/)
+  assert.equal(repo.read('package.json'), files['package.json'])
+})
+
+test('Apple Development does not qualify for a macOS release', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const repo = fixture(t, { 'Changelog.md': '## v1.3.0\n\n- New release\n' })
+  repo.git('init', '-q')
+  repo.stubSecurity(
+    '  1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Apple Development: Fixture"',
+  )
+  repo.setEnv({
+    TAURI_SIGNING_PRIVATE_KEY_PATH: '/unused-fixture-key',
+    APPLE_SIGNING_IDENTITY: '',
+  })
+  const result = repo.run('1.3.0', '--build-macos')
+  assert.notEqual(result.status, 0)
+  assert.match(
+    result.stderr,
+    /Install a valid Developer ID Application identity/,
+  )
+  assert.equal(repo.read('package.json'), files['package.json'])
+})
+
+test('a Developer ID release also requires notarization credentials', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const repo = fixture(t, { 'Changelog.md': '## v1.3.0\n\n- New release\n' })
+  repo.git('init', '-q')
+  repo.stubSecurity(
+    '  1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Developer ID Application: Fixture (TEAMID)"',
+  )
+  repo.setEnv({
+    TAURI_SIGNING_PRIVATE_KEY_PATH: '/unused-fixture-key',
+    APPLE_SIGNING_IDENTITY: '',
+    APPLE_ID: '',
+    APPLE_PASSWORD: '',
+    APPLE_TEAM_ID: '',
+    APPLE_API_KEY: '',
+    APPLE_API_ISSUER: '',
+    APPLE_API_KEY_PATH: '',
+  })
+  const result = repo.run('1.3.0', '--build-macos')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Configure Apple notarization credentials/)
   assert.equal(repo.read('package.json'), files['package.json'])
 })
 

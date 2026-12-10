@@ -125,6 +125,12 @@ the private key outside the repository. On the release Mac, the key is stored
 in `~/.config/super-clash/macos-updater/release.key` and its password is in
 Keychain under `io.github.superclash.macos-updater`.
 
+Install the **Developer ID Application** certificate and its private key in
+Keychain. Set `APPLE_SIGNING_IDENTITY` if Keychain has multiple eligible
+identities. Configure Tauri notarization with either `APPLE_ID`, `APPLE_PASSWORD`
+and `APPLE_TEAM_ID`, or `APPLE_API_KEY`, `APPLE_API_ISSUER` and
+`APPLE_API_KEY_PATH`.
+
 ```bash
 git fetch --tags origin
 pnpm release:mac X.Y.Z
@@ -134,7 +140,11 @@ The command checks the changelog and refuses an existing `super-clash-X.Y.Z`
 tag or an already packaged DMG with that version. It updates all four
 version files and writes the DMG, signed update archive, and architecture-specific
 manifest to `target/releases/`. Commit the resulting version files and changelog
-before publishing. Upload the DMG and `.app.tar.gz` to `super-clash-X.Y.Z` as
+before publishing. The command verifies the Developer ID signature and stapled
+notarization ticket inside both the mounted DMG and the extracted update archive
+before copying them. For a new distribution identity, also test first launch on
+a second Mac with default Gatekeeper settings. Upload the DMG and
+`.app.tar.gz` to `super-clash-X.Y.Z` as
 a GitHub Release with `--latest=false`. After verifying the assets are publicly
 available, copy the generated manifest to `updates/macos-<arch>.json` and push it
 to `main`. This publishes the macOS update while preserving the Windows feed.
