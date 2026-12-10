@@ -119,6 +119,12 @@ Add a new `## vX.Y.Z` section at the top of [Changelog.md](Changelog.md)
 with the user-visible changes. Use [Changelog.history.md](docs/Changelog.history.md)
 to look up archived releases.
 
+Set `TAURI_SIGNING_PRIVATE_KEY_PATH` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+for the key matching the public key in `src-tauri/tauri.macos.conf.json`. Keep
+the private key outside the repository. On the release Mac, the key is stored
+in `~/.config/super-clash/macos-updater/release.key` and its password is in
+Keychain under `io.github.superclash.macos-updater`.
+
 ```bash
 git fetch --tags origin
 pnpm release:mac X.Y.Z
@@ -126,8 +132,13 @@ pnpm release:mac X.Y.Z
 
 The command checks the changelog and refuses an existing `super-clash-X.Y.Z`
 tag or an already packaged DMG with that version. It updates all four
-version files and copies the packaged DMG to `target/releases/`. Commit the
-resulting version files and changelog before publishing. Development builds
+version files and writes the DMG, signed update archive, and architecture-specific
+manifest to `target/releases/`. Commit the resulting version files and changelog
+before publishing. Upload the DMG and `.app.tar.gz` to `super-clash-X.Y.Z` as
+a GitHub Release with `--latest=false`. After verifying the assets are publicly
+available, copy the generated manifest to `updates/macos-<arch>.json` and push it
+to `main`. This publishes the macOS update while preserving the Windows feed.
+Development builds
 made with `pnpm build:fast` can reuse the current version without replacing
 the archived installer.
 

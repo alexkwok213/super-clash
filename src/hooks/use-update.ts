@@ -6,7 +6,7 @@ import { useVerge } from './use-verge'
 
 const LAST_CHECK_KEY = 'last_check_update'
 const REQUEST_KEY = ['updatePromptRequest']
-export const supportsAppUpdates = getSystem() === 'windows'
+export const supportsAppUpdates = ['windows', 'macos'].includes(getSystem())
 
 const readLastCheckTime = (): number | null => {
   const stored = localStorage.getItem(LAST_CHECK_KEY)
@@ -40,7 +40,8 @@ export const useUpdatePrompt = () => {
   const { data: availableUpdate } = useQuery({
     queryKey: ['checkUpdate'],
     queryFn: fetchUpdate,
-    enabled: supportsAppUpdates && !!verge && verge.notify_app_updates !== false,
+    enabled:
+      supportsAppUpdates && !!verge && verge.notify_app_updates !== false,
     retry: 2,
     staleTime: 60 * 60 * 1000,
     refetchInterval: 24 * 60 * 60 * 1000,

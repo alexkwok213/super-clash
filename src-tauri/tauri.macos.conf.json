@@ -30,5 +30,14 @@
       },
       "infoPlist": "packages/macos/info_merge.plist"
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwNUQ0OTAwOTQ0MTJERUQKUldUdExVR1VBRWxkZ0FRejBxYkVwZ244WE1nOWxoWGQvblY3TjdxVDlMNmZEM0Fra3FMUlJCd2cK",
+      "endpoints": [
+        "https://raw.githubusercontent.com/alexkwok213/super-clash/main/updates/macos-{{arch}}.json"
+      ],
+      "requireSignedVersion": true
+    }
   }
 }

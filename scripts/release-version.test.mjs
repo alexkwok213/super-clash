@@ -25,6 +25,9 @@ const files = {
 
 function fixture(t, overrides = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'super-clash-version-'))
+  const env = { ...process.env }
+  delete env.TAURI_SIGNING_PRIVATE_KEY
+  delete env.TAURI_SIGNING_PRIVATE_KEY_PATH
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(path.join(root, 'src-tauri'))
   for (const [file, contents] of Object.entries({ ...files, ...overrides })) {
@@ -38,6 +41,7 @@ function fixture(t, overrides = {}) {
       spawnSync(process.execPath, [script, ...args], {
         cwd: root,
         encoding: 'utf8',
+        env,
       }),
     git: (...args) => execFileSync('git', args, { cwd: root, stdio: 'pipe' }),
   }
@@ -55,6 +59,17 @@ test('updates every version, leaves other packages alone and can be retried', (t
   assert.ok(repo.read('Cargo.lock').endsWith(other))
   if (process.platform !== 'win32') assert.equal(repo.mode(manifest), 0o755)
   assert.equal(repo.run('1.3.0').status, 0)
+})
+
+test('a macOS release without a signing key leaves the version unchanged', {
+  skip: process.platform !== 'darwin',
+}, (t) => {
+  const repo = fixture(t, { 'Changelog.md': '## v1.3.0\n\n- New release\n' })
+  repo.git('init', '-q')
+  const result = repo.run('1.3.0', '--build-macos')
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Set the macOS updater signing key/)
+  assert.equal(repo.read('package.json'), files['package.json'])
 })
 
 test('a missing Cargo lock entry leaves all version files untouched', (t) => {

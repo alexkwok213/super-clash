@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.9
+
+- 新增 macOS 应用内更新，发现新版后提醒，确认后下载并安装
+
 ## v1.6.8
 
 - 将实时吞吐曲线和订阅余量合并到总览主卡，集中查看网速、连接和订阅

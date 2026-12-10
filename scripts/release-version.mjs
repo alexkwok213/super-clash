@@ -162,6 +162,11 @@ async function localMacBuild(version, currentVersion) {
   }
   if (process.platform !== 'darwin')
     throw new Error('This build requires macOS')
+  const signingKey =
+    process.env.TAURI_SIGNING_PRIVATE_KEY ||
+    process.env.TAURI_SIGNING_PRIVATE_KEY_PATH
+  if (!signingKey)
+    throw new Error('Set the macOS updater signing key before packaging')
 
   const config = JSON.parse(
     await fs.readFile('src-tauri/tauri.conf.json', 'utf8'),
@@ -178,6 +183,11 @@ async function localMacBuild(version, currentVersion) {
     'dmg',
   )
   const archive = path.join(metadata.target_directory, 'releases')
+  const macBundle = path.join(directory, '..', 'macos')
+  const updateBundle = path.join(macBundle, `${config.productName}.app.tar.gz`)
+  const macConfig = JSON.parse(
+    await fs.readFile('src-tauri/tauri.macos.conf.json', 'utf8'),
+  )
   const prefix = `${config.productName}_${version}_`
   const artifacts = async (folder) => {
     const files = await fs.readdir(folder).catch((error) => {
@@ -195,11 +205,71 @@ async function localMacBuild(version, currentVersion) {
   }
 
   await updateVersions(version)
-  execFileSync('pnpm', ['build:fast'], { stdio: 'inherit' })
+  execFileSync(
+    'pnpm',
+    [
+      'tauri',
+      'build',
+      '--config',
+      JSON.stringify({ bundle: { createUpdaterArtifacts: true } }),
+      '--',
+      '--profile',
+      'fast-release',
+    ],
+    {
+      stdio: 'inherit',
+      env: { ...process.env, TAURI_SIGNING_PRIVATE_KEY: signingKey },
+    },
+  )
   const outputs = await artifacts(directory)
   if (!outputs.length)
     throw new Error(`No DMG for ${version} was generated in ${directory}`)
+  const architecture = /_(aarch64|x64|x86_64)\.dmg$/.exec(outputs[0])?.[1]
+  if (outputs.length !== 1 || !architecture)
+    throw new Error('Expected one architecture-specific macOS installer')
+  const arch = architecture === 'x64' ? 'x86_64' : architecture
+  const signature = (await fs.readFile(`${updateBundle}.sig`, 'utf8')).trim()
+  const [, signatureLine, trustedComment] = Buffer.from(signature, 'base64')
+    .toString('utf8')
+    .split(/\r?\n/)
+  const [, publicKeyLine] = Buffer.from(
+    macConfig.plugins.updater.pubkey,
+    'base64',
+  )
+    .toString('utf8')
+    .split(/\r?\n/)
+  const keyId = (line) => Buffer.from(line, 'base64').subarray(2, 10)
+  if (
+    !signatureLine ||
+    !publicKeyLine ||
+    !keyId(signatureLine).equals(keyId(publicKeyLine)) ||
+    !trustedComment?.split('\t').includes(`version:${version}`)
+  ) {
+    throw new Error(
+      'The updater signature must match the configured macOS key and release version',
+    )
+  }
+  const updateAsset = `Super.Clash_${version}_${arch}.app.tar.gz`
+  const manifest = {
+    version,
+    notes: changelog.split(/^## v[^\n]+$/m)[1].trim(),
+    url: `https://github.com/alexkwok213/super-clash/releases/download/${tag}/${updateAsset}`,
+    signature,
+  }
   await fs.mkdir(archive, { recursive: true })
+  const updateDestination = path.join(archive, updateAsset)
+  const manifestDestination = path.join(
+    archive,
+    `macos-${arch}-${version}.json`,
+  )
+  await fs.copyFile(updateBundle, updateDestination, constants.COPYFILE_EXCL)
+  await fs.writeFile(
+    manifestDestination,
+    JSON.stringify(manifest, null, 2) + '\n',
+    { flag: 'wx' },
+  )
+  console.log(updateDestination)
+  console.log(manifestDestination)
   for (const file of outputs) {
     const archived = path.join(archive, file)
     await fs.copyFile(
