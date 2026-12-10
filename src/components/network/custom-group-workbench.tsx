@@ -1,3 +1,4 @@
+import CheckRounded from '@mui/icons-material/CheckRounded'
 import TuneRounded from '@mui/icons-material/TuneRounded'
 import {
   Alert,
@@ -266,6 +267,15 @@ export function CustomGroupWorkbench({
     activeCategory === 'selected'
       ? targets.map((target) => ({ name: targetName(target), target }))
       : choicesInCategory(catalog, activeCategory)
+  const choiceSections =
+    activeCategory === 'all'
+      ? categories.slice(1).flatMap(({ id, label }) => {
+          const choices = choicesInCategory(catalog, id)
+          return choices.length ? [{ id, label, choices }] : []
+        })
+      : visibleChoices.length
+        ? [{ id: activeCategory, label: null, choices: visibleChoices }]
+        : []
   const resultTargetsChanged =
     testedTargets.length > 0 &&
     (testedTargets.length !== targets.length ||
@@ -588,37 +598,59 @@ export function CustomGroupWorkbench({
                   </Button>
                 </Stack>
               </div>
-              <Stack
-                direction="row"
-                sx={{ flexWrap: 'wrap', gap: 0.75 }}
+              <div
+                className="insight-test-points"
                 role="group"
                 aria-label={
                   activeCategory === 'selected' ? '已选测试点' : '分类测试点'
                 }
               >
-                {visibleChoices.length === 0 && (
+                {choiceSections.length === 0 && (
                   <Typography variant="body2" color="text.secondary">
                     {activeCategory === 'selected'
                       ? '还没有选择测试点。'
                       : '该分类暂无测试点。'}
                   </Typography>
                 )}
-                {visibleChoices.map(({ name, target }) => {
-                  const key = probeTargetKey(target)
-                  const checked = selectedTargetKeys.has(key)
-                  return (
-                    <Chip
-                      key={key}
-                      label={name}
-                      disabled={running}
-                      color={checked ? 'primary' : 'default'}
-                      variant={checked ? 'filled' : 'outlined'}
-                      aria-pressed={checked}
-                      onClick={() => toggleTarget(target)}
-                    />
-                  )
-                })}
-              </Stack>
+                {choiceSections.map(({ id, label, choices }) => (
+                  <div
+                    key={id}
+                    className={label ? 'insight-target-category' : undefined}
+                    role={label ? 'group' : undefined}
+                    aria-label={label ?? undefined}
+                  >
+                    {label && (
+                      <span className="insight-target-category__label">
+                        {label}
+                      </span>
+                    )}
+                    <div className="insight-target-chips">
+                      {choices.map(({ name, target }) => {
+                        const key = probeTargetKey(target)
+                        const checked = selectedTargetKeys.has(key)
+                        return (
+                          <Chip
+                            key={key}
+                            className="insight-target-chip"
+                            size="small"
+                            label={name}
+                            title={name}
+                            icon={
+                              checked ? (
+                                <CheckRounded fontSize="small" />
+                              ) : undefined
+                            }
+                            disabled={running}
+                            variant="outlined"
+                            aria-pressed={checked}
+                            onClick={() => toggleTarget(target)}
+                          />
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
               <Divider />
               <div className="insight-toolbar">
                 <Stack

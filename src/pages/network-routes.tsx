@@ -874,7 +874,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     const message =
       action === 'restore-preset'
         ? `已恢复「${section.label}」的预设`
-        : `已将「${section.label}」整组设为${action === 'smart' ? '自动最快' : targetLabel(action, options.adapters, options.customGroups)}`
+        : `已将「${section.label}」整组设为${targetLabel(action, options.adapters, options.customGroups)}`
     applyBatchMutations(mutations, message)
   }
 
@@ -2229,10 +2229,6 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           onClose={() => setGroupMenu(null)}
           onSelect={(action) => applyGroupAction(groupMenu.section, action)}
           onOpenCustom={() => setGroupMenu({ ...groupMenu, kind: 'custom' })}
-          onOpenWorkbench={() => {
-            setGroupMenu(null)
-            openWorkbench()
-          }}
         />
       )}
 

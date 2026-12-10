@@ -46,6 +46,61 @@
   font-weight: 650;
 }
 
+.insight-test-points {
+  display: grid;
+  gap: 8px;
+}
+
+.insight-target-category {
+  display: grid;
+  grid-template-columns: 6.25rem minmax(0, 1fr);
+  gap: 6px 12px;
+
+  & + & {
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--hairline);
+  }
+
+  &__label {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    align-self: start;
+    overflow-wrap: anywhere;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  @media (max-width: 560px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.insight-target-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.insight-target-chip.MuiChip-root {
+  max-width: 100%;
+  border-color: var(--hairline);
+
+  &[aria-pressed="true"] {
+    color: var(--primary-main);
+    background-color: color-mix(in srgb, var(--primary-main) 9%, transparent);
+    border-color: color-mix(in srgb, var(--primary-main) 24%, transparent);
+  }
+
+  .MuiChip-icon {
+    color: inherit;
+    width: 14px;
+    height: 14px;
+  }
+}
+
 .insight-matrix {
   overflow: auto;
   max-height: min(480px, 52vh);

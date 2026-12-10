@@ -1,6 +1,5 @@
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded'
 import {
-  Divider,
   ListSubheader,
   MenuItem,
   MenuList,
@@ -21,7 +20,6 @@ export function GroupPolicyMenu({
   onClose,
   onSelect,
   onOpenCustom,
-  onOpenWorkbench,
 }: {
   anchorEl: HTMLElement
   label: string
@@ -30,8 +28,12 @@ export function GroupPolicyMenu({
   onClose: () => void
   onSelect: (action: GroupBatchAction) => void
   onOpenCustom: () => void
-  onOpenWorkbench: () => void
 }) {
+  const groups = (options.customGroups ?? []).map((group) => ({
+    ...group,
+    available: availableCustomGroupNodes(group, options.smartCandidates) > 0,
+  }))
+  const hasAvailableGroup = groups.some(({ available }) => available)
   const submenuId = useId()
   const [smartMenu, setSmartMenu] = useState<{
     anchor: HTMLElement
@@ -173,7 +175,8 @@ export function GroupPolicyMenu({
             <MenuList
               id={submenuId}
               aria-label="整组智能选线"
-              autoFocusItem={smartMenu.focus}
+              autoFocus={smartMenu.focus && !hasAvailableGroup}
+              autoFocusItem={smartMenu.focus && hasAvailableGroup}
               variant="menu"
               dense
               onKeyDown={(event) => {
@@ -188,31 +191,22 @@ export function GroupPolicyMenu({
                 }
               }}
             >
-              {!!options.customGroups?.length && (
+              {groups.length > 0 && (
                 <ListSubheader disableSticky>我的组合</ListSubheader>
               )}
-              {options.customGroups?.map((group) => (
+              {groups.map(({ id, name, available }) => (
                 <MenuItem
-                  key={group.id}
-                  disabled={
-                    !availableCustomGroupNodes(group, options.smartCandidates)
-                  }
-                  onClick={() =>
-                    onSelect({ kind: 'customGroup', value: group.id })
-                  }
+                  key={id}
+                  disabled={!available}
+                  onClick={() => onSelect({ kind: 'customGroup', value: id })}
                   sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                 >
-                  {group.name}
+                  {name}
                 </MenuItem>
               ))}
-              <MenuItem
-                disabled={!options.smartCandidates.length}
-                onClick={() => onSelect('smart')}
-              >
-                自动最快（全部线路）
-              </MenuItem>
-              <Divider />
-              <MenuItem onClick={onOpenWorkbench}>测速与解锁</MenuItem>
+              {groups.length === 0 && (
+                <MenuItem disabled>暂无智能组合</MenuItem>
+              )}
             </MenuList>
           </Paper>
         </Popper>
