@@ -25,11 +25,7 @@ export type VirtualBlock =
       sectionKey: string
     }
 
-export type GroupBatchAction =
-  | 'direct'
-  | 'subscription'
-  | 'smart'
-  | 'restore-preset'
+export type GroupBatchAction = NetworkTarget | 'smart' | 'restore-preset'
 
 export function regionClassBadgeLabel(
   regionClass: RegionGroupKey,
@@ -303,13 +299,7 @@ export function buildGroupBatchMutations(
       continue
     }
 
-    const target: NetworkTarget =
-      action === 'direct'
-        ? { kind: 'direct' }
-        : action === 'subscription'
-          ? { kind: 'subscription' }
-          : defaultSmartTargetForRow(row)
-
+    const target = action === 'smart' ? defaultSmartTargetForRow(row) : action
     mutations.push(...buildMutationsForTarget(row, target))
   }
 

@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.2
+
+- 对齐整组与单项的分流选项，支持为整组选择智能组合、代理组或节点
+
 ## v1.6.1
 
 - 修复升级后应用仍走旧地区智能线路的问题，自动迁移为「跟随订阅」

@@ -92,6 +92,40 @@ describe('buildVirtualBlocks', () => {
   })
 })
 
+describe('buildGroupBatchMutations', () => {
+  it.each([
+    { kind: 'customGroup', value: 'work' },
+    { kind: 'proxy', value: 'JP-01' },
+  ] as const)(
+    'applies the chosen $kind to every configurable row',
+    (target) => {
+      const app = makeRow()
+      const service = makeRow({
+        selector: { kind: 'website', value: 'example.com' },
+        siteDomains: ['example.com', 'example.org'],
+      })
+      expect(
+        buildGroupBatchMutations(
+          [app, service, makeRow({ selector: undefined })],
+          target,
+        ),
+      ).toEqual([
+        { selector: app.selector, target, fallbacks: null },
+        {
+          selector: { kind: 'website', value: 'example.com' },
+          target,
+          fallbacks: null,
+        },
+        {
+          selector: { kind: 'website', value: 'example.org' },
+          target,
+          fallbacks: null,
+        },
+      ])
+    },
+  )
+})
+
 describe('route policy mutations', () => {
   it('writes all siteDomains atomically and preserves subscription override when preset exists', () => {
     const chatgptSite = makeRow({

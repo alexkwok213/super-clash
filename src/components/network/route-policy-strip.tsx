@@ -1,13 +1,11 @@
-import CheckRounded from '@mui/icons-material/CheckRounded'
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded'
-import SearchRounded from '@mui/icons-material/SearchRounded'
 import { Popover, Tooltip } from '@mui/material'
 import { type MouseEvent, useState } from 'react'
 
 import type { NetworkTarget } from '@/services/bindings'
 
 import { CustomGroupChoices } from './custom-group-choices'
-import { LineLatency } from './route-line'
+import { ProxyRouteChoices } from './proxy-route-choices'
 import {
   type ApplicationPolicy,
   availableCustomGroupNodes,
@@ -67,7 +65,6 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
   } = props
 
   const [menu, setMenu] = useState<StripMenu | null>(null)
-  const [search, setSearch] = useState('')
 
   const defaultSmart = defaultSmartRouteFor(isWebsite)
   const activeSmart = target?.kind === 'smart' ? target.value : defaultSmart
@@ -135,54 +132,8 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
 
   const handleCustomClick = (event: MouseEvent<HTMLButtonElement>) => {
     const anchorEl = event.currentTarget
-    setSearch('')
     setMenu((current) =>
       current?.kind === 'custom' ? null : { kind: 'custom', anchorEl },
-    )
-  }
-
-  const normalizedSearch = search.trim().toLowerCase()
-  const groupProxies: string[] = []
-  const nodeProxies: string[] = []
-  for (const proxyName of options.proxies) {
-    const member = measurements.members.get(proxyName)
-    const nowName = member?.kind === 'group' ? member.group.now : undefined
-    if (
-      normalizedSearch &&
-      !proxyName.toLowerCase().includes(normalizedSearch) &&
-      !(nowName && nowName.toLowerCase().includes(normalizedSearch))
-    ) {
-      continue
-    }
-    if (member?.kind === 'group') groupProxies.push(proxyName)
-    else nodeProxies.push(proxyName)
-  }
-  const selectedProxy = target?.kind === 'proxy' ? target.value : undefined
-
-  const renderProxyItem = (proxyName: string) => {
-    const member = measurements.members.get(proxyName)
-    const line =
-      member?.kind === 'group' ? member.group.now || proxyName : proxyName
-    const selected = selectedProxy === proxyName
-
-    return (
-      <button
-        key={proxyName}
-        type="button"
-        className="route-policy-strip-popover__item"
-        data-selected={selected ? 'true' : undefined}
-        title={proxyName}
-        onClick={() => {
-          setMenu(null)
-          onSelectTarget({ kind: 'proxy', value: proxyName })
-        }}
-      >
-        <span className="route-policy-strip-popover__item-name">
-          {selected && <CheckRounded />}
-          <span>{proxyName}</span>
-        </span>
-        <LineLatency line={line} measurements={measurements} probe={false} />
-      </button>
     )
   }
 
@@ -385,45 +336,17 @@ export function RoutePolicyStrip(props: RoutePolicyStripProps) {
 
         {menu?.kind === 'custom' && (
           <>
-            <div className="route-policy-strip-popover__search">
-              <SearchRounded />
-              <input
-                type="search"
-                autoFocus
-                placeholder="搜索节点或代理组…"
-                aria-label="搜索线路"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </div>
-
-            <div className="route-policy-strip-popover__list">
-              {groupProxies.length > 0 && (
-                <>
-                  <div className="route-policy-strip-popover__group-label">
-                    代理组
-                  </div>
-                  {groupProxies.map(renderProxyItem)}
-                </>
-              )}
-              {nodeProxies.length > 0 && (
-                <>
-                  {groupProxies.length > 0 && (
-                    <div className="route-policy-strip-popover__group-label">
-                      节点
-                    </div>
-                  )}
-                  {nodeProxies.map(renderProxyItem)}
-                </>
-              )}
-              {groupProxies.length === 0 && nodeProxies.length === 0 && (
-                <div className="route-policy-strip-popover__empty">
-                  {options.proxies.length
-                    ? '没有匹配的线路'
-                    : '暂无可用线路，请先加载订阅'}
-                </div>
-              )}
-            </div>
+            <ProxyRouteChoices
+              options={options}
+              measurements={measurements}
+              selectedProxy={
+                target?.kind === 'proxy' ? target.value : undefined
+              }
+              onSelect={(proxy) => {
+                setMenu(null)
+                onSelectTarget({ kind: 'proxy', value: proxy })
+              }}
+            />
 
             {(onOpenAdvanced || onRestorePreset) && (
               <div className="route-policy-strip-popover__footer">

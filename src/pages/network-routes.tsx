@@ -49,6 +49,7 @@ import { BasePage } from '@/components/base/base-page'
 import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
+import { CustomGroupChoices } from '@/components/network/custom-group-choices'
 import { InstalledApplicationPicker } from '@/components/network/installed-application-picker'
 import {
   applicationCategory,
@@ -65,6 +66,7 @@ import {
   selectorKey,
   type TrafficSelector,
 } from '@/components/network/network-route-rows'
+import { ProxyRouteChoices } from '@/components/network/proxy-route-choices'
 import { ExitSelect } from '@/components/network/route-exit-select'
 import { RouteKanbanBoard } from '@/components/network/route-kanban-board'
 import { LineLatency } from '@/components/network/route-line'
@@ -191,6 +193,7 @@ type CategoryMenu = {
 }
 
 type GroupMenuState = {
+  kind: 'menu' | 'smart' | 'custom'
   section: RouteSection
   anchorEl: HTMLElement
 }
@@ -868,15 +871,11 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     const mutations = buildGroupBatchMutations(section.rows, action)
     setGroupMenu(null)
     if (mutations.length === 0) return
-    const actionName =
-      action === 'direct'
-        ? '全部直连'
-        : action === 'subscription'
-          ? '全部跟随订阅'
-          : action === 'smart'
-            ? '全部自动最快'
-            : '恢复本组预设'
-    applyBatchMutations(mutations, `已将「${section.label}」设为${actionName}`)
+    const message =
+      action === 'restore-preset'
+        ? `已恢复「${section.label}」的预设`
+        : `已将「${section.label}」整组设为${action === 'smart' ? '自动最快' : targetLabel(action, options.adapters, options.customGroups)}`
+    applyBatchMutations(mutations, message)
   }
 
   function applyAnomalyFix(anomaly: RouteAnomaly) {
@@ -1018,7 +1017,11 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           aria-haspopup="menu"
           disabled={!data}
           onClick={(event) =>
-            setGroupMenu({ section, anchorEl: event.currentTarget })
+            setGroupMenu({
+              kind: 'menu',
+              section,
+              anchorEl: event.currentTarget,
+            })
           }
         >
           整组设为
@@ -2213,7 +2216,7 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
         )}
       </Drawer>
 
-      {groupMenu && (
+      {groupMenu?.kind === 'menu' && (
         <Menu
           open
           anchorEl={groupMenu.anchorEl}
@@ -2226,19 +2229,38 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           }}
         >
           <MenuItem
-            onClick={() => applyGroupAction(groupMenu.section, 'direct')}
+            onClick={() =>
+              applyGroupAction(groupMenu.section, { kind: 'direct' })
+            }
           >
-            全部直连
+            直连
           </MenuItem>
           <MenuItem
-            onClick={() => applyGroupAction(groupMenu.section, 'subscription')}
+            onClick={() =>
+              applyGroupAction(groupMenu.section, { kind: 'subscription' })
+            }
           >
-            全部跟随订阅
+            订阅
           </MenuItem>
           <MenuItem
-            onClick={() => applyGroupAction(groupMenu.section, 'smart')}
+            aria-haspopup="dialog"
+            onClick={() => setGroupMenu({ ...groupMenu, kind: 'smart' })}
           >
-            全部自动最快
+            智能
+            <ChevronRightRounded
+              fontSize="small"
+              sx={{ ml: 'auto', color: 'text.secondary' }}
+            />
+          </MenuItem>
+          <MenuItem
+            aria-haspopup="dialog"
+            onClick={() => setGroupMenu({ ...groupMenu, kind: 'custom' })}
+          >
+            自选
+            <ChevronRightRounded
+              fontSize="small"
+              sx={{ ml: 'auto', color: 'text.secondary' }}
+            />
           </MenuItem>
           {canRestoreGroupPreset(groupMenu.section.rows) && (
             <MenuItem
@@ -2252,6 +2274,68 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             </MenuItem>
           )}
         </Menu>
+      )}
+
+      {groupMenu && groupMenu.kind !== 'menu' && (
+        <Dialog
+          open
+          fullWidth
+          maxWidth="xs"
+          aria-labelledby="group-route-title"
+          onClose={() => setGroupMenu(null)}
+        >
+          <DialogTitle id="group-route-title">
+            {groupMenu.kind === 'smart' ? '整组智能选线' : '整组自选线路'} ·{' '}
+            {groupMenu.section.label}
+          </DialogTitle>
+          <DialogContent dividers>
+            {groupMenu.kind === 'smart' ? (
+              <>
+                <CustomGroupChoices
+                  options={options}
+                  onSelect={(id) =>
+                    applyGroupAction(groupMenu.section, {
+                      kind: 'customGroup',
+                      value: id,
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  className="route-policy-strip-popover__item"
+                  disabled={!options.smartCandidates.length}
+                  onClick={() => applyGroupAction(groupMenu.section, 'smart')}
+                >
+                  自动最快（全部线路）
+                </button>
+              </>
+            ) : (
+              <ProxyRouteChoices
+                options={options}
+                measurements={measurements}
+                onSelect={(proxy) =>
+                  applyGroupAction(groupMenu.section, {
+                    kind: 'proxy',
+                    value: proxy,
+                  })
+                }
+              />
+            )}
+          </DialogContent>
+          <DialogActions>
+            {groupMenu.kind === 'smart' && (
+              <Button
+                onClick={() => {
+                  setGroupMenu(null)
+                  openWorkbench()
+                }}
+              >
+                测速与解锁
+              </Button>
+            )}
+            <Button onClick={() => setGroupMenu(null)}>取消</Button>
+          </DialogActions>
+        </Dialog>
       )}
 
       <Dialog
