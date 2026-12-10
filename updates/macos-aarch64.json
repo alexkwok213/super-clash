@@ -1,0 +1,6 @@
+{
+  "version": "1.6.9",
+  "notes": "- 新增 macOS 应用内更新，发现新版后提醒，确认后下载并安装",
+  "url": "https://github.com/alexkwok213/super-clash/releases/download/super-clash-1.6.9/Super.Clash_1.6.9_aarch64.app.tar.gz",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUdExVR1VBRWxkZ0JQVW54NlQwR05GZTRrOW01QkNpSnhzdmdFRHE3UWx5dmNGWmgzT1F0Lzd5d0owc1VEWjFjK3pNOGJlS1VVL1lKc0RCc0JuMFl2VUpOWGR1aklOQUF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODk4NTM2CWZpbGU6U3VwZXIgQ2xhc2guYXBwLnRhci5negl2ZXJzaW9uOjEuNi45CjZBOVNEM1ZrL29VcFNrQkRnWmpkaysxNEphWnpGTHVhdnZEZEViOENPRDFoSXQ1d0JsbHpCcTZ2ZHJHbWh0TjEzcFp6bENidXdUNGFPQUkvbnJTL0R3PT0K"
+}
