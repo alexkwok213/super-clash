@@ -75,10 +75,6 @@ export const probeTargetCategories = [
   { id: 'custom', label: '自定义', choices: [] },
 ]
 
-export const defaultProbeTargets = probeTargetCategories[0].choices
-  .slice(0, 3)
-  .map(({ target }) => target)
-
 export const probeTargetKey = ({ kind, value }: ProbeTarget) =>
   `${kind}:${value}`
 

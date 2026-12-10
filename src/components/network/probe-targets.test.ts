@@ -5,7 +5,6 @@ import type { ProbeTargetResult } from '@/services/bindings'
 import {
   choicesInCategory,
   createProbeCatalog,
-  defaultProbeTargets,
   describeProbeResult,
   probeTargetCategories,
   removeProbeCategory,
@@ -52,12 +51,7 @@ describe('insight probe results', () => {
     expect(choicesInCategory(next, 'all')).toHaveLength(catalog.choices.length)
   })
 
-  it('starts with the AI choices and groups the other targets by use', () => {
-    expect(defaultProbeTargets.map(({ value }) => value)).toEqual([
-      'gemini',
-      'chatgpt',
-      'claude',
-    ])
+  it('lists specialized media unlock checks in the media category', () => {
     expect(
       probeTargetCategories.find(({ id }) => id === 'media')?.choices,
     ).toContainEqual({

@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.3
+
+- 优化测速与解锁，默认勾选全部测试点，支持一键清空，标题旁可管理测试点
+- 支持悬停整组菜单的「智能」展开自动最快与自定义组合
+
 ## v1.6.2
 
 - 对齐整组与单项的分流选项，支持为整组选择智能组合、代理组或节点

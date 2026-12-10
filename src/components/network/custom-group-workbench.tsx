@@ -1,3 +1,4 @@
+import TuneRounded from '@mui/icons-material/TuneRounded'
 import {
   Alert,
   Box,
@@ -41,7 +42,6 @@ import { type NodeResult, ProbeResults } from './probe-results'
 import {
   choicesInCategory,
   createProbeCatalog,
-  defaultProbeTargets,
   presetServices,
   type ProbeCatalog,
   probeTargetKey,
@@ -224,11 +224,8 @@ export function CustomGroupWorkbench({
     category === 'selected' || categories.some(({ id }) => id === category)
       ? category
       : 'all'
-  const targets =
-    targetSelection ??
-    defaultProbeTargets.filter((target) =>
-      catalogLabels.has(probeTargetKey(target)),
-    )
+  const catalogTargets = catalog.choices.map(({ target }) => target)
+  const targets = targetSelection ?? catalogTargets
   const groupScope = groups.find(({ id }) => id === groupScopeId)
   const scope =
     (region === 'current' && !currentExit) ||
@@ -236,6 +233,12 @@ export function CustomGroupWorkbench({
       ? 'any'
       : region
   const selectedTargetKeys = new Set(targets.map(probeTargetKey))
+  const selectedCatalogCount = catalogTargets.filter((target) =>
+    selectedTargetKeys.has(probeTargetKey(target)),
+  ).length
+  const allSelected =
+    selectedCatalogCount > 0 && selectedCatalogCount === catalogTargets.length
+  const partiallySelected = selectedCatalogCount > 0 && !allSelected
   const targetName = (target: ProbeTarget) =>
     catalogLabels.get(probeTargetKey(target)) ??
     (target.kind === 'url' && URL.canParse(target.value)
@@ -287,19 +290,22 @@ export function CustomGroupWorkbench({
     setCatalog(next)
     if (!previous) return
     const key = probeTargetKey(previous)
-    setTargetSelection((current) => [
-      ...new Map(
-        (current ?? targets)
-          .flatMap((target) =>
-            probeTargetKey(target) === key
-              ? replacement
-                ? [replacement]
-                : []
-              : [target],
-          )
-          .map((target) => [probeTargetKey(target), target]),
-      ).values(),
-    ])
+    setTargetSelection(
+      (current) =>
+        current && [
+          ...new Map(
+            current
+              .flatMap((target) =>
+                probeTargetKey(target) === key
+                  ? replacement
+                    ? [replacement]
+                    : []
+                  : [target],
+              )
+              .map((target) => [probeTargetKey(target), target]),
+          ).values(),
+        ],
+    )
   }
 
   function runFromToolbar() {
@@ -492,16 +498,29 @@ export function CustomGroupWorkbench({
         <h1 id="insight-heading">
           {tab === 'probe' ? '测速与解锁' : '我的组合'}
         </h1>
-        <Button
-          variant="outlined"
-          size="small"
-          onClick={() => {
-            onTabChange(tab === 'probe' ? 'manage' : 'probe')
-            setError('')
-          }}
-        >
-          {tab === 'probe' ? '我的组合' : '返回检测'}
-        </Button>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          {tab === 'probe' && (
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<TuneRounded fontSize="small" />}
+              disabled={running}
+              onClick={() => setManageCatalog(true)}
+            >
+              管理测试点
+            </Button>
+          )}
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              onTabChange(tab === 'probe' ? 'manage' : 'probe')
+              setError('')
+            }}
+          >
+            {tab === 'probe' ? '我的组合' : '返回检测'}
+          </Button>
+        </Stack>
       </header>
       <Stack spacing={1.5}>
         {error && <Alert severity="error">{error}</Alert>}
@@ -528,7 +547,35 @@ export function CustomGroupWorkbench({
                     </Button>
                   ))}
                 </Stack>
-                <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                <Stack
+                  direction="row"
+                  sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}
+                >
+                  <FormControlLabel
+                    label="全选"
+                    sx={{
+                      m: 0,
+                      '& .MuiFormControlLabel-label': { fontSize: '0.8125rem' },
+                    }}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={allSelected}
+                        indeterminate={partiallySelected}
+                        disabled={running || catalogTargets.length === 0}
+                        onChange={(_, checked) =>
+                          setTargetSelection(checked ? null : [])
+                        }
+                        slotProps={{
+                          input: {
+                            'aria-checked': partiallySelected
+                              ? 'mixed'
+                              : undefined,
+                          },
+                        }}
+                      />
+                    }
+                  />
                   <Button
                     size="small"
                     variant={
@@ -538,13 +585,6 @@ export function CustomGroupWorkbench({
                     onClick={() => setCategory('selected')}
                   >
                     已选（{targets.length}）
-                  </Button>
-                  <Button
-                    size="small"
-                    disabled={running}
-                    onClick={() => setManageCatalog(true)}
-                  >
-                    管理测试点
                   </Button>
                 </Stack>
               </div>

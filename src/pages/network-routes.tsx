@@ -49,7 +49,7 @@ import { BasePage } from '@/components/base/base-page'
 import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
-import { CustomGroupChoices } from '@/components/network/custom-group-choices'
+import { GroupPolicyMenu } from '@/components/network/group-policy-menu'
 import { InstalledApplicationPicker } from '@/components/network/installed-application-picker'
 import {
   applicationCategory,
@@ -193,7 +193,7 @@ type CategoryMenu = {
 }
 
 type GroupMenuState = {
-  kind: 'menu' | 'smart' | 'custom'
+  kind: 'menu' | 'custom'
   section: RouteSection
   anchorEl: HTMLElement
 }
@@ -2217,66 +2217,26 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
       </Drawer>
 
       {groupMenu?.kind === 'menu' && (
-        <Menu
-          open
+        <GroupPolicyMenu
           anchorEl={groupMenu.anchorEl}
+          label={groupMenu.section.label}
+          options={options}
+          restoreDisabled={
+            canRestoreGroupPreset(groupMenu.section.rows)
+              ? !hasGroupPresetOverrides(groupMenu.section.rows)
+              : undefined
+          }
           onClose={() => setGroupMenu(null)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-          transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-          slotProps={{
-            list: { 'aria-label': `批量设置「${groupMenu.section.label}」` },
-            paper: { sx: { minWidth: 185, borderRadius: 3 } },
+          onSelect={(action) => applyGroupAction(groupMenu.section, action)}
+          onOpenCustom={() => setGroupMenu({ ...groupMenu, kind: 'custom' })}
+          onOpenWorkbench={() => {
+            setGroupMenu(null)
+            openWorkbench()
           }}
-        >
-          <MenuItem
-            onClick={() =>
-              applyGroupAction(groupMenu.section, { kind: 'direct' })
-            }
-          >
-            直连
-          </MenuItem>
-          <MenuItem
-            onClick={() =>
-              applyGroupAction(groupMenu.section, { kind: 'subscription' })
-            }
-          >
-            订阅
-          </MenuItem>
-          <MenuItem
-            aria-haspopup="dialog"
-            onClick={() => setGroupMenu({ ...groupMenu, kind: 'smart' })}
-          >
-            智能
-            <ChevronRightRounded
-              fontSize="small"
-              sx={{ ml: 'auto', color: 'text.secondary' }}
-            />
-          </MenuItem>
-          <MenuItem
-            aria-haspopup="dialog"
-            onClick={() => setGroupMenu({ ...groupMenu, kind: 'custom' })}
-          >
-            自选
-            <ChevronRightRounded
-              fontSize="small"
-              sx={{ ml: 'auto', color: 'text.secondary' }}
-            />
-          </MenuItem>
-          {canRestoreGroupPreset(groupMenu.section.rows) && (
-            <MenuItem
-              sx={{ borderTop: 1, borderColor: 'divider' }}
-              disabled={!hasGroupPresetOverrides(groupMenu.section.rows)}
-              onClick={() =>
-                applyGroupAction(groupMenu.section, 'restore-preset')
-              }
-            >
-              恢复本组预设
-            </MenuItem>
-          )}
-        </Menu>
+        />
       )}
 
-      {groupMenu && groupMenu.kind !== 'menu' && (
+      {groupMenu?.kind === 'custom' && (
         <Dialog
           open
           fullWidth
@@ -2285,54 +2245,21 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
           onClose={() => setGroupMenu(null)}
         >
           <DialogTitle id="group-route-title">
-            {groupMenu.kind === 'smart' ? '整组智能选线' : '整组自选线路'} ·{' '}
-            {groupMenu.section.label}
+            整组自选线路 · {groupMenu.section.label}
           </DialogTitle>
           <DialogContent dividers>
-            {groupMenu.kind === 'smart' ? (
-              <>
-                <CustomGroupChoices
-                  options={options}
-                  onSelect={(id) =>
-                    applyGroupAction(groupMenu.section, {
-                      kind: 'customGroup',
-                      value: id,
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  className="route-policy-strip-popover__item"
-                  disabled={!options.smartCandidates.length}
-                  onClick={() => applyGroupAction(groupMenu.section, 'smart')}
-                >
-                  自动最快（全部线路）
-                </button>
-              </>
-            ) : (
-              <ProxyRouteChoices
-                options={options}
-                measurements={measurements}
-                onSelect={(proxy) =>
-                  applyGroupAction(groupMenu.section, {
-                    kind: 'proxy',
-                    value: proxy,
-                  })
-                }
-              />
-            )}
+            <ProxyRouteChoices
+              options={options}
+              measurements={measurements}
+              onSelect={(proxy) =>
+                applyGroupAction(groupMenu.section, {
+                  kind: 'proxy',
+                  value: proxy,
+                })
+              }
+            />
           </DialogContent>
           <DialogActions>
-            {groupMenu.kind === 'smart' && (
-              <Button
-                onClick={() => {
-                  setGroupMenu(null)
-                  openWorkbench()
-                }}
-              >
-                测速与解锁
-              </Button>
-            )}
             <Button onClick={() => setGroupMenu(null)}>取消</Button>
           </DialogActions>
         </Dialog>
