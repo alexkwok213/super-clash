@@ -39,24 +39,29 @@ export default function DashboardPage() {
     group = exit?.kind === 'group' ? exit.group : undefined
   }
 
+  if (data) {
+    return (
+      <CustomGroupWorkbench
+        key={current?.uid}
+        navigation={<PulseSubNav />}
+        groups={data.custom_smart_groups}
+        nodes={data.smart_candidates}
+        tab={tab}
+        currentExit={currentExit}
+        onTabChange={(next) => {
+          const updated = new URLSearchParams(params)
+          if (next === 'manage') updated.set('tab', 'groups')
+          else updated.delete('tab')
+          setParams(updated, { replace: true })
+        }}
+      />
+    )
+  }
+
   return (
     <BasePage title={<PulseSubNav />}>
       <main className="dashboard">
-        {data ? (
-          <CustomGroupWorkbench
-            key={current?.uid}
-            groups={data.custom_smart_groups}
-            nodes={data.smart_candidates}
-            tab={tab}
-            currentExit={currentExit}
-            onTabChange={(next) => {
-              const updated = new URLSearchParams(params)
-              if (next === 'manage') updated.set('tab', 'groups')
-              else updated.delete('tab')
-              setParams(updated, { replace: true })
-            }}
-          />
-        ) : error ? (
+        {error ? (
           <Alert
             severity="error"
             action={

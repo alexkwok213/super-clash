@@ -20,8 +20,9 @@ import {
 } from '@mui/material'
 import { Channel } from '@tauri-apps/api/core'
 import { useLocalStorage } from 'foxact/use-local-storage'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
+import { BasePage } from '@/components/base/base-page'
 import { VirtualList } from '@/components/base/virtual-list'
 import { useVerge } from '@/hooks/use-verge'
 import type {
@@ -142,12 +143,14 @@ function StrategySelect({
 }
 
 export function CustomGroupWorkbench({
+  navigation,
   groups,
   nodes,
   tab,
   onTabChange,
   currentExit,
 }: {
+  navigation: ReactNode
   groups: CustomSmartGroup[]
   nodes: SmartCandidate[]
   tab: 'probe' | 'manage'
@@ -502,36 +505,44 @@ export function CustomGroupWorkbench({
     }
   }
 
-  return (
-    <section className="insight-workbench" aria-labelledby="insight-heading">
-      <header className="insight-heading">
-        <h1 id="insight-heading">
-          {tab === 'probe' ? '测速与解锁' : '我的组合'}
-        </h1>
-        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-          {tab === 'probe' && (
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<TuneRounded fontSize="small" />}
-              disabled={running}
-              onClick={() => setManageCatalog(true)}
-            >
-              管理测试点
-            </Button>
-          )}
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => {
-              onTabChange(tab === 'probe' ? 'manage' : 'probe')
-              setError('')
-            }}
-          >
-            {tab === 'probe' ? '我的组合' : '返回检测'}
-          </Button>
-        </Stack>
-      </header>
+  const actions = (
+    <Stack
+      className="insight-header-actions"
+      direction="row"
+      sx={{ flexWrap: 'wrap', gap: 1 }}
+    >
+      {tab === 'probe' && (
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<TuneRounded fontSize="small" />}
+          disabled={running}
+          onClick={() => setManageCatalog(true)}
+        >
+          管理测试点
+        </Button>
+      )}
+      <Button
+        variant="outlined"
+        size="small"
+        onClick={() => {
+          onTabChange(tab === 'probe' ? 'manage' : 'probe')
+          setError('')
+        }}
+      >
+        {tab === 'probe' ? '我的组合' : '返回检测'}
+      </Button>
+    </Stack>
+  )
+
+  const content = (
+    <main
+      className="dashboard"
+      aria-label={tab === 'probe' ? '线路检测' : '我的组合'}
+    >
+      {tab === 'manage' && (
+        <h1 className="insight-collection-title">我的组合</h1>
+      )}
       <Stack spacing={1.5}>
         {error && <Alert severity="error">{error}</Alert>}
         {tab === 'probe' ? (
@@ -561,31 +572,55 @@ export function CustomGroupWorkbench({
                   direction="row"
                   sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}
                 >
-                  <FormControlLabel
-                    label="全选"
-                    sx={{
-                      m: 0,
-                      '& .MuiFormControlLabel-label': { fontSize: '0.8125rem' },
-                    }}
-                    control={
-                      <Checkbox
-                        size="small"
-                        checked={allSelected}
-                        indeterminate={partiallySelected}
-                        disabled={running || catalogTargets.length === 0}
-                        onChange={(_, checked) =>
-                          setTargetSelection(checked ? null : [])
-                        }
-                        slotProps={{
-                          input: {
-                            'aria-checked': partiallySelected
-                              ? 'mixed'
-                              : undefined,
-                          },
-                        }}
-                      />
-                    }
-                  />
+                  {activeCategory === 'all' ? (
+                    <FormControlLabel
+                      label="全选"
+                      sx={{
+                        m: 0,
+                        '& .MuiFormControlLabel-label': {
+                          fontSize: '0.8125rem',
+                        },
+                      }}
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={allSelected}
+                          indeterminate={partiallySelected}
+                          disabled={running || catalogTargets.length === 0}
+                          onChange={(_, checked) =>
+                            setTargetSelection(checked ? null : [])
+                          }
+                          slotProps={{
+                            input: {
+                              'aria-checked': partiallySelected
+                                ? 'mixed'
+                                : undefined,
+                            },
+                          }}
+                        />
+                      }
+                    />
+                  ) : activeCategory === 'selected' ? (
+                    <Button
+                      size="small"
+                      disabled={running || !targets.length}
+                      onClick={() => setTargetSelection([])}
+                    >
+                      清空已选
+                    </Button>
+                  ) : (
+                    <Button
+                      size="small"
+                      disabled={running || !visibleChoices.length}
+                      onClick={() =>
+                        setTargetSelection(
+                          visibleChoices.map(({ target }) => target),
+                        )
+                      }
+                    >
+                      只选本类
+                    </Button>
+                  )}
                   <Button
                     size="small"
                     variant={
@@ -1155,6 +1190,12 @@ export function CustomGroupWorkbench({
           </Button>
         </DialogActions>
       </Dialog>
-    </section>
+    </main>
+  )
+
+  return (
+    <BasePage className="insight-page" title={navigation} header={actions}>
+      {content}
+    </BasePage>
   )
 }

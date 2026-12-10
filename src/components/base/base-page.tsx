@@ -4,6 +4,7 @@ import React, { ReactNode } from 'react'
 import { BaseErrorBoundary } from './base-error-boundary'
 
 interface Props {
+  className?: string
   title?: React.ReactNode // the page title
   header?: React.ReactNode // something behind title
   contentStyle?: React.CSSProperties
@@ -12,10 +13,10 @@ interface Props {
 }
 
 export const BasePage: React.FC<Props> = (props) => {
-  const { title, header, contentStyle, full, children } = props
+  const { className, title, header, contentStyle, full, children } = props
   return (
     <BaseErrorBoundary>
-      <div className="base-page">
+      <div className={className ? `base-page ${className}` : 'base-page'}>
         <header style={{ userSelect: 'none' }}>
           {typeof title === 'string' ? (
             <Typography

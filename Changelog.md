@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.5
+
+- 修复按分类选择测试点时误选整个目录的问题，区分本类、全部和已选
+- 移除洞察中重复的「测速与解锁」标题，将操作合并到上方导航栏
+
 ## v1.6.4
 
 - 精简整组设置的「智能」子菜单，只显示已保存的组合
