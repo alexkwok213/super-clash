@@ -9,6 +9,9 @@ use clash_verge_logging::{Type, logging};
 use log::LevelFilter;
 use serde::{Deserialize, Serialize};
 use smartstring::alias::String;
+use std::path::Path;
+
+use super::network_routes::{NetworkSelector, NetworkTarget};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -332,8 +335,14 @@ impl IVerge {
     pub const VALID_CLASH_CORES: &'static [&'static str] = &["super-clash-mihomo", "super-clash-mihomo-alpha"];
 
     pub async fn validate_and_fix_config() -> Result<()> {
-        let config_path = dirs::verge_path()?;
-        let mut config = match help::read_yaml::<Self>(&config_path).await {
+        if let Some(config) = Self::fix_config_file(&dirs::verge_path()?).await? {
+            Self::reload_config_after_fix(config).await;
+        }
+        Ok(())
+    }
+
+    async fn fix_config_file(config_path: &Path) -> Result<Option<Self>> {
+        let mut config = match help::read_yaml::<Self>(config_path).await {
             Ok(config) => config,
             Err(_) => Self::template(),
         };
@@ -362,17 +371,26 @@ impl IVerge {
             needs_fix = true;
         }
 
-        if needs_fix {
-            logging!(debug, Type::Config, "正在保存修正后的配置文件...");
-            help::save_yaml(&config_path, &config, Some("# Super Clash Config")).await?;
-            logging!(info, Type::Config, "配置文件修正完成，需要重新加载配置");
-
-            Self::reload_config_after_fix(config).await;
-        } else {
-            logging!(debug, Type::Config, "clash_core配置验证通过: {:?}", config.clash_core);
+        for rule in config.network_rules.iter_mut().flatten() {
+            if matches!(
+                rule.selector,
+                NetworkSelector::Application(_) | NetworkSelector::ApplicationGroup(_)
+            ) && matches!(&rule.target, NetworkTarget::Smart(route) if route.region != "any")
+            {
+                rule.target = NetworkTarget::Subscription;
+                needs_fix = true;
+            }
         }
 
-        Ok(())
+        if needs_fix {
+            logging!(debug, Type::Config, "正在保存修正后的配置文件...");
+            help::save_yaml(config_path, &config, Some("# Super Clash Config")).await?;
+            logging!(info, Type::Config, "配置文件修正完成，需要重新加载配置");
+            return Ok(Some(config));
+        }
+
+        logging!(debug, Type::Config, "clash_core配置验证通过: {:?}", config.clash_core);
+        Ok(None)
     }
 
     async fn reload_config_after_fix(updated_config: Self) {
@@ -386,8 +404,15 @@ impl IVerge {
         let config_draft = Config::verge().await;
         config_draft.edit_draft(|d| {
             *d = updated_config;
+            d.normalize_start_page();
         });
         config_draft.apply();
+    }
+
+    fn normalize_start_page(&mut self) {
+        if self.start_page.as_deref() == Some("/home") {
+            self.start_page = Some("/overview".into());
+        }
     }
 
     pub fn get_valid_clash_core(&self) -> String {
@@ -398,11 +423,7 @@ impl IVerge {
         match dirs::verge_path() {
             Ok(path) => match help::read_yaml::<Self>(&path).await {
                 Ok(mut config) => {
-                    if let Some(start_page) = config.start_page.clone()
-                        && start_page == "/home"
-                    {
-                        config.start_page = Some(String::from("/overview"));
-                    }
+                    config.normalize_start_page();
                     config
                 }
                 Err(err) => {
@@ -614,6 +635,56 @@ impl IVerge {
 mod tests {
     use super::*;
     use crate::config::smart_routes::SmartProbe;
+
+    #[tokio::test]
+    async fn startup_migrates_saved_regional_app_routes_once() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("super-clash-route-migration-{}", nanoid::nanoid!()));
+        tokio::fs::create_dir(&root).await?;
+        let root = scopeguard::guard(root, |path| {
+            let _ = std::fs::remove_dir_all(path);
+        });
+        let path = root.join("verge.yaml");
+        let legacy = r#"
+clash_core: super-clash-mihomo
+network_rules:
+  - selector: { kind: application, value: /Applications/Browser.app }
+    target: { kind: smart, value: { region: noHk, probe: web } }
+  - selector: { kind: application, value: /Applications/Chat.app }
+    target: { kind: smart, value: { region: us, probe: chatgpt } }
+  - selector: { kind: applicationGroup, value: /Applications/Tools.app }
+    target: { kind: smart, value: { region: jp, probe: web, allowFallback: true } }
+  - selector: { kind: application, value: /Applications/Custom.app }
+    target: { kind: customGroup, value: my-exit }
+  - selector: { kind: application, value: /Applications/Pinned.app }
+    target: { kind: proxy, value: JP-01 }
+  - selector: { kind: application, value: /Applications/Direct.app }
+    target: { kind: direct }
+  - selector: { kind: application, value: /Applications/Automatic.app }
+    target: { kind: smart, value: { region: any, probe: web } }
+  - selector: { kind: website, value: example.org }
+    target: { kind: smart, value: { region: jp, probe: website } }
+  - selector: { kind: group, value: { profile: example, name: Main } }
+    target: { kind: smart, value: { region: noHk, probe: web } }
+custom_smart_groups:
+  - { id: my-exit, name: My exit, strategy: fallback, probe: web, proxies: [JP-01] }
+"#;
+        tokio::fs::write(&path, legacy).await?;
+        let original: IVerge = serde_yaml_ng::from_str(legacy)?;
+        let mut expected = original.network_rules.unwrap();
+        for rule in &mut expected[..3] {
+            rule.target = NetworkTarget::Subscription;
+        }
+
+        let migrated = IVerge::fix_config_file(&path)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("legacy application routes should migrate"))?;
+        let reloaded: IVerge = help::read_yaml(&path).await?;
+        assert_eq!(migrated.network_rules.as_deref(), Some(expected.as_slice()));
+        assert_eq!(reloaded.network_rules, migrated.network_rules);
+        assert_eq!(reloaded.custom_smart_groups, original.custom_smart_groups);
+        assert!(IVerge::fix_config_file(&path).await?.is_none());
+        Ok(())
+    }
 
     #[test]
     fn custom_smart_groups_round_trip_and_are_optional() -> Result<()> {

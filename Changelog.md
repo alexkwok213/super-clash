@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.1
+
+- 修复升级后应用仍走旧地区智能线路的问题，自动迁移为「跟随订阅」
+
 ## v1.6.0
 
 - 新增测速测试点的「全部」和「已选」视图，切换分类时只显示本类项目
