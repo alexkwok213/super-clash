@@ -20,7 +20,6 @@ import { useTranslation } from 'react-i18next'
 import { Link, useLocation, useNavigate } from 'react-router'
 
 import { BaseErrorBoundary } from '@/components/base'
-import { OpticalSignalStage } from '@/components/home/optical-signal-stage'
 import { ApplicationIcon } from '@/components/network/application-icon'
 import { ApplicationRouteEditor } from '@/components/network/application-route-editor'
 import {
@@ -144,37 +143,7 @@ function buildSmoothSparkPath(values: number[], width: number, height: number) {
   return { line, area, last: pts[pts.length - 1] }
 }
 
-const HeroLiveSpeedPill = memo(
-  ({ onOpenConnections }: { onOpenConnections: () => void }) => {
-    const pageVisible = useVisibility()
-    const {
-      response: { data: traffic },
-    } = useTrafficData({ enabled: pageVisible })
-
-    const [downVal, downUnit] = parseTraffic(traffic?.down ?? 0)
-    const [upVal, upUnit] = parseTraffic(traffic?.up ?? 0)
-
-    return (
-      <button
-        type="button"
-        className="spatial-speed-pill"
-        onClick={onOpenConnections}
-        title="查看实时连接"
-      >
-        <span>
-          ↓ <strong>{downVal}</strong> {downUnit}/s
-        </span>
-        <span className="spatial-speed-pill__sep" aria-hidden="true" />
-        <span>
-          ↑ <strong>{upVal}</strong> {upUnit}/s
-        </span>
-      </button>
-    )
-  },
-)
-HeroLiveSpeedPill.displayName = 'HeroLiveSpeedPill'
-
-const LiveThroughputCard = memo(
+const LiveThroughput = memo(
   ({
     connected,
     onOpenConnections,
@@ -183,7 +152,6 @@ const LiveThroughputCard = memo(
     onOpenConnections: () => void
   }) => {
     const pageVisible = useVisibility()
-    const specular = useSpecularHandlers()
     const {
       response: { data: traffic },
     } = useTrafficData({ enabled: pageVisible })
@@ -210,24 +178,24 @@ const LiveThroughputCard = memo(
     return (
       <button
         type="button"
-        className="spatial-card specular-glass"
+        className="spatial-metric"
         onClick={onOpenConnections}
-        {...specular}
+        title="查看实时连接"
       >
-        <div className="spatial-card__head">
-          <span className="spatial-card__label">实时吞吐</span>
-          <span className="spatial-card__sub">
+        <div className="spatial-metric__head">
+          <span className="spatial-metric__label">实时吞吐</span>
+          <span className="spatial-metric__sub">
             ↑ {upVal} {upUnit}/s
           </span>
         </div>
-        <div className="spatial-card__value">
-          <span className="spatial-card__value-main">
+        <div className="spatial-metric__value">
+          <span className="spatial-metric__value-main">
             <strong>{downVal}</strong>
             <span>{downUnit}/s</span>
           </span>
         </div>
         <svg
-          className="spatial-card__spark"
+          className="spatial-metric__spark"
           viewBox="0 0 280 40"
           preserveAspectRatio="none"
           aria-hidden="true"
@@ -270,7 +238,7 @@ const LiveThroughputCard = memo(
     )
   },
 )
-LiveThroughputCard.displayName = 'LiveThroughputCard'
+LiveThroughput.displayName = 'LiveThroughput'
 
 function summarizeAppActivity(row: RouteRow, adapters: RouteAdapter[]) {
   if (row.connections.length > 0) {
@@ -313,7 +281,6 @@ const HomePage = () => {
     key: string
     delay: number
   } | null>(null)
-  const [pulseTrigger, setPulseTrigger] = useState(0)
   const [autopilotBanner, setAutopilotBanner] =
     useState<AutopilotResult | null>(null)
   const autopilotTimerRef = useRef<number | null>(null)
@@ -404,7 +371,6 @@ const HomePage = () => {
         key: `${activeExit.groupName}:${activeExit.member.ref.name}`,
         delay: result.delay,
       })
-      setPulseTrigger((c) => c + 1)
     } finally {
       setTestingExit(false)
     }
@@ -417,7 +383,6 @@ const HomePage = () => {
       key: `${result.groupName}:${result.nodeName}`,
       delay: result.delay,
     })
-    setPulseTrigger((c) => c + 1)
     setAutopilotBanner(result)
     if (autopilotTimerRef.current !== null) {
       window.clearTimeout(autopilotTimerRef.current)
@@ -694,14 +659,12 @@ const HomePage = () => {
         }
         await patchVerge({ enable_tun_mode: true })
         await refreshClashConfig().catch(() => {})
-        setPulseTrigger((c) => c + 1)
       } else {
         if (stopped) {
           showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
           return
         }
         await toggleSystemProxy(true)
-        setPulseTrigger((c) => c + 1)
       }
     } catch (reason) {
       setActionError(reason)
@@ -740,7 +703,6 @@ const HomePage = () => {
           await refreshClashConfig().catch(() => {})
         }
       }
-      setPulseTrigger((c) => c + 1)
     } catch (reason) {
       setActionError(reason)
     } finally {
@@ -771,31 +733,27 @@ const HomePage = () => {
             {...specular}
           >
             <div className="spatial-stage__content">
-              <div className="spatial-stage__top">
-                <div className="spatial-stage__identity">
-                  <span
-                    className="spatial-stage__core-dot"
-                    data-connected={isConnected}
-                    data-pending={pending || autopiloting}
-                    aria-hidden="true"
-                  />
-                  <h1 className="spatial-stage__title">
-                    {autopiloting
-                      ? '正在优选节点…'
-                      : pending
-                        ? t('home.page.management.updating')
-                        : isConnected
-                          ? '已保护'
-                          : '未连接'}
-                  </h1>
-                  {isConnected && connections.length > 0 && (
-                    <span className="spatial-stage__conn-chip">
-                      {connections.length} 活跃连接
-                    </span>
-                  )}
-                </div>
-
-                <HeroLiveSpeedPill onOpenConnections={openConnections} />
+              <div className="spatial-stage__identity">
+                <span
+                  className="spatial-stage__core-dot"
+                  data-connected={isConnected}
+                  data-pending={pending || autopiloting}
+                  aria-hidden="true"
+                />
+                <h1 className="spatial-stage__title">
+                  {autopiloting
+                    ? '正在优选节点…'
+                    : pending
+                      ? t('home.page.management.updating')
+                      : isConnected
+                        ? '已保护'
+                        : '未连接'}
+                </h1>
+                {isConnected && connections.length > 0 && (
+                  <span className="spatial-stage__conn-chip">
+                    {connections.length} 活跃连接
+                  </span>
+                )}
               </div>
 
               <div className="spatial-stage__route-row">
@@ -865,12 +823,6 @@ const HomePage = () => {
                 )}
               </div>
 
-              <OpticalSignalStage
-                connected={isConnected}
-                scanning={testingExit || autopiloting}
-                pulseTrigger={pulseTrigger}
-              />
-
               <div className="spatial-stage__dock">
                 <div
                   ref={modeSwitchRef}
@@ -918,19 +870,6 @@ const HomePage = () => {
                 </button>
               </div>
 
-              {firstUse && (
-                <div className="spatial-banner-note">
-                  <span>{t('home.page.management.firstUse')}</span>
-                  <Button
-                    variant="contained"
-                    size="small"
-                    onClick={() => setManaging(true)}
-                  >
-                    {t('home.page.daily.add')}
-                  </Button>
-                </div>
-              )}
-
               {Boolean(sysProxyReadError || actionError) && (
                 <Alert
                   severity={busyError ? 'info' : 'error'}
@@ -959,6 +898,63 @@ const HomePage = () => {
                         t('home.page.management.failed')}
                 </Alert>
               )}
+
+              <div className="spatial-stage__metrics">
+                <LiveThroughput
+                  connected={isConnected}
+                  onOpenConnections={openConnections}
+                />
+
+                <button
+                  type="button"
+                  className="spatial-metric spatial-metric--subscription"
+                  onClick={() => setManaging(true)}
+                >
+                  <div className="spatial-metric__head">
+                    <span className="spatial-metric__label">
+                      {current?.name &&
+                      !/^[a-f0-9_-]{16,}$/i.test(current.name.trim())
+                        ? current.name
+                        : t('home.page.daily.profile')}
+                    </span>
+                    <span className="spatial-metric__sub">
+                      <span>
+                        {t(
+                          firstUse
+                            ? 'home.page.daily.add'
+                            : 'home.page.daily.manage',
+                        )}
+                      </span>
+                      <ChevronRightRounded />
+                    </span>
+                  </div>
+                  {remainingPercent !== undefined ? (
+                    <>
+                      <div className="spatial-metric__value spatial-metric__value--text">
+                        <span className="spatial-metric__value-main">
+                          <strong>{profileHeadline}</strong>
+                        </span>
+                        {totalLabel && (
+                          <span className="spatial-metric__sub">
+                            {totalLabel}
+                          </span>
+                        )}
+                      </div>
+                      <div className="spatial-fuel-track" aria-hidden="true">
+                        <div
+                          className="spatial-fuel-fill"
+                          data-low={remainingPercent <= 15}
+                          style={{ width: `${remainingPercent}%` }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <span className="spatial-metric__description">
+                      {profileHeadline}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
           </section>
 
@@ -1081,53 +1077,6 @@ const HomePage = () => {
                 </Button>
               </div>
             )}
-          </section>
-
-          {/* 3. Optical Telemetry & Subscription Cell */}
-          <section className="spatial-telemetry" aria-label="实时遥测与订阅">
-            <LiveThroughputCard
-              connected={isConnected}
-              onOpenConnections={openConnections}
-            />
-
-            <button
-              type="button"
-              className="spatial-card specular-glass"
-              onClick={() => setManaging(true)}
-              {...specular}
-            >
-              <div className="spatial-card__head">
-                <span className="spatial-card__label">
-                  {current?.name &&
-                  !/^[a-f0-9_-]{16,}$/i.test(current.name.trim())
-                    ? current.name
-                    : t('home.page.daily.profile')}
-                </span>
-                <span className="spatial-card__sub">
-                  <span>管理</span>
-                  <ChevronRightRounded />
-                </span>
-              </div>
-              <div className="spatial-card__value spatial-card__value--text">
-                <span className="spatial-card__value-main">
-                  <strong>{profileHeadline}</strong>
-                </span>
-                {totalLabel && (
-                  <span className="spatial-card__sub">{totalLabel}</span>
-                )}
-              </div>
-              <div className="spatial-fuel-track" aria-hidden="true">
-                <div
-                  className="spatial-fuel-fill"
-                  data-low={
-                    remainingPercent !== undefined && remainingPercent <= 15
-                  }
-                  style={{
-                    width: `${remainingPercent ?? (current ? 100 : 0)}%`,
-                  }}
-                />
-              </div>
-            </button>
           </section>
         </main>
 

@@ -19,6 +19,10 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.6.8
+
+- 将实时吞吐曲线和订阅余量合并到总览主卡，集中查看网速、连接和订阅
+
 ## v1.6.7
 
 - 优化总览连接动效，沿固定轨道显示流量和测速状态，空闲时保持静止
