@@ -321,6 +321,7 @@ const HomePage = () => {
   const stopped = !sysLoading && runState.mode === 'NotRunning'
   const tunEnabled = stopped ? false : Boolean(clashConfig?.tun?.enable)
   const isConnected = Boolean(systemProxyEnabled || tunEnabled)
+  const waitingForCore = runState.startingUp && !isConnected
   const activeMode: 'system' | 'tun' = tunEnabled
     ? 'tun'
     : systemProxyEnabled
@@ -637,7 +638,7 @@ const HomePage = () => {
   }, [navigate])
 
   const toggleConnection = useLockFn(async () => {
-    if (pending) return
+    if (pending || waitingForCore) return
     setPending(true)
     setActionError(null)
     try {
@@ -675,7 +676,13 @@ const HomePage = () => {
 
   const switchMode = useLockFn(async (targetMode: 'system' | 'tun') => {
     setPreferredMode(targetMode)
-    if (!isConnected || activeMode === targetMode || pending) return
+    if (
+      !isConnected ||
+      activeMode === targetMode ||
+      pending ||
+      runState.startingUp
+    )
+      return
     setPending(true)
     setActionError(null)
     try {
@@ -737,7 +744,7 @@ const HomePage = () => {
                 <span
                   className="spatial-stage__core-dot"
                   data-connected={isConnected}
-                  data-pending={pending || autopiloting}
+                  data-pending={pending || waitingForCore || autopiloting}
                   aria-hidden="true"
                 />
                 <h1 className="spatial-stage__title">
@@ -862,11 +869,15 @@ const HomePage = () => {
                 <button
                   type="button"
                   className={`spatial-power-btn${isConnected ? ' is-connected' : ''}`}
-                  disabled={pending}
+                  disabled={pending || waitingForCore}
                   aria-pressed={isConnected}
                   onClick={() => void toggleConnection()}
                 >
-                  {isConnected ? '断开保护' : '开启保护'}
+                  {waitingForCore
+                    ? '内核启动中…'
+                    : isConnected
+                      ? '断开保护'
+                      : '开启保护'}
                 </button>
               </div>
 

@@ -11,6 +11,7 @@ use crate::{
         hotkey::Hotkey,
         logger,
         manager::CoreFailure,
+        runstate::RUN_STATE,
         service::{SERVICE_MANAGER, ServiceManager},
         tray::Tray,
     },
@@ -80,6 +81,7 @@ async fn resolve_setup() {
 
     let core_init = AsyncHandler::spawn(|| async {
         init_core_manager().await;
+        RUN_STATE.finish_startup();
     });
 
     let _ = futures::join!(

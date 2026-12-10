@@ -54,6 +54,7 @@ interface CommandItem {
   group: 'action' | 'navigate'
   icon: ReactNode
   badge?: string
+  disabled?: boolean
   run: () => void | Promise<void>
 }
 
@@ -104,6 +105,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
 
   const tunEnabled = Boolean(clashConfig?.tun?.enable)
   const stopped = runState.mode === 'NotRunning'
+  const waitingForCore = runState.startingUp && !systemProxyEnabled
 
   const items = useMemo<CommandItem[]>(() => {
     const go = (path: string) => () => {
@@ -141,7 +143,12 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
         keywords: 'proxy system 代理 开启 关闭 connect disconnect',
         group: 'action',
         icon: <BoltRounded fontSize="small" />,
-        badge: systemProxyEnabled ? '已开启' : '已关闭',
+        badge: waitingForCore
+          ? t('shared.statuses.loading')
+          : systemProxyEnabled
+            ? '已开启'
+            : '已关闭',
+        disabled: waitingForCore,
         run: async () => {
           close()
           if (!systemProxyEnabled && stopped) {
@@ -328,6 +335,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
     t,
     toggleSystemProxy,
     tunEnabled,
+    waitingForCore,
   ])
 
   const filtered = useMemo(() => {
@@ -357,7 +365,11 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
           ? 0
           : (prev - 1 + filtered.length) % filtered.length,
       )
-    } else if (event.key === 'Enter' && filtered[safeIndex]) {
+    } else if (
+      event.key === 'Enter' &&
+      filtered[safeIndex] &&
+      !filtered[safeIndex].disabled
+    ) {
       event.preventDefault()
       void filtered[safeIndex].run()
     } else if (event.key === 'Escape') {
@@ -460,6 +472,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
                 key={item.id}
                 component="button"
                 type="button"
+                disabled={item.disabled}
                 onFocus={() => setActiveIndex(idx)}
                 onMouseEnter={() => setActiveIndex(idx)}
                 onClick={() => void item.run()}
@@ -475,7 +488,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
                   px: 1.5,
                   py: 1,
                   borderRadius: '12px',
-                  cursor: 'pointer',
+                  cursor: item.disabled ? 'default' : 'pointer',
                   transition: 'background-color 0.14s ease',
                   bgcolor: active ? 'var(--surface-hover)' : 'transparent',
                   boxShadow: active ? 'var(--glass-rim)' : 'none',

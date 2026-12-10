@@ -754,7 +754,7 @@ async fn create_tray_menu(
         app_handle,
         MenuIds::SYSTEM_PROXY,
         &texts.system_proxy,
-        true,
+        system_proxy_enabled || !crate::core::runstate::RUN_STATE.state().starting_up,
         system_proxy_enabled,
         hotkeys.get("toggle_system_proxy").copied(),
     )?;

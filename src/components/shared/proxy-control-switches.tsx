@@ -209,6 +209,7 @@ const ProxyControlSwitches = ({ mode, onError }: ProxySwitchProps) => {
   const { runState, isTunModeAvailable, isLoading } = useSystemState()
   // Offer to uninstall only a service that is actually there and working.
   const isServiceInstallReady = runState.serviceUsable
+  const waitingForCore = runState.startingUp && systemProxyIndicator !== true
 
   const sysproxyRef = useRef<DialogRef>(null)
   const tunRef = useRef<DialogRef>(null)
@@ -223,6 +224,7 @@ const ProxyControlSwitches = ({ mode, onError }: ProxySwitchProps) => {
 
   // Enabling needs a running core; disabling only writes OS state and must stay available.
   const handleSystemProxyToggle = async (value: boolean) => {
+    if (value && runState.startingUp) return
     if (value && stopped) {
       showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
       return
@@ -258,7 +260,7 @@ const ProxyControlSwitches = ({ mode, onError }: ProxySwitchProps) => {
       {mode !== 'tun' && (
         <SwitchRow
           label={t('settings.sections.proxyControl.fields.systemProxy')}
-          active={systemProxyIndicator}
+          active={waitingForCore ? undefined : systemProxyIndicator}
           infoTitle={t('settings.sections.proxyControl.tooltips.systemProxy')}
           onInfoClick={() => sysproxyRef.current?.open()}
           onToggle={handleSystemProxyToggle}
