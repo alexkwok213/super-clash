@@ -1,6 +1,6 @@
 [package]
 name = "super-clash"
-version = "1.6.9"
+version = "1.7.0"
 description = "Super Clash"
 authors = ["zzzgydi", "Tunglies", "wonfen", "MystiPanda"]
 license = "GPL-3.0-only"

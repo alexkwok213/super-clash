@@ -534,6 +534,12 @@
   color: var(--route-running-text);
 }
 
+.network-route-history {
+  color: var(--route-policy-direct);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .network-route-live-lines {
   display: flex;
   flex-wrap: wrap;

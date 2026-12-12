@@ -308,10 +308,11 @@ export function ApplicationRouteEditor({
                 {slots.length ? '添加备用线路' : '添加线路'}
               </Button>
               <div className="network-route-subscription">
-                <strong>最后使用订阅规则</strong>
+                <strong>按顺序尝试备用线路</strong>
                 <p>
                   线路无法连通或测速超过 {timeout / 1000}{' '}
-                  秒时，新连接按顺序尝试下一条。
+                  秒时，新连接尝试下一条。已设置备用线路时，TCP 最后会跟随订阅。
+                  未选择直连且没有可用线路时，UDP 会被拦截。
                 </p>
               </div>
             </>

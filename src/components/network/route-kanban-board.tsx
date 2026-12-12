@@ -215,6 +215,11 @@ function KanbanCardContent({
           </div>
         </div>
         <div className="network-route-kanban-card__badges">
+          {row.lastDirect && (
+            <span className="network-route-history" title={row.lastDirect}>
+              曾有直连
+            </span>
+          )}
           {regionBadge && (
             <span
               className="network-route-region-tag"

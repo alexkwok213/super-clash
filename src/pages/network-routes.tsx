@@ -100,6 +100,7 @@ import {
   buildWebsiteViews,
   defaultAppCategory,
   detectRouteAnomalies,
+  directHistoryByApp,
   type EnrichedRouteRow,
   enrichApplicationRows,
   flattenVirtualEntries,
@@ -366,6 +367,22 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
     return groupApplications(rows, links, processes)
   }, [connections, effectiveRules, installedApps, isApp, links, processes])
 
+  const directHistory = useMemo(
+    () =>
+      isApp && data?.active
+        ? directHistoryByApp(
+            response.data.closedConnections,
+            processes?.pathAliases,
+          )
+        : undefined,
+    [
+      data?.active,
+      isApp,
+      processes?.pathAliases,
+      response.data.closedConnections,
+    ],
+  )
+
   const enrichedAppCards = useMemo(
     () =>
       isApp
@@ -375,10 +392,12 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             defaults,
             data?.app_region_overrides,
             data?.resolved_smart_rules,
+            directHistory,
           )
         : [],
     [
       appCards,
+      directHistory,
       data?.app_region_overrides,
       data?.presets,
       data?.resolved_smart_rules,
@@ -1166,6 +1185,11 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
             {running && (
               <span>
                 {activeCount ? `${activeCount} 条连接` : '无活动连接'}
+              </span>
+            )}
+            {row.lastDirect && (
+              <span className="network-route-history" title={row.lastDirect}>
+                曾有直连
               </span>
             )}
           </div>
@@ -2119,6 +2143,12 @@ function NetworkRoutes({ kind }: { kind: RouteKind }) {
               </section>
             )}
 
+            {detail.lastDirect && (
+              <article>
+                <strong>最近的直连记录（已结束）</strong>
+                <small>{detail.lastDirect}</small>
+              </article>
+            )}
             <p>共有 {detail.connections.length} 条活动连接</p>
 
             {savedWebsiteSelector && (

@@ -131,7 +131,7 @@ impl NetworkSelector {
                 };
                 format!("PROCESS-PATH-REGEX,^{escaped}{contents}$")
             }
-            Self::Application(path) if path.contains(',') => {
+            Self::Application(path) if path.contains([',', '(', ')']) => {
                 let escaped = escape_mihomo_regex_literal(path);
                 format!("PROCESS-PATH-REGEX,(?i)^{escaped}$")
             }
@@ -635,7 +635,7 @@ fn compile_layered_rules_for_profile(
     let mut generated_groups = Vec::new();
     let mut generated_rules = Vec::new();
 
-    for ((), rule, was_smart) in expanded {
+    for ((), rule) in expanded {
         if rule.target == NetworkTarget::Subscription || matches!(rule.selector, NetworkSelector::Group { .. }) {
             continue;
         }
@@ -706,6 +706,14 @@ fn compile_layered_rules_for_profile(
                 });
                 generated_rules.push(Value::String(format!("{selector},{group}")));
             }
+            // Keep the subscription fallback for TCP, but do not let unsupported UDP escape the selected exits.
+            if !seen.is_empty()
+                && !rule
+                    .targets()
+                    .any(|target| matches!(target, NetworkTarget::Direct | NetworkTarget::Subscription))
+            {
+                generated_rules.push(Value::String(format!("AND,((NETWORK,udp),({selector})),REJECT")));
+            }
             continue;
         }
         let Some(target) = resolve(&rule.target) else {
@@ -717,7 +725,7 @@ fn compile_layered_rules_for_profile(
             continue;
         };
         generated_rules.push(Value::String(format!("{selector},{target}")));
-        if !was_smart && matches!(rule.target, NetworkTarget::Proxy(_)) && target != "REJECT" {
+        if matches!(rule.target, NetworkTarget::Proxy(_) | NetworkTarget::CustomGroup(_)) && target != "REJECT" {
             // Mihomo continues matching after a proxy that does not support UDP.
             generated_rules.push(Value::String(format!("{selector},REJECT")));
         }
@@ -1211,6 +1219,7 @@ mod tests {
                     'PROCESS-PATH,C:\Tools\priority.exe,super-clash-app-routes-1',
                     'PROCESS-PATH,C:\Tools\priority.exe,super-clash-app-routes-2',
                     'PROCESS-PATH,C:\Tools\priority.exe,super-clash-app-routes-3',
+                    'AND,((NETWORK,udp),(PROCESS-PATH,C:\Tools\priority.exe)),REJECT',
                     'PROCESS-PATH,C:\Tools\shared.exe,fast',
                     'PROCESS-PATH,C:\Tools\shared.exe,REJECT',
                     'PROCESS-PATH,C:\Tools\legacy.exe,DIRECT',
@@ -1219,6 +1228,37 @@ mod tests {
                 ]"
             )?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn custom_group_cannot_fall_through_to_direct_for_udp() -> Result<()> {
+        let mut config =
+            serde_yaml_ng::from_str::<Mapping>("proxies: [{name: US-01, type: http}]\nrules: ['MATCH,DIRECT']")?;
+        let groups = serde_yaml_ng::from_str::<Vec<_>>(
+            "- {id: web, name: Web, strategy: urlTest, probe: web, proxies: [US-01]}",
+        )?;
+        let rule = NetworkRule {
+            selector: NetworkSelector::Application(r"C:\Tools\browser.exe".into()),
+            target: NetworkTarget::CustomGroup("web".into()),
+            fallbacks: None,
+        };
+        compile_layered_rules_for_profile(
+            &mut config,
+            &[rule],
+            None,
+            &[],
+            &[],
+            &RoutingDefaults::default(),
+            &BTreeMap::new(),
+            None,
+            &groups,
+        );
+        assert!(config["rules"].as_sequence().unwrap().ends_with(&[
+            Value::from(r"PROCESS-PATH,C:\Tools\browser.exe,Custom · Web"),
+            Value::from(r"PROCESS-PATH,C:\Tools\browser.exe,REJECT"),
+            Value::from("MATCH,DIRECT"),
+        ]));
         Ok(())
     }
 
@@ -1331,6 +1371,10 @@ mod tests {
         let pos_l6 = out.iter().position(|r| *r == "MATCH,US-01").unwrap();
 
         assert!(pos_l1 < pos_l2 && pos_l2 < pos_l3_chrome);
+        assert_eq!(
+            out[pos_l3_chrome + 1],
+            out[pos_l3_chrome].replace("Smart · Web · Exclude HK", "REJECT")
+        );
         assert!(pos_l3_chrome < pos_l4_wechat && pos_l3_chrome < pos_l4_custom && pos_l3_chrome < pos_l4_finder);
         assert!(pos_l4_wechat < pos_l6);
         // macOS never emits blanket NOT(installed) DIRECT rule that breaks git/curl/claude CLI

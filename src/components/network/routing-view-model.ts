@@ -5,6 +5,7 @@ import type {
   ResolvedSmartRoute,
   RoutingDefaults,
   RoutingPresetsSnapshot,
+  RunningApplications,
   SiteServicePresetInfo,
   SmartCandidate,
   SmartProbe,
@@ -18,6 +19,7 @@ import {
   type Connection,
   isRouteRunning,
   type RouteRow,
+  selectorKey,
 } from './network-route-rows'
 import { isCustomSmartGroupName } from './route-options'
 import {
@@ -34,6 +36,7 @@ export type RoutingViewMode = 'list' | 'grid' | 'board'
 export type RouteAnomalyKind = 'domestic-on-proxy' | 'ai-on-hk'
 
 export interface EnrichedRouteRow extends RouteRow {
+  lastDirect?: string
   regionClass: RegionGroupKey
   rawRegionClass: AppRegionClass | null
   manualRegionClass: AppRegionClass | null
@@ -320,6 +323,62 @@ function buildHostSubdomains(
     )
 }
 
+export function directHistoryByApp(
+  closed: readonly Connection[],
+  aliases?: RunningApplications['pathAliases'],
+) {
+  const history = new Map<string, Connection>()
+  for (const connection of closed) {
+    const path = connection.metadata.processPath
+    // Website exceptions and explicit process routes take precedence over the application default.
+    if (
+      !path ||
+      connection.chains.length !== 1 ||
+      connection.chains[0] !== 'DIRECT' ||
+      /^(DomainSuffix|ProcessPath|ProcessPathRegex)$/i.test(connection.rule)
+    )
+      continue
+    const key = selectorKey({ kind: 'application', value: path }, aliases)
+    const previous = history.get(key)
+    if (!previous || Date.parse(connection.start) > Date.parse(previous.start))
+      history.set(key, connection)
+  }
+  return history
+}
+
+function lastDirectLabel(
+  row: RouteRow,
+  history: ReadonlyMap<string, Connection>,
+) {
+  let latest: Connection | undefined
+  for (const member of row.members ?? [row]) {
+    const connection = history.get(member.key)
+    const rule = member.rule ?? member.groupRule ?? member.inheritedRule
+    if (
+      !connection ||
+      !rule ||
+      !['proxy', 'smart', 'customGroup'].includes(rule.target.kind) ||
+      rule.fallbacks?.some(
+        ({ kind }) => kind === 'direct' || kind === 'subscription',
+      )
+    )
+      continue
+    if (!latest || Date.parse(connection.start) > Date.parse(latest.start))
+      latest = connection
+  }
+  if (!latest) return
+  const { host, destinationIP, network, process } = latest.metadata
+  return [
+    new Date(latest.start).toLocaleString(),
+    process,
+    network.toUpperCase(),
+    host || destinationIP,
+    latest.rule,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 /** Enriches application RouteRows with region classification, effective policy, and preset metadata. */
 export function enrichApplicationRows(
   rows: readonly RouteRow[],
@@ -327,6 +386,7 @@ export function enrichApplicationRows(
   defaults: RoutingDefaults | undefined,
   overrides: Readonly<Record<string, AppRegionClass>> | undefined,
   resolvedSmartRules: Readonly<Record<string, ResolvedSmartRoute>> | undefined,
+  directHistory?: ReadonlyMap<string, Connection>,
 ): EnrichedRouteRow[] {
   return rows.map((row) => {
     const state = resolveLiveAppRouteState({
@@ -339,6 +399,9 @@ export function enrichApplicationRows(
 
     return {
       ...row,
+      lastDirect: directHistory?.size
+        ? lastDirectLabel(row, directHistory)
+        : undefined,
       regionClass: mapAppRegionToGroupKey(state.rawRegionClass),
       rawRegionClass: state.rawRegionClass,
       manualRegionClass: state.manualRegionClass,

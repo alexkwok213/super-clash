@@ -321,6 +321,11 @@ const HomePage = () => {
   const stopped = !sysLoading && runState.mode === 'NotRunning'
   const tunEnabled = stopped ? false : Boolean(clashConfig?.tun?.enable)
   const isConnected = Boolean(systemProxyEnabled || tunEnabled)
+  const protectionMode = tunEnabled
+    ? systemProxyEnabled
+      ? 'TUN + 系统代理'
+      : 'TUN'
+    : '系统代理'
   const waitingForCore = runState.startingUp && !isConnected
   const activeMode: 'system' | 'tun' = tunEnabled
     ? 'tun'
@@ -753,7 +758,7 @@ const HomePage = () => {
                     : pending
                       ? t('home.page.management.updating')
                       : isConnected
-                        ? '已保护'
+                        ? `已保护 · ${protectionMode}`
                         : '未连接'}
                 </h1>
                 {isConnected && connections.length > 0 && (

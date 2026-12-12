@@ -19,6 +19,12 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.7.0
+
+- 修复指定智能组或备用线路不支持 UDP 时，应用流量可能意外直连的问题
+- 新增应用直连历史提示，可查看最近一次直连的时间、协议与目标
+- 优化总览「已保护」状态，显示当前使用的 TUN 或系统代理模式
+
 ## v1.6.9
 
 - 新增 macOS 应用内更新，发现新版后提醒，确认后下载并安装
