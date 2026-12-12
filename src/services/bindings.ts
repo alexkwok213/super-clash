@@ -1279,6 +1279,7 @@ export type RoutingPresetsSnapshot = {
 
 export type RunStateView = {
   mode: RunningMode
+  startingUp: boolean
   service: ServiceHealthKind
   serviceUnavailableReason: string | null
   pendingAction: PendingAction | null

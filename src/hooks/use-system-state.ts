@@ -7,6 +7,7 @@ const appUptimeQueryKey = ['appUptime'] as const
 /** Fail closed until the first snapshot so TUN never flashes as available. */
 const unknownRunState: RunState = {
   mode: 'NotRunning',
+  startingUp: true,
   service: 'unknown',
   serviceUnavailableReason: null,
   pendingAction: null,

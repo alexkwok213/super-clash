@@ -79,6 +79,7 @@ pub struct RunStateStore<E: RunStateEnv> {
     env: E,
     service: Mutex<VersionedService>,
     mode: ArcSwap<RunningMode>,
+    starting_up: AtomicBool,
     operation_running: AtomicBool,
     operation_done: Notify,
 }
@@ -89,6 +90,7 @@ impl<E: RunStateEnv> RunStateStore<E> {
             env,
             service: Mutex::new(VersionedService::default()),
             mode: ArcSwap::new(Arc::new(RunningMode::NotRunning)),
+            starting_up: AtomicBool::new(true),
             operation_running: AtomicBool::new(false),
             operation_done: Notify::new(),
         }
@@ -397,6 +399,12 @@ impl<E: RunStateEnv> RunStateStore<E> {
         self.enter_mode(RunningMode::NotRunning);
     }
 
+    pub fn finish_startup(&self) {
+        if self.starting_up.swap(false, Ordering::AcqRel) {
+            self.announce();
+        }
+    }
+
     /// Closes PAC during a start or handover without changing the last running mode.
     /// Every call must be paired with [`Self::core_start_settled`].
     pub fn core_starting(&self) {
@@ -462,6 +470,7 @@ impl<E: RunStateEnv> RunStateStore<E> {
             pending: service.pending,
             sidecar_allowed: service.sidecar_allowed,
             mode: *self.mode.load().as_ref(),
+            starting_up: self.starting_up.load(Ordering::Acquire),
             is_admin: self.env.is_elevated(),
             op_in_flight: self.operation_running.load(Ordering::Acquire),
         }
@@ -490,6 +499,24 @@ mod tests {
 
     fn with_env(env: FakeEnv) -> RunStateStore<FakeEnv> {
         RunStateStore::new(env)
+    }
+
+    #[test]
+    fn startup_completion_is_published_on_success_or_failure() {
+        for mode in [RunningMode::Sidecar, RunningMode::NotRunning] {
+            let store = with_env(FakeEnv::new());
+            assert!(store.state().to_view().starting_up);
+            if mode == RunningMode::Sidecar {
+                store.core_started(mode);
+            }
+
+            store.finish_startup();
+
+            let published = store.env().published();
+            let settled = published.last().expect("the frontend must learn that startup ended");
+            assert_eq!(settled.mode, mode);
+            assert!(!settled.to_view().starting_up);
+        }
     }
 
     fn ready_reply() -> ServiceVersionReply {

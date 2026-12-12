@@ -5,6 +5,7 @@ use crate::{
         handle,
         notification::{self, FailedOperation},
         proxy_control,
+        runstate::RUN_STATE,
     },
     utils::{
         notification::{NotificationEvent, needs_system_notification, notify_event},
@@ -19,6 +20,9 @@ use tauri_plugin_clipboard_manager::ClipboardExt as _;
 pub async fn toggle_system_proxy() -> Option<bool> {
     let verge = Config::verge().await;
     let current = verge.latest_arc().enable_system_proxy.unwrap_or(false);
+    if !current && RUN_STATE.state().starting_up {
+        return None;
+    }
     let auto_close_connection = verge.latest_arc().auto_close_connection.unwrap_or(false);
 
     if current

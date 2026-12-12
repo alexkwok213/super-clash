@@ -68,6 +68,7 @@ export const ControlCenterCard = ({
   const stopped = !sysLoading && runState.mode === 'NotRunning'
   const tunEnabled = stopped ? false : Boolean(clashConfig?.tun?.enable)
   const isConnected = Boolean(systemProxyEnabled || tunEnabled)
+  const waitingForCore = runState.startingUp && !isConnected
 
   const clashMode = clashConfig?.mode?.toLowerCase() ?? 'rule'
   const { containerRef: modeRef, lensRef: modeLensRef } = useSlidingLens(
@@ -75,7 +76,7 @@ export const ControlCenterCard = ({
   )
 
   const toggleMain = useLockFn(async () => {
-    if (pending) return
+    if (pending || waitingForCore) return
     setPending(true)
     try {
       if (isConnected) {
@@ -222,14 +223,16 @@ export const ControlCenterCard = ({
                   ? tunEnabled
                     ? '已保护 · 增强模式'
                     : '已保护 · 智能代理'
-                  : '未连接'}
+                  : waitingForCore
+                    ? '内核启动中…'
+                    : '未连接'}
               </Typography>
             </Box>
           </Box>
         </Box>
         <Switch
           checked={isConnected}
-          disabled={pending}
+          disabled={pending || waitingForCore}
           onChange={() => void toggleMain()}
           color="success"
         />
