@@ -176,7 +176,7 @@ export function SettingRoutingDefaults({ onError }: Props) {
     setResetting(true)
     try {
       await resetNetworkRoutingOverrides()
-      showNotice.success('已重置为出厂默认预设')
+      showNotice.success('已移除手动分流规则')
       setResetOpen(false)
     } catch (err) {
       reportError(err)
@@ -220,7 +220,10 @@ export function SettingRoutingDefaults({ onError }: Props) {
 
   const items = (
     <>
-      <SettingItem label="国内应用默认直连">
+      <SettingItem
+        label="国内应用默认直连"
+        secondary="适用于内置名单中的应用，手动指定的线路优先。"
+      >
         <GuardState
           value={currentDefaults.presetDomesticAppsDirect}
           valueProps="checked"
@@ -237,7 +240,10 @@ export function SettingRoutingDefaults({ onError }: Props) {
         </GuardState>
       </SettingItem>
 
-      <SettingItem label="国内网站默认直连">
+      <SettingItem
+        label="国内网站默认直连"
+        secondary="Chrome 指定了代理线路时，已识别的国内网站仍优先直连。单独设置的网站除外。"
+      >
         <GuardState
           value={currentDefaults.presetDomesticWebsitesDirect}
           valueProps="checked"
@@ -280,10 +286,13 @@ export function SettingRoutingDefaults({ onError }: Props) {
       />
 
       <ListSubheader disableSticky sx={subheaderSx}>
-        切换生效体验
+        切换线路
       </ListSubheader>
 
-      <SettingItem label="切换线路后自动刷新该目标旧连接">
+      <SettingItem
+        label="自动断开相关旧连接"
+        secondary="只影响本次修改的应用或网站，重新连接后使用新线路。"
+      >
         <GuardState
           value={currentDefaults.autoCloseTargetConnections}
           valueProps="checked"
@@ -326,7 +335,7 @@ export function SettingRoutingDefaults({ onError }: Props) {
               setPresetsOpen(true)
             }}
           >
-            查看内置预设名单
+            查看内置名单
           </Button>
           <Button
             size="small"
@@ -335,7 +344,7 @@ export function SettingRoutingDefaults({ onError }: Props) {
             startIcon={<RestartAltRounded fontSize="small" />}
             onClick={() => setResetOpen(true)}
           >
-            重置全部手动覆写为出厂预设
+            清除手动分流规则
           </Button>
         </Stack>
       </ListItem>
@@ -582,10 +591,10 @@ export function SettingRoutingDefaults({ onError }: Props) {
         maxWidth="xs"
         fullWidth
       >
-        <DialogTitle>重置全部手动覆写为出厂预设</DialogTitle>
+        <DialogTitle>清除手动分流规则</DialogTitle>
         <DialogContent>
           <Typography variant="body2" color="text.secondary">
-            此操作将清除所有应用与网站的手动分流规则，以及应用列表中的「海内外归属」手动覆盖，恢复为当前默认策略下的出厂动态预设（不会修改上方「默认分流策略」中的全局偏好）。确定要继续吗？
+            将移除所有应用和网站的手动线路，以及对应用地区的修改。保留默认分流策略和线路组合。此操作无法撤销。
           </Typography>
         </DialogContent>
         <DialogActions>
@@ -598,7 +607,7 @@ export function SettingRoutingDefaults({ onError }: Props) {
             disabled={resetting}
             onClick={() => void handleConfirmReset()}
           >
-            {resetting ? '正在重置…' : '确认重置'}
+            {resetting ? '正在清除…' : '确认清除'}
           </Button>
         </DialogActions>
       </Dialog>

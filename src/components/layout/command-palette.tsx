@@ -1,6 +1,5 @@
 import {
   AppsRounded,
-  AutoAwesomeRounded,
   BarChartRounded,
   BoltRounded,
   CloudOutlined,
@@ -10,7 +9,6 @@ import {
   HistoryEduOutlined,
   HomeOutlined,
   LanguageRounded,
-  LanOutlined,
   LightModeRounded,
   RouteOutlined,
   SearchRounded,
@@ -23,24 +21,30 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
-import { useAutopilotNode } from '@/hooks/use-autopilot-node'
-import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useSystemState } from '@/hooks/use-system-state'
-import { useVerge } from '@/hooks/use-verge'
-import { navigationItems } from '@/pages/_navigation-meta'
+import { ApplicationIcon } from '@/components/network/application-icon'
+import { routeSearchText } from '@/components/network/network-route-rows'
 import {
-  useAppRefreshers,
-  useClashConfigData,
-} from '@/providers/app-data-context'
+  buildWebsiteViews,
+  type EnrichedRouteRow,
+} from '@/components/network/routing-view-model'
+import { useDesktopConnection } from '@/hooks/use-desktop-connection'
+import { useProfiles } from '@/hooks/use-profiles'
+import {
+  summarizeActivity,
+  useRouteDirectory,
+} from '@/hooks/use-route-directory'
+import { useVerge } from '@/hooks/use-verge'
+import { navigationItems, settingsTabs } from '@/pages/_navigation-meta'
 import { entry_lightweight_mode } from '@/services/cmds'
 import { mutate } from '@/services/mutate'
+import { customGroupsWorkbenchPath } from '@/services/network-routes'
 import { showNotice } from '@/services/notice-service'
-import { requestService } from '@/services/service-request'
 import { useThemeMode } from '@/services/states'
 import { openExternalUrl } from '@/utils/open-external-url'
 
@@ -66,6 +70,12 @@ export const CommandPalette = () => {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.repeat || event.defaultPrevented) return
+      if (
+        !open &&
+        document.querySelector('.MuiModal-root:not([aria-hidden="true"])')
+      )
+        return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         setOpen((prev) => !prev)
@@ -81,7 +91,7 @@ export const CommandPalette = () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent)
     }
-  }, [])
+  }, [open])
 
   if (!open) return null
   return <CommandPaletteDialog onClose={close} />
@@ -92,18 +102,26 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
   const mode = useThemeMode()
   const navigate = useNavigate()
   const { patchVerge } = useVerge()
-  const { clashConfig } = useClashConfigData()
-  const { refreshClashConfig } = useAppRefreshers()
-  const { indicator: systemProxyEnabled, toggleSystemProxy } =
-    useSystemProxyState()
-  const { runState, isTunModeAvailable } = useSystemState()
-  const { canAutopilot, runAutopilot } = useAutopilotNode()
+  const {
+    connected,
+    mode: accessMode,
+    pending,
+    starting,
+    setConnection,
+  } = useDesktopConnection()
 
+  const { current } = useProfiles()
+  const {
+    appCards,
+    adapters,
+    connections,
+    effectiveRules,
+    routesData,
+    routingDefaults,
+  } = useRouteDirectory(true)
+  const listRef = useRef<HTMLDivElement>(null)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-
-  const tunEnabled = Boolean(clashConfig?.tun?.enable)
-  const stopped = runState.mode === 'NotRunning'
 
   const items = useMemo<CommandItem[]>(() => {
     const go = (path: string) => () => {
@@ -112,74 +130,126 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
     }
 
     return [
-      ...(canAutopilot
+      {
+        id: 'nav-home',
+        title: '总览',
+        subtitle: '连接控制、活跃应用与实时吞吐 · ⌘1',
+        keywords: 'home overview 总览 首页 连接',
+        group: 'navigate',
+        icon: <HomeOutlined fontSize="small" />,
+        run: go(navigationItems.home.path),
+      },
+      {
+        id: 'nav-apps',
+        title: '分流 · 应用',
+        subtitle: '按应用精细控制分流策略 · ⌘2',
+        keywords: 'applications apps 应用 联网 分流',
+        group: 'navigate',
+        icon: <AppsRounded fontSize="small" />,
+        run: go(navigationItems.applications.path),
+      },
+      {
+        id: 'nav-websites',
+        title: '分流 · 网站',
+        subtitle: '按网站域名指定线路',
+        keywords: 'websites domains 网站 域名 分流',
+        group: 'navigate',
+        icon: <LanguageRounded fontSize="small" />,
+        run: go(navigationItems.websites.path),
+      },
+      {
+        id: 'nav-proxies',
+        title: '线路 · 全部线路',
+        subtitle: '切换节点、代理模式与延迟测速',
+        keywords: 'proxies nodes 线路 节点 测速',
+        group: 'navigate',
+        icon: <RouteOutlined fontSize="small" />,
+        run: go(navigationItems.proxies.path),
+      },
+      {
+        id: 'nav-profiles',
+        title: t('home.page.daily.profile'),
+        subtitle: '管理与更新订阅配置',
+        keywords: 'profiles subscription 订阅 配置',
+        group: 'navigate',
+        icon: <CloudOutlined fontSize="small" />,
+        run: go(navigationItems.profiles.path),
+      },
+      {
+        id: 'nav-dashboard',
+        title: '线路 · 线路检测',
+        subtitle: '检测订阅线路、查看服务结果与管理组合 · ⌘3',
+        keywords: 'dashboard insights 洞察 测速 解锁 数据 看板',
+        group: 'navigate',
+        icon: <BarChartRounded fontSize="small" />,
+        run: go(navigationItems.dashboard.path),
+      },
+      {
+        id: 'nav-groups',
+        title: '线路 · 我的组合',
+        subtitle: '管理自动选线与备用线路',
+        keywords: 'groups 组合 自动 最快 备用 组',
+        group: 'navigate',
+        icon: <RouteOutlined fontSize="small" />,
+        run: go(customGroupsWorkbenchPath),
+      },
+      {
+        id: 'nav-connections',
+        title: '活动 · 实时连接',
+        subtitle: '查看实时连接与命中规则 · ⌘4',
+        keywords: 'connections 实时 连接 会话',
+        group: 'navigate',
+        icon: <LanguageRounded fontSize="small" />,
+        run: go(navigationItems.connections.path),
+      },
+      {
+        id: 'nav-rules',
+        title: '活动 · 路由规则',
+        subtitle: '检查路由匹配规则',
+        keywords: 'rules 规则 路由',
+        group: 'navigate',
+        icon: <ForkRightOutlined fontSize="small" />,
+        run: go(navigationItems.rules.path),
+      },
+      {
+        id: 'nav-logs',
+        title: '活动 · 内核日志',
+        subtitle: '查看内核实时日志流',
+        keywords: 'logs 日志 调试',
+        group: 'navigate',
+        icon: <SubjectOutlined fontSize="small" />,
+        run: go(navigationItems.logs.path),
+      },
+      ...settingsTabs.map(({ label, path, keywords }) => ({
+        id: path,
+        title: `设置 · ${label}`,
+        subtitle: keywords,
+        keywords: 'settings preferences 设置 偏好',
+        group: 'navigate' as const,
+        icon: <SettingsOutlined fontSize="small" />,
+        run: go(path),
+      })),
+      ...(!pending && (connected || (current && !starting))
         ? [
             {
-              id: 'autopilot-fastest',
-              title: '智能优选最快线路',
-              subtitle: '测量当前分组节点并自动切换至最低延迟出口',
-              keywords: 'autopilot fastest speed latency 优选 最快 测速 节点',
+              id: 'toggle-connection',
+              title: connected ? '断开网络接管' : '连接',
+              subtitle: accessMode === 'tun' ? 'TUN' : '系统代理',
+              keywords: 'proxy system tun 代理 开启 关闭 connect disconnect',
               group: 'action' as const,
-              icon: <AutoAwesomeRounded fontSize="small" />,
-              badge: '一键',
+              icon: <BoltRounded fontSize="small" />,
               run: async () => {
                 close()
-                const res = await runAutopilot()
-                if (res) {
-                  showNotice.success(
-                    `已切换至 ${res.nodeName} (${res.delay} ms)`,
-                  )
-                }
+                await setConnection(connected ? null : accessMode).catch(
+                  showNotice.error,
+                )
               },
             },
           ]
         : []),
       {
-        id: 'toggle-sysproxy',
-        title: systemProxyEnabled ? '关闭系统代理' : '开启系统代理',
-        subtitle: t('settings.sections.proxyControl.fields.systemProxy'),
-        keywords: 'proxy system 代理 开启 关闭 connect disconnect',
-        group: 'action',
-        icon: <BoltRounded fontSize="small" />,
-        badge: systemProxyEnabled ? '已开启' : '已关闭',
-        run: async () => {
-          close()
-          if (!systemProxyEnabled && stopped) {
-            showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
-            return
-          }
-          await toggleSystemProxy(!systemProxyEnabled).catch(showNotice.error)
-        },
-      },
-      {
-        id: 'toggle-tun',
-        title: tunEnabled ? '关闭增强模式 (TUN)' : '开启增强模式 (TUN)',
-        subtitle: t('settings.sections.proxyControl.fields.tunMode'),
-        keywords: 'tun virtual nic 虚拟网卡 增强 模式',
-        group: 'action',
-        icon: <LanOutlined fontSize="small" />,
-        badge: tunEnabled ? '已开启' : '已关闭',
-        run: async () => {
-          close()
-          const target = !tunEnabled
-          if (target && !isTunModeAvailable) {
-            requestService({
-              reason: 'tunNeedsService',
-              restore: { enable_tun_mode: target },
-            })
-            return
-          }
-          try {
-            await patchVerge({ enable_tun_mode: target })
-          } finally {
-            await refreshClashConfig().catch(() => {})
-          }
-        },
-      },
-      {
         id: 'toggle-theme',
-        title: mode === 'dark' ? '切换浅色外观' : '切换暗夜外观',
-        subtitle: mode === 'dark' ? 'Liquid Glass Light' : 'Liquid Glass Dark',
+        title: mode === 'dark' ? '切换浅色外观' : '切换深色外观',
         keywords: 'theme dark light 主题 浅色 深色 暗夜 外观',
         group: 'action',
         icon:
@@ -212,7 +282,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
       {
         id: 'manual',
         title: t('home.page.tooltips.manual'),
-        subtitle: '在浏览器中查看在线文档',
+        subtitle: '在浏览器中查看 Clash Verge Rev 上游文档',
         keywords: 'manual docs help 手册 帮助 文档',
         group: 'action',
         icon: <HelpOutlineRounded fontSize="small" />,
@@ -223,128 +293,114 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
           ).catch(showNotice.error)
         },
       },
-      {
-        id: 'nav-home',
-        title: '总览',
-        subtitle: '连接控制、活跃应用与实时吞吐 · ⌘1',
-        keywords: 'home overview 总览 首页 连接',
-        group: 'navigate',
-        icon: <HomeOutlined fontSize="small" />,
-        run: go(navigationItems.home.path),
-      },
-      {
-        id: 'nav-apps',
-        title: '分流 · 应用',
-        subtitle: '按应用精细控制分流策略 · ⌘2',
-        keywords: 'applications apps 应用 联网 分流',
-        group: 'navigate',
-        icon: <AppsRounded fontSize="small" />,
-        run: go(navigationItems.applications.path),
-      },
-      {
-        id: 'nav-websites',
-        title: '分流 · 网站',
-        subtitle: '按网站域名指定线路',
-        keywords: 'websites domains 网站 域名 分流',
-        group: 'navigate',
-        icon: <LanguageRounded fontSize="small" />,
-        run: go(navigationItems.websites.path),
-      },
-      {
-        id: 'nav-proxies',
-        title: '分流 · 全部线路',
-        subtitle: '切换节点、代理模式与延迟测速',
-        keywords: 'proxies nodes 线路 节点 测速',
-        group: 'navigate',
-        icon: <RouteOutlined fontSize="small" />,
-        run: go(navigationItems.proxies.path),
-      },
-      {
-        id: 'nav-profiles',
-        title: t('home.page.daily.profile'),
-        subtitle: '管理与更新订阅配置',
-        keywords: 'profiles subscription 订阅 配置',
-        group: 'navigate',
-        icon: <CloudOutlined fontSize="small" />,
-        run: go(navigationItems.profiles.path),
-      },
-      {
-        id: 'nav-dashboard',
-        title: '洞察 · 测速与解锁',
-        subtitle: '检测订阅线路、查看服务结果与管理组合 · ⌘3',
-        keywords: 'dashboard insights 洞察 测速 解锁 数据 看板',
-        group: 'navigate',
-        icon: <BarChartRounded fontSize="small" />,
-        run: go(navigationItems.dashboard.path),
-      },
-      {
-        id: 'nav-connections',
-        title: '洞察 · 实时连接',
-        subtitle: '查看实时活跃网络会话',
-        keywords: 'connections 实时 连接 会话',
-        group: 'navigate',
-        icon: <LanguageRounded fontSize="small" />,
-        run: go(navigationItems.connections.path),
-      },
-      {
-        id: 'nav-rules',
-        title: '洞察 · 路由规则',
-        subtitle: '检查路由匹配规则',
-        keywords: 'rules 规则 路由',
-        group: 'navigate',
-        icon: <ForkRightOutlined fontSize="small" />,
-        run: go(navigationItems.rules.path),
-      },
-      {
-        id: 'nav-logs',
-        title: '洞察 · 内核日志',
-        subtitle: '查看内核实时日志流',
-        keywords: 'logs 日志 调试',
-        group: 'navigate',
-        icon: <SubjectOutlined fontSize="small" />,
-        run: go(navigationItems.logs.path),
-      },
-      {
-        id: 'nav-settings',
-        title: t(navigationItems.settings.label),
-        subtitle: '偏好设置、外观与内核管理 · ⌘,',
-        keywords: 'settings preferences 设置 偏好',
-        group: 'navigate',
-        icon: <SettingsOutlined fontSize="small" />,
-        run: go(navigationItems.settings.path),
-      },
     ]
   }, [
-    canAutopilot,
+    accessMode,
+    current,
+    connected,
+    pending,
+    starting,
+    setConnection,
     close,
-    isTunModeAvailable,
     mode,
     navigate,
     patchVerge,
-    refreshClashConfig,
-    runAutopilot,
-    stopped,
-    systemProxyEnabled,
     t,
-    toggleSystemProxy,
-    tunEnabled,
   ])
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    const q = routeSearchText(query)
     if (!q) return items
-    return items.filter(
+    const commands = items.filter(
       (item) =>
         item.title.toLowerCase().includes(q) ||
         (item.subtitle?.toLowerCase().includes(q) ?? false) ||
         item.keywords.toLowerCase().includes(q),
     )
-  }, [items, query])
+    const { serviceRows, liveCaptureRows } = buildWebsiteViews(
+      routesData?.presets,
+      effectiveRules,
+      connections,
+      routingDefaults,
+      routesData?.resolved_smart_rules,
+    )
+    const results: CommandItem[] = []
+    const matchRow = (row: EnrichedRouteRow) => {
+      const app = row.selector?.kind === 'application'
+      const matches = (value: string) => value.toLowerCase().includes(q)
+      const host =
+        !app && row.subdomains?.find((sub) => matches(sub.name))?.name
+      if (!matches(row.name) && !row.siteDomains?.some(matches) && !host) return
+      const focusedHost = host && !matches(row.name) ? host : undefined
+      const active = focusedHost
+        ? row.connections.filter(
+            ({ metadata }) => metadata.host === focusedHost,
+          )
+        : row.connections
+      results.push({
+        id: (app ? 'app-' : 'site-') + row.key,
+        title: focusedHost ?? row.name,
+        subtitle: active.length
+          ? summarizeActivity({ ...row, connections: active }, adapters)
+          : '暂无活跃连接 · 查看分流设置',
+        keywords: '',
+        group: 'navigate',
+        badge: app ? '应用' : '网站',
+        icon: app ? (
+          <ApplicationIcon
+            size={22}
+            iconPng={row.installed?.iconPng}
+            fallbackName={row.name}
+          />
+        ) : (
+          <LanguageRounded fontSize="small" />
+        ),
+        run: () => {
+          close()
+          void navigate(
+            app
+              ? navigationItems.applications.path
+              : navigationItems.websites.path,
+            {
+              state: { inspect: row.key, host: focusedHost },
+            },
+          )
+        },
+      })
+    }
+    for (const row of appCards) if (row.selector) matchRow(row)
+    for (const row of serviceRows) matchRow(row)
+    for (const row of liveCaptureRows) matchRow(row)
+    return [
+      ...results.sort(
+        (a, b) =>
+          Number(b.title.toLowerCase() === q) -
+          Number(a.title.toLowerCase() === q),
+      ),
+      ...commands,
+    ]
+  }, [
+    items,
+    query,
+    appCards,
+    routesData,
+    effectiveRules,
+    connections,
+    routingDefaults,
+    adapters,
+    close,
+    navigate,
+  ])
 
   const safeIndex =
     filtered.length === 0 ? 0 : Math.min(activeIndex, filtered.length - 1)
 
+  useEffect(() => {
+    listRef.current?.children[safeIndex]?.scrollIntoView({ block: 'nearest' })
+  }, [safeIndex, query])
+
   const handleInputKeyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActiveIndex((prev) =>
@@ -357,7 +413,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
           ? 0
           : (prev - 1 + filtered.length) % filtered.length,
       )
-    } else if (event.key === 'Enter' && filtered[safeIndex]) {
+    } else if (event.key === 'Enter' && !event.repeat && filtered[safeIndex]) {
       event.preventDefault()
       void filtered[safeIndex].run()
     } else if (event.key === 'Escape') {
@@ -383,11 +439,13 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
               : 'rgba(0, 0, 0, 0.52)',
           },
         },
+        container: { sx: { alignItems: 'flex-start' } },
         paper: {
           sx: {
             borderRadius: '20px',
             overflow: 'hidden',
-            mt: '-12vh',
+            mt: 'clamp(48px, 13vh, 132px)',
+            maxHeight: '78vh',
             bgcolor: isLight
               ? 'rgba(252, 253, 255, 0.78)'
               : 'rgba(20, 24, 36, 0.76)',
@@ -414,6 +472,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
         <SearchRounded sx={{ color: 'var(--text-secondary)', fontSize: 20 }} />
         <InputBase
           autoFocus
+          inputProps={{ 'aria-label': '搜索应用、网站或操作' }}
           fullWidth
           value={query}
           onChange={(e) => {
@@ -421,7 +480,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
             setActiveIndex(0)
           }}
           onKeyDown={handleInputKeyDown}
-          placeholder="搜索工作区、切换代理、外观或设置…"
+          placeholder="搜索应用、网站或操作…"
           sx={{
             fontSize: '0.95rem',
             fontWeight: 450,
@@ -443,14 +502,14 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
         </Box>
       </Box>
 
-      <Box sx={{ maxHeight: 380, overflowY: 'auto', p: 1 }}>
+      <Box ref={listRef} sx={{ maxHeight: 380, overflowY: 'auto', p: 1 }}>
         {filtered.length === 0 ? (
           <Typography
             variant="body2"
             color="text.secondary"
             sx={{ py: 4, textAlign: 'center' }}
           >
-            没有找到匹配的命令
+            没有匹配的应用、网站或操作
           </Typography>
         ) : (
           filtered.map((item, idx) => {
@@ -461,7 +520,7 @@ const CommandPaletteDialog = ({ onClose: close }: { onClose: () => void }) => {
                 component="button"
                 type="button"
                 onFocus={() => setActiveIndex(idx)}
-                onMouseEnter={() => setActiveIndex(idx)}
+                onMouseMove={() => setActiveIndex(idx)}
                 onClick={() => void item.run()}
                 sx={{
                   width: '100%',

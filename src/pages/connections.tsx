@@ -7,6 +7,11 @@ import {
 import {
   Box,
   Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
+  DialogTitle,
   Fab,
   IconButton,
   MenuItem,
@@ -37,6 +42,7 @@ import {
 } from '@/components/connection/connection-row-view'
 import { ConnectionTable } from '@/components/connection/connection-table'
 import { PulseSubNav } from '@/components/layout/sub-nav-tabs'
+import { connectionRuleLabel } from '@/components/network/network-route-rows'
 import { useConnectionData } from '@/hooks/use-connection-data'
 import { useConnectionSetting } from '@/hooks/use-connection-setting'
 import { useTrafficData } from '@/hooks/use-traffic-data'
@@ -104,6 +110,8 @@ const ConnectionsPage = () => {
 
   const isTableLayout = setting.layout === 'table'
 
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [isColumnManagerOpen, setIsColumnManagerOpen] = useState(false)
 
   const selectedConnections =
@@ -118,9 +126,17 @@ const ConnectionsPage = () => {
     if (!hasSearch) return orderFunc([...selectedConnections])
 
     const matchConns = selectedConnections.filter((conn) => {
-      const { host, destinationIP, process } = conn.metadata
+      const { host, destinationIP, process, processPath } = conn.metadata
       return (
-        match(host || '') || match(destinationIP || '') || match(process || '')
+        match(host || '') ||
+        match(destinationIP || '') ||
+        match(process || processPath || '') ||
+        match(conn.rule ?? '') ||
+        match(conn.rulePayload ?? '') ||
+        match(connectionRuleLabel(conn) ?? '') ||
+        conn.chains.some(
+          (name) => match(name) || (name === 'DIRECT' && match('直连')),
+        )
       )
     })
 
@@ -153,12 +169,15 @@ const ConnectionsPage = () => {
     [connectionsType, filterConn],
   )
 
-  const onCloseAll = useLockFn(() =>
-    mutate(() => closeAllConnections(), {
-      id: 'close-all-connections',
-      errorNotice: false,
-    }),
-  )
+  const onCloseAll = useLockFn(async () => {
+    setClosing(true)
+    try {
+      await mutate(() => closeAllConnections(), { id: 'close-all-connections' })
+      setConfirmClose(false)
+    } finally {
+      setClosing(false)
+    }
+  })
 
   const handleSearch = useCallback(
     (match: (content: string) => boolean, state: SearchState) => {
@@ -197,6 +216,15 @@ const ConnectionsPage = () => {
               fontVariantNumeric: 'tabular-nums',
               color: 'var(--text-secondary)',
               whiteSpace: 'nowrap',
+              '@media (max-width: 640px)': {
+                flexDirection: 'column',
+                alignItems: 'flex-end',
+                gap: 0,
+                padding: '2px 6px',
+                borderRadius: '10px',
+                fontSize: '0.7rem',
+                lineHeight: 1.35,
+              },
             }}
           >
             <span>↓ {parseTraffic(traffic?.downTotal || 0).join(' ')}</span>
@@ -221,9 +249,17 @@ const ConnectionsPage = () => {
           </IconButton>
           <Button
             size="small"
-            variant="contained"
-            onClick={onCloseAll}
-            sx={{ borderRadius: '999px', px: 1.75 }}
+            variant="outlined"
+            color="inherit"
+            disabled={
+              connectionsType !== 'active' || !selectedConnections.length
+            }
+            onClick={() => setConfirmClose(true)}
+            sx={{
+              borderRadius: '999px',
+              borderColor: 'var(--hairline-strong)',
+              px: 1.5,
+            }}
           >
             <span style={{ whiteSpace: 'nowrap' }}>
               {t('shared.actions.closeAll')}
@@ -333,7 +369,10 @@ const ConnectionsPage = () => {
             },
           }}
         >
-          <BaseSearchBox onSearch={handleSearch} />
+          <BaseSearchBox
+            placeholder="查找域名、应用、线路或规则"
+            onSearch={handleSearch}
+          />
         </Box>
         {isTableLayout && hasTableData && (
           <Tooltip title={t('connections.components.columnManager.title')}>
@@ -350,7 +389,15 @@ const ConnectionsPage = () => {
       </Box>
 
       {!hasTableData ? (
-        <BaseEmpty />
+        <BaseEmpty
+          text={
+            hasSearch
+              ? '没有匹配的连接，试试其他域名或应用'
+              : connectionsType === 'closed'
+                ? '暂无已关闭的连接'
+                : '暂无活跃连接，打开网站后再来查看'
+          }
+        />
       ) : isTableLayout ? (
         <ConnectionTable
           connections={filterConn}
@@ -379,6 +426,37 @@ const ConnectionsPage = () => {
         />
       )}
       <ConnectionDetail ref={detailRef} />
+      <Dialog
+        open={confirmClose}
+        onClose={() => !closing && setConfirmClose(false)}
+        maxWidth="xs"
+      >
+        <DialogTitle>断开全部活跃连接？</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            这会中断所有应用当前的网络请求
+            {hasSearch ? '，包括筛选范围之外的连接' : ''}
+            。下载和通话可能中断，应用可以重新连接。
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button
+            autoFocus
+            disabled={closing}
+            onClick={() => setConfirmClose(false)}
+          >
+            取消
+          </Button>
+          <Button
+            color="error"
+            variant="contained"
+            disabled={closing}
+            onClick={() => void onCloseAll().catch(() => {})}
+          >
+            {closing ? '正在断开…' : '全部断开'}
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Zoom
         in={connectionsType === 'closed' && filterConn.length > 0}
         unmountOnExit

@@ -10,21 +10,24 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   LinearProgress,
   MenuItem,
+  Select,
   Stack,
   FormControlLabel,
   TextField,
   Typography,
 } from '@mui/material'
 import { Channel } from '@tauri-apps/api/core'
+import { useLockFn, useMemoizedFn } from 'ahooks'
 import { useLocalStorage } from 'foxact/use-local-storage'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 
 import { BasePage } from '@/components/base/base-page'
 import { VirtualList } from '@/components/base/virtual-list'
 import { useVerge } from '@/hooks/use-verge'
+import { navigationItems } from '@/pages/_navigation-meta'
 import type {
   CustomGroupStrategy,
   CustomSmartGroup,
@@ -36,17 +39,27 @@ import { cancelNodeProbe, startNodeProbe } from '@/services/cmds'
 import {
   deleteCustomSmartGroup,
   networkRouteError,
+  nodeTestingPath,
   saveCustomSmartGroup,
 } from '@/services/network-routes'
+import { isValidUrl } from '@/utils/network'
 
+import { ApplicationProbe, ProbeMode } from './application-probe'
 import { ProbeCatalogDialog } from './probe-catalog-dialog'
-import { type NodeResult, ProbeResults } from './probe-results'
+import {
+  ApplicationProbeResults,
+  type NodeResult,
+  ProbeResults,
+} from './probe-results'
 import {
   choicesInCategory,
   createProbeCatalog,
+  normalizeProbeUrl,
   presetServices,
   type ProbeCatalog,
   probeTargetKey,
+  resolveProbeScope,
+  type RouteDiagnosis,
 } from './probe-targets'
 import {
   availableCustomGroupNodes,
@@ -81,6 +94,7 @@ function RegionSelect({
   disabled,
   currentExit,
   groupScope,
+  observed = false,
 }: {
   nodes: SmartCandidate[]
   region: string
@@ -88,6 +102,7 @@ function RegionSelect({
   disabled?: boolean
   currentExit?: string
   groupScope?: CustomSmartGroup
+  observed?: boolean
 }) {
   const regions = smartRegionOptions(nodes, { probe: 'web', region }).filter(
     ({ region }) => region !== 'current' && region !== 'group',
@@ -102,7 +117,13 @@ function RegionSelect({
       onChange={(event) => onChange(event.target.value)}
       sx={{ minWidth: 150 }}
     >
-      {currentExit && <MenuItem value="current">当前出口（1）</MenuItem>}
+      {(currentExit || region === 'current') && (
+        <MenuItem value="current" disabled={!currentExit}>
+          {currentExit
+            ? (observed ? '观测出口（' : '当前线路（') + currentExit + '）'
+            : '选择要比较的线路'}
+        </MenuItem>
+      )}
       {groupScope && (
         <MenuItem value="group">
           {groupScope.name}（{availableCustomGroupNodes(groupScope, nodes)}）
@@ -149,13 +170,19 @@ export function CustomGroupWorkbench({
   tab,
   onTabChange,
   currentExit,
+  diagnosis,
+  canUseLine,
+  onUseLine,
 }: {
   navigation: ReactNode
   groups: CustomSmartGroup[]
   nodes: SmartCandidate[]
-  tab: 'probe' | 'manage'
-  onTabChange: (tab: 'probe' | 'manage') => void
+  tab: 'probe' | 'manage' | 'apps'
+  onTabChange: (tab: 'probe' | 'manage' | 'apps') => void
   currentExit?: string
+  diagnosis?: RouteDiagnosis
+  canUseLine: (name: string) => boolean
+  onUseLine: (name: string) => Promise<string>
 }) {
   const { verge } = useVerge()
   const [savedCatalog, setCatalog] = useLocalStorage<ProbeCatalog>(
@@ -165,20 +192,26 @@ export function CustomGroupWorkbench({
     () => savedCatalog ?? createProbeCatalog(verge?.test_list ?? []),
     [savedCatalog, verge?.test_list],
   )
-  const [targetSelection, setTargetSelection] = useState<ProbeTarget[] | null>(
-    null,
+  const [addingWebsite, setAddingWebsite] = useState(false)
+  const [website, setWebsite] = useState('')
+  const probeUrl = normalizeProbeUrl(website)
+  const [targets, setTargets] = useState<ProbeTarget[]>(() =>
+    diagnosis?.target ? [diagnosis.target] : [],
   )
   const [testedTargets, setTestedTargets] = useState<ProbeTarget[]>([])
   const [testedLabels, setTestedLabels] = useState<Map<string, string>>(
     () => new Map(),
   )
-  const [category, setCategory] = useState('all')
+  const [category, setCategory] = useState(() =>
+    diagnosis?.target ? 'selected' : 'all',
+  )
   const [manageCatalog, setManageCatalog] = useState(false)
-  const [groupScopeId, setGroupScopeId] = useState<string>()
+  const appProbe = diagnosis?.application
+  const [groupScopeId, setGroupScopeId] = useState(appProbe?.groupId)
   const [onlyPassed, setOnlyPassed] = useState(false)
   const [showSave, setShowSave] = useState(false)
   const [resultRevision, setResultRevision] = useState(0)
-  const [region, setRegion] = useState('any')
+  const [region, setRegion] = useState('current')
   const [results, setResults] = useState<NodeResult[]>([])
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [total, setTotal] = useState<number | null>(null)
@@ -186,6 +219,8 @@ export function CustomGroupWorkbench({
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [applyingLine, setApplyingLine] = useState(false)
+  const [appliedLine, setAppliedLine] = useState<string>()
   const [newName, setNewName] = useState('')
   const [strategy, setStrategy] = useState<CustomGroupStrategy>('urlTest')
   const [destination, setDestination] = useState('')
@@ -194,7 +229,21 @@ export function CustomGroupWorkbench({
   const [deleteGroup, setDeleteGroup] = useState<CustomSmartGroup | null>(null)
   const [nodeSearch, setNodeSearch] = useState('')
   const [nodeRegion, setNodeRegion] = useState('any')
+  const draftNameError =
+    draft && draft.name.trim()
+      ? draft.name.includes(',')
+        ? '名称中不能使用英文逗号'
+        : groups.some(
+              ({ id, name }) => id !== draft.id && name === draft.name.trim(),
+            )
+          ? '此名称已被其他组合使用'
+          : ''
+      : ''
+  const invalidProbeUrl = Boolean(
+    draft?.customProbeUrl && !isValidUrl(draft.customProbeUrl),
+  )
   const sessionRef = useRef<ProbeSession | null>(null)
+  const initialDiagnosisRef = useRef<RouteDiagnosis | null>(null)
 
   useEffect(() => {
     return () => {
@@ -218,24 +267,33 @@ export function CustomGroupWorkbench({
     [catalog],
   )
   const categories = [
-    { id: 'all', label: '全部' },
+    { id: 'all', label: '全部分类' },
     ...catalog.categories,
     ...(choicesInCategory(catalog, 'unassigned').length
       ? [{ id: 'unassigned', label: '未分类' }]
       : []),
   ]
   const activeCategory =
-    category === 'selected' || categories.some(({ id }) => id === category)
+    (category === 'selected' && targets.length > 0) ||
+    categories.some(({ id }) => id === category)
       ? category
       : 'all'
   const catalogTargets = catalog.choices.map(({ target }) => target)
-  const targets = targetSelection ?? catalogTargets
   const groupScope = groups.find(({ id }) => id === groupScopeId)
-  const scope =
-    (region === 'current' && !currentExit) ||
-    (region === 'group' && !groupScope)
-      ? 'any'
-      : region
+  const appGroup =
+    appProbe && groupScope
+      ? groupScope.proxies.filter((name) =>
+          nodes.some((node) => node.name === name),
+        )
+      : undefined
+  const scope = region === 'group' && !groupScope ? 'current' : region
+  const scopeRequest = resolveProbeScope(
+    scope,
+    currentExit,
+    appGroup ?? groupScope?.proxies,
+  )
+  const canProbe =
+    targets.length > 0 && nodes.length > 0 && Boolean(scopeRequest)
   const selectedTargetKeys = new Set(targets.map(probeTargetKey))
   const selectedCatalogCount = catalogTargets.filter((target) =>
     selectedTargetKeys.has(probeTargetKey(target)),
@@ -251,13 +309,14 @@ export function CustomGroupWorkbench({
           ?.name ?? target.value))
   const passed = results.filter(({ allPassed }) => allPassed)
   const rows = onlyPassed ? passed : results
+  const latency = (row: NodeResult) =>
+    (appProbe ? row.results[0]?.latencyMs : row.baselineLatencyMs) ?? Infinity
   const displayRows = running
     ? rows
     : [...rows].sort(
         (first, second) =>
           Number(second.allPassed) - Number(first.allPassed) ||
-          (first.baselineLatencyMs ?? Infinity) -
-            (second.baselineLatencyMs ?? Infinity),
+          latency(first) - latency(second),
       )
   const selectedGroup = groups.find(({ id }) => id === destination)
   const filteredNodes = matchingCandidates(nodes, {
@@ -287,12 +346,24 @@ export function CustomGroupWorkbench({
       ))
   function toggleTarget(target: ProbeTarget) {
     const key = probeTargetKey(target)
-    setTargetSelection((current) => {
-      const previous = current ?? targets
-      return previous.some((item) => probeTargetKey(item) === key)
-        ? previous.filter((item) => probeTargetKey(item) !== key)
-        : [...previous, target]
-    })
+    if (activeCategory === 'selected' && targets.length === 1)
+      setCategory('all')
+    setTargets((current) =>
+      current.some((item) => probeTargetKey(item) === key)
+        ? current.filter((item) => probeTargetKey(item) !== key)
+        : [...current, target],
+    )
+  }
+
+  function addWebsite() {
+    if (!probeUrl) return
+    const target: ProbeTarget = { kind: 'url', value: probeUrl }
+    if (!selectedTargetKeys.has(probeTargetKey(target))) {
+      setTargets((current) => [...current, target])
+    }
+    setCategory('selected')
+    setWebsite('')
+    setAddingWebsite(false)
   }
 
   function updateCatalog(
@@ -303,22 +374,19 @@ export function CustomGroupWorkbench({
     setCatalog(next)
     if (!previous) return
     const key = probeTargetKey(previous)
-    setTargetSelection(
-      (current) =>
-        current && [
-          ...new Map(
-            current
-              .flatMap((target) =>
-                probeTargetKey(target) === key
-                  ? replacement
-                    ? [replacement]
-                    : []
-                  : [target],
-              )
-              .map((target) => [probeTargetKey(target), target]),
-          ).values(),
-        ],
-    )
+    setTargets((current) => [
+      ...new Map(
+        current
+          .flatMap((target) =>
+            probeTargetKey(target) === key
+              ? replacement
+                ? [replacement]
+                : []
+              : [target],
+          )
+          .map((target) => [probeTargetKey(target), target]),
+      ).values(),
+    ])
   }
 
   function runFromToolbar() {
@@ -326,12 +394,8 @@ export function CustomGroupWorkbench({
     if (session) {
       session.stop = true
       stopProbe(session)
-    } else if (scope === 'current' && currentExit) {
-      void start(targets, 'any', [currentExit])
-    } else if (scope === 'group' && groupScope) {
-      void start(targets, 'any', groupScope.proxies)
-    } else {
-      void start(targets, scope)
+    } else if (scopeRequest) {
+      void start(targets, scopeRequest.region, scopeRequest.nodes)
     }
   }
 
@@ -341,7 +405,9 @@ export function CustomGroupWorkbench({
     nodeNames: string[] | null = null,
   ) {
     if (sessionRef.current || !targetList.length) return
+    setCategory('selected')
     setResults([])
+    setAppliedLine(undefined)
     setTestedTargets(targetList)
     setTestedLabels(
       new Map(
@@ -373,7 +439,7 @@ export function CustomGroupWorkbench({
         sessionRef.current = null
         setRunning(false)
         if (event.type === 'error') {
-          setError(`测速失败：${event.message}`)
+          setError(`未能完成检测，${event.message}`)
         } else {
           setStatus(
             event.cancelled
@@ -400,11 +466,64 @@ export function CustomGroupWorkbench({
     } catch (reason) {
       if (sessionRef.current === session && !session.detached) {
         sessionRef.current = null
-        setError(`测速失败：${networkRouteError(reason)}`)
+        setError(`未能完成检测，${networkRouteError(reason)}`)
         setRunning(false)
       }
     }
   }
+
+  const runInitialDiagnosis = useMemoizedFn(() => {
+    if (
+      appProbe ||
+      !diagnosis?.target ||
+      diagnosis.active === false ||
+      !currentExit ||
+      initialDiagnosisRef.current === diagnosis ||
+      sessionRef.current
+    )
+      return
+    initialDiagnosisRef.current = diagnosis
+    setTargets([diagnosis.target])
+    setCategory('selected')
+    void start([diagnosis.target], 'any', [currentExit])
+  })
+  useEffect(() => {
+    if (tab !== 'probe' || !diagnosis || !currentExit) return
+    const timer = window.setTimeout(runInitialDiagnosis, 0)
+    return () => window.clearTimeout(timer)
+  }, [currentExit, diagnosis, runInitialDiagnosis, tab])
+
+  const canApplyLine = (name: string) => {
+    if (!canUseLine(name)) return false
+    if (!diagnosis) return true
+    const originalTarget = diagnosis.target
+    return (
+      originalTarget !== null &&
+      results.some(
+        ({ nodeName, results: checks }) =>
+          nodeName === name &&
+          checks.some(
+            (check) =>
+              check.passed &&
+              probeTargetKey(check.target) === probeTargetKey(originalTarget),
+          ),
+      )
+    )
+  }
+
+  const useLine = useLockFn(async (name: string) => {
+    if (!canApplyLine(name)) return
+    setApplyingLine(true)
+    setError('')
+    try {
+      setStatus(await onUseLine(name))
+      if (diagnosis) setAppliedLine(name)
+    } catch (reason) {
+      setError(networkRouteError(reason))
+    } finally {
+      setApplyingLine(false)
+    }
+  })
 
   function editGroup(group: CustomSmartGroup) {
     setNodeSearch('')
@@ -422,7 +541,7 @@ export function CustomGroupWorkbench({
         : { kind: 'url', value: 'https://www.gstatic.com/generate_204' }
     const saved = group.testTargets?.length ? group.testTargets : [target]
     onTabChange('probe')
-    setTargetSelection(saved)
+    setTargets(saved)
     setCategory('selected')
     setRegion('group')
     setGroupScopeId(group.id)
@@ -505,68 +624,121 @@ export function CustomGroupWorkbench({
     }
   }
 
-  const actions = (
-    <Stack
-      className="insight-header-actions"
-      direction="row"
-      sx={{ flexWrap: 'wrap', gap: 1 }}
-    >
-      {tab === 'probe' && (
-        <Button
-          variant="outlined"
-          size="small"
-          startIcon={<TuneRounded fontSize="small" />}
-          disabled={running}
-          onClick={() => setManageCatalog(true)}
-        >
-          管理测试点
-        </Button>
-      )}
-      <Button
-        variant="outlined"
-        size="small"
-        onClick={() => {
-          onTabChange(tab === 'probe' ? 'manage' : 'probe')
-          setError('')
-        }}
-      >
-        {tab === 'probe' ? '我的组合' : '返回检测'}
-      </Button>
-    </Stack>
+  const mode = (
+    <ProbeMode
+      apps={tab === 'apps'}
+      disabled={running}
+      onChange={onTabChange}
+    />
   )
-
   const content = (
     <main
       className="dashboard"
-      aria-label={tab === 'probe' ? '线路检测' : '我的组合'}
+      aria-label={tab === 'manage' ? '我的组合' : '线路检测'}
     >
-      {tab === 'manage' && (
-        <h1 className="insight-collection-title">我的组合</h1>
-      )}
       <Stack spacing={1.5}>
-        {error && <Alert severity="error">{error}</Alert>}
-        {tab === 'probe' ? (
+        {error && tab !== 'apps' && <Alert severity="error">{error}</Alert>}
+        {tab === 'apps' ? (
+          <ApplicationProbe mode={mode} />
+        ) : tab === 'probe' ? (
           <>
-            <Stack className="insight-panel insight-config" spacing={1.25}>
-              <div className="insight-toolbar">
-                <Stack
-                  direction="row"
-                  sx={{ flexWrap: 'wrap', gap: 0.5 }}
-                  role="group"
-                  aria-label="检测目标分类"
-                >
-                  {categories.map(({ id, label }) => (
+            {diagnosis && !appProbe && (
+              <Alert severity={diagnosis.active === false ? 'warning' : 'info'}>
+                {diagnosis.label} ·{' '}
+                {diagnosis.active === false
+                  ? '当前模式未启用应用与网站分流。'
+                  : diagnosis.exit === 'DIRECT'
+                    ? '观测到的连接走直连，可选择代理线路比较。'
+                    : diagnosis.exit === 'REJECT' ||
+                        diagnosis.exit === 'REJECT-DROP'
+                      ? '观测到的连接被规则拒绝。'
+                      : currentExit
+                        ? '进入诊断时观测到的出口为 ' + currentExit + '。'
+                        : diagnosis.exit
+                          ? '已观测到出口 ' +
+                            diagnosis.exit +
+                            '，该线路暂不支持单独检测。'
+                          : '尚未观测到代理出口，可选择线路比较。'}
+                {diagnosis.active &&
+                  diagnosis.row?.selector?.kind === 'website' && (
+                    <div>
+                      选用线路后，所有应用访问 {diagnosis.row.selector.value}{' '}
+                      及其子域名时都会使用该线路。
+                    </div>
+                  )}
+                {diagnosis.overridingWebsite && (
+                  <div>
+                    此连接由 {diagnosis.overridingWebsite} 的网站规则决定。
                     <Button
-                      key={id}
+                      component={Link}
                       size="small"
-                      color={id === activeCategory ? 'primary' : 'inherit'}
-                      variant={id === activeCategory ? 'outlined' : 'text'}
-                      aria-pressed={id === activeCategory}
-                      onClick={() => setCategory(id)}
+                      to={{
+                        pathname: navigationItems.websites.path,
+                        search: new URLSearchParams({
+                          site: diagnosis.overridingWebsite,
+                        }).toString(),
+                      }}
                     >
-                      {label}
+                      查看网站规则
                     </Button>
-                  ))}
+                  </div>
+                )}
+              </Alert>
+            )}
+            <Stack className="insight-panel insight-config" spacing={1.25}>
+              {appProbe && (
+                <>
+                  <header className="insight-toolbar app-probe-title">
+                    <h2>{diagnosis.label}</h2>
+                    <Button
+                      size="small"
+                      component={Link}
+                      to={nodeTestingPath + '?tab=apps'}
+                      state={{
+                        application: appProbe.key,
+                        closed: appProbe.closed,
+                      }}
+                      disabled={running}
+                    >
+                      返回应用连接
+                    </Button>
+                  </header>
+                  <p className="app-probe-note">
+                    {appProbe.closed && '已结束 · '}
+                    {diagnosis.exit === 'DIRECT'
+                      ? '该连接直连。'
+                      : diagnosis.exit
+                        ? '观测出口为 ' + diagnosis.exit + '。'
+                        : '未识别出口。'}
+                    从 HTTPS 根路径开始检测，可能跟随跳转，另测基础延迟。
+                    不带应用登录信息，不改分流。
+                  </p>
+                </>
+              )}
+              <div className="insight-toolbar" hidden={!!appProbe}>
+                <Stack direction="row" sx={{ alignItems: 'center', gap: 1.25 }}>
+                  {diagnosis ? <h2>检测目标</h2> : mode}
+                  <Select
+                    size="small"
+                    inputProps={{ 'aria-label': '检测目标分类' }}
+                    value={activeCategory}
+                    onChange={(event) => setCategory(event.target.value)}
+                    sx={{
+                      fontSize: 13,
+                      height: 31,
+                      minWidth: 104,
+                      borderRadius: '9px',
+                    }}
+                  >
+                    {categories.map(({ id, label }) => (
+                      <MenuItem key={id} value={id}>
+                        {label}
+                      </MenuItem>
+                    ))}
+                    {targets.length > 0 && (
+                      <MenuItem value="selected">已选目标</MenuItem>
+                    )}
+                  </Select>
                 </Stack>
                 <Stack
                   direction="row"
@@ -588,7 +760,19 @@ export function CustomGroupWorkbench({
                           indeterminate={partiallySelected}
                           disabled={running || catalogTargets.length === 0}
                           onChange={(_, checked) =>
-                            setTargetSelection(checked ? null : [])
+                            setTargets(
+                              checked
+                                ? [
+                                    ...catalogTargets,
+                                    ...targets.filter(
+                                      (target) =>
+                                        !catalogLabels.has(
+                                          probeTargetKey(target),
+                                        ),
+                                    ),
+                                  ]
+                                : [],
+                            )
                           }
                           slotProps={{
                             input: {
@@ -604,7 +788,10 @@ export function CustomGroupWorkbench({
                     <Button
                       size="small"
                       disabled={running || !targets.length}
-                      onClick={() => setTargetSelection([])}
+                      onClick={() => {
+                        setTargets([])
+                        setCategory('all')
+                      }}
                     >
                       清空已选
                     </Button>
@@ -613,9 +800,7 @@ export function CustomGroupWorkbench({
                       size="small"
                       disabled={running || !visibleChoices.length}
                       onClick={() =>
-                        setTargetSelection(
-                          visibleChoices.map(({ target }) => target),
-                        )
+                        setTargets(visibleChoices.map(({ target }) => target))
                       }
                     >
                       只选本类
@@ -627,14 +812,71 @@ export function CustomGroupWorkbench({
                       activeCategory === 'selected' ? 'outlined' : 'text'
                     }
                     aria-pressed={activeCategory === 'selected'}
-                    onClick={() => setCategory('selected')}
+                    disabled={!targets.length}
+                    onClick={() =>
+                      setCategory(
+                        activeCategory === 'selected' ? 'all' : 'selected',
+                      )
+                    }
                   >
-                    已选（{targets.length}）
+                    {activeCategory === 'selected'
+                      ? '展开全部'
+                      : `已选 ${targets.length}`}
+                  </Button>
+                  <Button
+                    size="small"
+                    aria-expanded={addingWebsite}
+                    disabled={running}
+                    onClick={() => setAddingWebsite(!addingWebsite)}
+                  >
+                    添加网址
+                  </Button>
+                  <Button
+                    size="small"
+                    startIcon={<TuneRounded fontSize="small" />}
+                    disabled={running}
+                    onClick={() => setManageCatalog(true)}
+                  >
+                    管理
                   </Button>
                 </Stack>
               </div>
+              {addingWebsite && (
+                <Stack
+                  component="form"
+                  direction="row"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    addWebsite()
+                  }}
+                  sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 1 }}
+                >
+                  <TextField
+                    autoFocus
+                    size="small"
+                    label="域名或 HTTPS 网址"
+                    slotProps={{ inputLabel: { shrink: true } }}
+                    value={website}
+                    disabled={running}
+                    onChange={(event) => setWebsite(event.target.value)}
+                    sx={{
+                      flex: '1 1 180px',
+                      maxWidth: 280,
+                      minWidth: 0,
+                      '& .MuiOutlinedInput-input:focus-visible': {
+                        // The notched fieldset already indicates focus.
+                        outline: 'none !important',
+                      },
+                    }}
+                  />
+                  <Button type="submit" disabled={!probeUrl || running}>
+                    添加
+                  </Button>
+                </Stack>
+              )}
               <div
                 className="insight-test-points"
+                hidden={!!appProbe}
                 role="group"
                 aria-label={
                   activeCategory === 'selected' ? '已选测试点' : '分类测试点'
@@ -686,7 +928,6 @@ export function CustomGroupWorkbench({
                   </div>
                 ))}
               </div>
-              <Divider />
               <div className="insight-toolbar">
                 <Stack
                   direction="row"
@@ -699,26 +940,70 @@ export function CustomGroupWorkbench({
                     disabled={running}
                     currentExit={currentExit}
                     groupScope={groupScope}
+                    observed={Boolean(diagnosis)}
                   />
                   <Button
                     variant={running ? 'outlined' : 'contained'}
-                    disabled={!running && (!targets.length || !nodes.length)}
+                    disabled={!running && !canProbe}
                     onClick={runFromToolbar}
                   >
-                    {running ? '停止检测' : '开始检测'}
+                    {running
+                      ? '停止检测'
+                      : targets.length && !appProbe
+                        ? `检测 ${targets.length} 项`
+                        : '开始检测'}
                   </Button>
+                  {!running &&
+                    targets.length > 0 &&
+                    nodes.length > 0 &&
+                    scope === 'current' &&
+                    (!currentExit ||
+                      appProbe ||
+                      (!resultTargetsChanged &&
+                        results.some(({ allPassed }) => !allPassed))) && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={appGroup?.length === 0}
+                        sx={{ overflowWrap: 'anywhere' }}
+                        onClick={() => {
+                          setRegion(appGroup ? 'group' : 'any')
+                          void start(targets, 'any', appGroup ?? null)
+                        }}
+                      >
+                        {appGroup && groupScope
+                          ? `比较 ${groupScope.name}（${appGroup.length}）`
+                          : appProbe
+                            ? '检测全部线路'
+                            : '查看可用线路'}
+                      </Button>
+                    )}
                 </Stack>
                 <Typography
                   variant="body2"
                   color="text.secondary"
                   role="status"
                 >
-                  {[
-                    status,
-                    total === null ? null : `${results.length} / ${total}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {!nodes.length ? (
+                    <Button
+                      component={Link}
+                      to={navigationItems.profiles.path}
+                      size="small"
+                    >
+                      暂无可检测线路，查看订阅
+                    </Button>
+                  ) : !targets.length ? (
+                    '先选择上方的网站，可多选'
+                  ) : !running && !scopeRequest ? (
+                    '请选择要比较的线路范围'
+                  ) : (
+                    [
+                      status,
+                      total === null ? null : `${results.length} / ${total} 条`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')
+                  )}
                 </Typography>
               </div>
               {running && (
@@ -729,115 +1014,126 @@ export function CustomGroupWorkbench({
                 />
               )}
             </Stack>
-            <section
-              className="insight-panel"
-              aria-labelledby="insight-results"
-            >
-              <header className="insight-toolbar insight-padded">
-                <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-                  <h2 id="insight-results">检测结果</h2>
-                  {resultTargetsChanged && (
-                    <Typography variant="caption" color="text.secondary">
-                      上次检测
-                    </Typography>
-                  )}
-                </Stack>
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      size="small"
-                      checked={onlyPassed}
-                      disabled={!results.length}
-                      onChange={(_, checked) => setOnlyPassed(checked)}
-                    />
-                  }
-                  label={`只看全部通过（${passed.length}）`}
-                />
-              </header>
-              {displayRows.length ? (
-                <ProbeResults
-                  key={resultRevision}
-                  rows={displayRows}
-                  targets={testedTargets}
-                  targetName={(target) =>
-                    testedLabels.get(probeTargetKey(target)) ??
-                    targetName(target)
-                  }
-                  currentExit={currentExit}
-                  selected={selected}
-                  onToggle={(name, checked) =>
-                    setSelected((current) => {
-                      const next = new Set(current)
-                      if (checked) next.add(name)
-                      else next.delete(name)
-                      return next
-                    })
-                  }
-                />
-              ) : (
-                <Typography
-                  className="insight-padded"
-                  variant="body2"
-                  color="text.secondary"
-                >
-                  {running
-                    ? '等待线路返回结果…'
-                    : onlyPassed && results.length
-                      ? '暂无全部通过的线路'
-                      : '暂无检测结果'}
-                </Typography>
-              )}
-              {results.length > 0 && (
-                <div className="insight-toolbar insight-padded">
-                  <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                    <Button
-                      size="small"
-                      disabled={!passed.length}
-                      onClick={() =>
-                        setSelected(
-                          new Set(
-                            displayRows
-                              .filter(({ allPassed }) => allPassed)
-                              .map(({ nodeName }) => nodeName),
-                          ),
-                        )
-                      }
-                    >
-                      全选通过线路（{passed.length}）
-                    </Button>
-                    {selected.size > 0 && (
-                      <Button
-                        size="small"
-                        onClick={() => {
-                          setSelected(new Set())
-                          setShowSave(false)
-                        }}
-                      >
-                        清空选择
-                      </Button>
-                    )}
-                  </Stack>
+            {(running || testedTargets.length > 0) && (
+              <section
+                className="insight-panel"
+                aria-labelledby="insight-results"
+              >
+                <header className="insight-toolbar insight-padded">
                   <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-                    {selected.size > 0 && (
-                      <Typography variant="body2" color="text.secondary">
-                        已选 {selected.size} 条
+                    <h2 id="insight-results">检测结果</h2>
+                    {resultTargetsChanged && (
+                      <Typography variant="caption" color="text.secondary">
+                        上次检测
                       </Typography>
                     )}
-                    <Button
-                      variant="contained"
-                      size="small"
-                      disabled={!selected.size || saving}
-                      onClick={() => {
-                        setError('')
-                        setShowSave(true)
-                      }}
-                    >
-                      保存为组合
-                    </Button>
                   </Stack>
-                </div>
-              )}
-            </section>
+                  {!appProbe && results.length > 0 && (
+                    <Stack
+                      direction="row"
+                      sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}
+                    >
+                      {testedTargets.length > 1 && (
+                        <FormControlLabel
+                          control={
+                            <Checkbox
+                              size="small"
+                              checked={onlyPassed}
+                              onChange={(_, checked) => setOnlyPassed(checked)}
+                            />
+                          }
+                          label="只看全部通过"
+                        />
+                      )}
+                      <Button
+                        size="small"
+                        disabled={!passed.length}
+                        onClick={() =>
+                          setSelected(
+                            new Set(passed.map(({ nodeName }) => nodeName)),
+                          )
+                        }
+                      >
+                        全选通过线路（{passed.length}）
+                      </Button>
+                      {selected.size > 0 && (
+                        <Button
+                          size="small"
+                          onClick={() => setSelected(new Set())}
+                        >
+                          清空选择
+                        </Button>
+                      )}
+                      <Button
+                        variant="contained"
+                        size="small"
+                        disabled={!selected.size || saving}
+                        onClick={() => {
+                          setError('')
+                          setOperation('append')
+                          setShowSave(true)
+                        }}
+                      >
+                        添加到组合
+                        {selected.size > 0 ? `（${selected.size}）` : ''}
+                      </Button>
+                    </Stack>
+                  )}
+                </header>
+                {appProbe && displayRows.length ? (
+                  <ApplicationProbeResults
+                    rows={displayRows}
+                    currentExit={currentExit}
+                  />
+                ) : displayRows.length ? (
+                  <ProbeResults
+                    key={resultRevision}
+                    rows={displayRows}
+                    targets={testedTargets}
+                    targetName={(target) =>
+                      testedLabels.get(probeTargetKey(target)) ??
+                      targetName(target)
+                    }
+                    currentExit={currentExit}
+                    observedExit={Boolean(diagnosis)}
+                    useLabel={
+                      diagnosis?.row?.selector?.kind === 'website'
+                        ? '用于此网站'
+                        : diagnosis
+                          ? '用于此应用'
+                          : '设为默认'
+                    }
+                    applicationEnabled={
+                      !running && !applyingLine && !resultTargetsChanged
+                    }
+                    appliedLine={appliedLine}
+                    canUseLine={canApplyLine}
+                    onUseLine={useLine}
+                    selected={selected}
+                    onToggle={(name, checked) =>
+                      setSelected((current) => {
+                        const next = new Set(current)
+                        if (checked) next.add(name)
+                        else next.delete(name)
+                        return next
+                      })
+                    }
+                  />
+                ) : (
+                  <Typography
+                    className="insight-padded"
+                    variant="body2"
+                    color="text.secondary"
+                  >
+                    {running
+                      ? '等待线路返回结果…'
+                      : onlyPassed && results.length
+                        ? '暂无全部通过的线路'
+                        : '暂无检测结果'}
+                  </Typography>
+                )}
+              </section>
+            )}
           </>
         ) : (
           <Stack className="insight-panel insight-padded" spacing={1.5}>
@@ -852,6 +1148,8 @@ export function CustomGroupWorkbench({
                   <TextField
                     size="small"
                     label="组合名称"
+                    error={Boolean(draftNameError)}
+                    helperText={draftNameError}
                     value={draft.name}
                     onChange={(event) =>
                       setDraft({ ...draft, name: event.target.value })
@@ -885,6 +1183,11 @@ export function CustomGroupWorkbench({
                     <TextField
                       size="small"
                       label="测速 URL"
+                      placeholder="https://example.com"
+                      error={invalidProbeUrl}
+                      helperText={
+                        invalidProbeUrl && '需要完整的 HTTP 或 HTTPS 网址'
+                      }
                       value={draft.customProbeUrl ?? ''}
                       onChange={(event) =>
                         setDraft({
@@ -909,99 +1212,143 @@ export function CustomGroupWorkbench({
                     onChange={setNodeRegion}
                   />
                 </Stack>
-                <VirtualList
-                  count={filteredNodes.length}
-                  estimateSize={40}
-                  style={{ height: Math.min(filteredNodes.length * 40, 200) }}
-                  getItemKey={(index) => filteredNodes[index].name}
-                  renderItem={(index) => {
-                    const { name } = filteredNodes[index]
-                    const checked = draft.proxies.includes(name)
-                    return (
-                      <Box
-                        component="label"
-                        sx={{ display: 'flex', alignItems: 'center' }}
-                      >
-                        <Checkbox
-                          checked={checked}
-                          size="small"
-                          onChange={() =>
-                            updateDraftNodes(
-                              checked
-                                ? draft.proxies.filter((node) => node !== name)
-                                : [...draft.proxies, name],
-                            )
-                          }
-                        />
-                        <Typography variant="body2">{name}</Typography>
-                      </Box>
-                    )
-                  }}
-                />
-                <Divider />
-                <Typography variant="body2">
-                  已选 {draft.proxies.length} 条
-                </Typography>
-                {draft.proxies.length > 0 && (
-                  <VirtualList
-                    count={draft.proxies.length}
-                    estimateSize={39}
-                    style={{ height: Math.min(draft.proxies.length * 39, 190) }}
-                    getItemKey={(index) => draft.proxies[index]}
-                    renderItem={(index) => {
-                      const name = draft.proxies[index]
-                      return (
-                        <Stack
-                          direction="row"
-                          sx={{ alignItems: 'center', gap: 0.5 }}
-                        >
-                          <Typography variant="body2" sx={{ flex: 1 }}>
-                            {index + 1}. {name}
-                          </Typography>
-                          {draft.strategy === 'fallback' && (
-                            <>
-                              <Button
-                                size="small"
-                                disabled={index === 0}
-                                onClick={() => moveNode(index, -1)}
-                                aria-label={`上移 ${name}`}
-                              >
-                                ↑
-                              </Button>
-                              <Button
-                                size="small"
-                                disabled={index === draft.proxies.length - 1}
-                                onClick={() => moveNode(index, 1)}
-                                aria-label={`下移 ${name}`}
-                              >
-                                ↓
-                              </Button>
-                            </>
-                          )}
-                          <Button
-                            size="small"
-                            onClick={() =>
-                              updateDraftNodes(
-                                draft.proxies.filter((node) => node !== name),
-                              )
-                            }
+                <div className="insight-editor-columns">
+                  <div>
+                    <p>候选线路 · {filteredNodes.length}</p>
+                    {!filteredNodes.length && (
+                      <Typography variant="body2" color="text.secondary">
+                        {nodes.length
+                          ? '没有匹配的线路，请更改筛选条件。'
+                          : '当前订阅没有可选线路。'}
+                      </Typography>
+                    )}
+                    <VirtualList
+                      count={filteredNodes.length}
+                      estimateSize={40}
+                      style={{
+                        height: Math.min(filteredNodes.length * 40, 192),
+                      }}
+                      getItemKey={(index) => filteredNodes[index].name}
+                      renderItem={(index) => {
+                        const { name } = filteredNodes[index]
+                        const checked = draft.proxies.includes(name)
+                        return (
+                          <Box
+                            component="label"
+                            sx={{ display: 'flex', alignItems: 'center' }}
                           >
-                            移除
-                          </Button>
-                        </Stack>
-                      )
-                    }}
-                  />
-                )}
-                <Stack direction="row" sx={{ gap: 1 }}>
+                            <Checkbox
+                              checked={checked}
+                              size="small"
+                              onChange={() =>
+                                updateDraftNodes(
+                                  checked
+                                    ? draft.proxies.filter(
+                                        (node) => node !== name,
+                                      )
+                                    : [...draft.proxies, name],
+                                )
+                              }
+                            />
+                            <Typography noWrap title={name} variant="body2">
+                              {name}
+                            </Typography>
+                          </Box>
+                        )
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <p>
+                      已选 {draft.proxies.length} 条 ·{' '}
+                      {draft.strategy === 'fallback'
+                        ? '按顺序依次尝试'
+                        : '自动选择延迟最低的线路'}
+                    </p>
+                    {!draft.proxies.length && (
+                      <Typography variant="body2" color="text.secondary">
+                        勾选候选线路即可加入组合。
+                      </Typography>
+                    )}
+                    {draft.proxies.length > 0 && (
+                      <VirtualList
+                        count={draft.proxies.length}
+                        estimateSize={39}
+                        style={{
+                          height: Math.min(draft.proxies.length * 39, 190),
+                        }}
+                        getItemKey={(index) => draft.proxies[index]}
+                        renderItem={(index) => {
+                          const name = draft.proxies[index]
+                          return (
+                            <Stack
+                              direction="row"
+                              sx={{ alignItems: 'center', gap: 0.5 }}
+                            >
+                              <Typography
+                                noWrap
+                                title={name}
+                                variant="body2"
+                                sx={{ flex: 1 }}
+                              >
+                                {index + 1}. {name}
+                              </Typography>
+                              {draft.strategy === 'fallback' && (
+                                <>
+                                  <Button
+                                    size="small"
+                                    disabled={index === 0}
+                                    onClick={() => moveNode(index, -1)}
+                                    aria-label={`上移 ${name}`}
+                                  >
+                                    ↑
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    disabled={
+                                      index === draft.proxies.length - 1
+                                    }
+                                    onClick={() => moveNode(index, 1)}
+                                    aria-label={`下移 ${name}`}
+                                  >
+                                    ↓
+                                  </Button>
+                                </>
+                              )}
+                              <Button
+                                size="small"
+                                aria-label={`移除 ${name}`}
+                                onClick={() =>
+                                  updateDraftNodes(
+                                    draft.proxies.filter(
+                                      (node) => node !== name,
+                                    ),
+                                  )
+                                }
+                              >
+                                移除
+                              </Button>
+                            </Stack>
+                          )
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+                <Stack
+                  direction="row"
+                  sx={{ gap: 1, justifyContent: 'flex-end' }}
+                >
                   <Button disabled={saving} onClick={() => setDraft(null)}>
-                    返回
+                    取消
                   </Button>
                   <Button
                     variant="contained"
                     disabled={
                       saving ||
                       !draft.name.trim() ||
+                      Boolean(draftNameError) ||
+                      invalidProbeUrl ||
                       !draft.proxies.length ||
                       (draft.probe === 'website' &&
                         !draft.customProbeUrl?.trim())
@@ -1014,8 +1361,10 @@ export function CustomGroupWorkbench({
               </>
             ) : (
               <>
-                <Box>
+                <div className="insight-toolbar">
+                  <h2>我的组合 · {groups.length}</h2>
                   <Button
+                    size="small"
                     variant="outlined"
                     onClick={() =>
                       editGroup({
@@ -1029,9 +1378,11 @@ export function CustomGroupWorkbench({
                   >
                     新建组合
                   </Button>
-                </Box>
+                </div>
                 {!groups.length && (
-                  <Typography color="text.secondary">暂无组合</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    把常用线路放进一个组合，自动选最快的线路，或按顺序备用。保存后可在分流中为应用和网站选择这个组合。
+                  </Typography>
                 )}
                 {groups.map((group) => {
                   const available = availableCustomGroupNodes(group, nodes)
@@ -1039,19 +1390,28 @@ export function CustomGroupWorkbench({
                     <Stack
                       key={group.id}
                       direction="row"
-                      sx={{ flexWrap: 'wrap', alignItems: 'center', gap: 0.75 }}
+                      className="insight-group"
                     >
                       <Box sx={{ flex: 1, minWidth: 160 }}>
-                        <Typography>
-                          {group.strategy === 'urlTest' ? '⚡' : '↕'}{' '}
-                          {group.name}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary">
-                          {strategies[group.strategy]} · {group.proxies.length}{' '}
-                          条 ·{' '}
-                          {available
-                            ? `可用 ${available} 条`
-                            : '当前订阅无可用节点'}
+                        <div className="insight-group-title">
+                          <strong>{group.name}</strong>
+                          <span>{strategies[group.strategy]}</span>
+                          <span>
+                            {available === group.proxies.length
+                              ? `${available} 条线路`
+                              : `订阅中有 ${available} / ${group.proxies.length} 条`}
+                          </span>
+                        </div>
+                        <Typography
+                          noWrap
+                          variant="body2"
+                          color="text.secondary"
+                          title={group.proxies.join(' · ')}
+                          sx={{ mt: 0.5, fontSize: 12 }}
+                        >
+                          {group.proxies.join(
+                            group.strategy === 'fallback' ? ' → ' : ' · ',
+                          )}
                         </Typography>
                       </Box>
                       <Button
@@ -1079,7 +1439,7 @@ export function CustomGroupWorkbench({
                         disabled={running || !available}
                         onClick={() => retest(group)}
                       >
-                        重测
+                        检测
                       </Button>
                       <Button
                         size="small"
@@ -1103,7 +1463,7 @@ export function CustomGroupWorkbench({
         maxWidth="xs"
         onClose={saving ? undefined : () => setShowSave(false)}
       >
-        <DialogTitle>保存为组合</DialogTitle>
+        <DialogTitle>添加到组合</DialogTitle>
         <DialogContent>
           <Stack spacing={1.5} sx={{ pt: 0.5 }}>
             {error && <Alert severity="error">{error}</Alert>}
@@ -1112,7 +1472,10 @@ export function CustomGroupWorkbench({
               size="small"
               label="保存到"
               value={selectedGroup?.id ?? ''}
-              onChange={(event) => setDestination(event.target.value)}
+              onChange={(event) => {
+                setDestination(event.target.value)
+                setOperation('append')
+              }}
               sx={{ minWidth: 125 }}
             >
               <MenuItem value="">新建组合</MenuItem>
@@ -1194,7 +1557,7 @@ export function CustomGroupWorkbench({
   )
 
   return (
-    <BasePage className="insight-page" title={navigation} header={actions}>
+    <BasePage className="insight-page" title={navigation}>
       {content}
     </BasePage>
   )

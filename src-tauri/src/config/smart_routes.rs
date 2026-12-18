@@ -493,7 +493,7 @@ pub(crate) fn expand_tagged<T>(
     fallback_enabled: bool,
     custom_groups: &[CustomSmartGroup],
     custom_names: &mut HashMap<String, String>,
-) -> Vec<(T, NetworkRule, bool)> {
+) -> Vec<(T, NetworkRule)> {
     let nodes = candidates(config);
     let mut names: HashSet<_> = ["proxies", "proxy-groups"]
         .iter()
@@ -595,7 +595,7 @@ pub(crate) fn expand_tagged<T>(
             continue;
         }
         let NetworkTarget::Smart(policy) = &rule.target else {
-            output.push((tag, rule, false));
+            output.push((tag, rule));
             continue;
         };
         let resolved = resolve_smart_route(&nodes, policy, fallback_enabled);
@@ -629,7 +629,6 @@ pub(crate) fn expand_tagged<T>(
                     target: NetworkTarget::Proxy(group),
                     fallbacks: None,
                 },
-                true,
             ));
         }
     }
@@ -666,7 +665,7 @@ pub(crate) fn expand(
         &mut HashMap::new(),
     )
     .into_iter()
-    .map(|(_, rule, _)| rule)
+    .map(|(_, rule)| rule)
     .collect()
 }
 

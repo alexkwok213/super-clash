@@ -16,6 +16,7 @@ import {
 import { memo, useId, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { GroupAutomaticRoute } from '@/components/network/group-automatic-route'
 import {
   isSmartGroupName,
   localizeSmartGroupName,
@@ -56,7 +57,7 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
     onHeadState,
     onChangeProxy,
     onGroupToggle,
-    isChainMode: _ = false,
+    isChainMode = false,
   } = props
   const { type, group, headState, member, memberCol } = item
   const { verge } = useVerge()
@@ -216,6 +217,12 @@ export const ProxyRender = memo(function ProxyRender(props: RenderProps) {
           onCheckDelay={() => onCheckAll(group.name)}
           onHeadState={(p) => onHeadState(group.name, p)}
         />
+        {!isChainMode &&
+          group.type === 'Selector' &&
+          group.name !== 'GLOBAL' &&
+          headState?.open && (
+            <GroupAutomaticRoute key={group.name} groupName={group.name} />
+          )}
         {!toolsOnLeft && proxyCount}
       </ProxyGroupHeaderBlock>
     )

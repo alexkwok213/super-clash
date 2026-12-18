@@ -30,7 +30,7 @@ import {
 
 export type RegionGroupKey = 'ai' | 'overseas' | 'domestic' | 'other'
 export type GroupByDimension = 'region' | 'policy' | 'status'
-export type RoutingViewMode = 'list' | 'grid' | 'board'
+export type RoutingViewMode = 'list' | 'board'
 export type RouteAnomalyKind = 'domestic-on-proxy' | 'ai-on-hk'
 
 export interface EnrichedRouteRow extends RouteRow {

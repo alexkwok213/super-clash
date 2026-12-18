@@ -1,44 +1,40 @@
-import {
-  BoltRounded,
-  DesktopMacRounded,
-  PowerSettingsNewRounded,
-} from '@mui/icons-material'
+import { DesktopMacRounded, PowerSettingsNewRounded } from '@mui/icons-material'
 import { Box, Popover, Switch, ThemeProvider, Typography } from '@mui/material'
+import { LogicalSize } from '@tauri-apps/api/dpi'
 import {
   getCurrentWebviewWindow,
   WebviewWindow,
 } from '@tauri-apps/api/webviewWindow'
 import { useLockFn } from 'ahooks'
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 
+import { ServiceMigrationDialog } from '@/components/layout/service-migration-dialog'
+import { SysproxyPrivilegeDialog } from '@/components/layout/sysproxy-privilege-dialog'
 import { MainExitSwitcher } from '@/components/network/main-exit-switcher'
-import { useSlidingLens } from '@/hooks/use-sliding-lens'
-import { useSystemProxyState } from '@/hooks/use-system-proxy-state'
-import { useSystemState } from '@/hooks/use-system-state'
+import { useDesktopConnection } from '@/hooks/use-desktop-connection'
+import { useProfiles } from '@/hooks/use-profiles'
 import { useTrafficData } from '@/hooks/use-traffic-data'
-import { useVerge } from '@/hooks/use-verge'
 import { useVisibility } from '@/hooks/use-visibility'
 import { useCustomTheme } from '@/pages/_layout/hooks'
 import { navigationItems } from '@/pages/_navigation-meta'
+import { useAppRefreshers } from '@/providers/app-data-context'
 import {
-  useAppRefreshers,
-  useClashConfigData,
-} from '@/providers/app-data-context'
-import { emitOpenCustomGroups } from '@/services/bus'
-import { exitApp, patchClashMode } from '@/services/cmds'
-import { customGroupsWorkbenchPath } from '@/services/network-routes'
-import { showNotice } from '@/services/notice-service'
-import { requestService } from '@/services/service-request'
+  emitOpenTrayPage,
+  requestPageOnRestore,
+  type TrayPage,
+} from '@/services/bus'
+import { exitApp, restoreMainWindow } from '@/services/cmds'
+import { firstImportPending } from '@/services/first-connection'
+import { mutate } from '@/services/mutate'
+import {
+  customGroupsWorkbenchPath,
+  networkRouteError,
+} from '@/services/network-routes'
+import { useAppReads } from '@/store/app-store-context'
 import parseTraffic from '@/utils/parse-traffic'
 
 import brandIcon from '../../../src-tauri/icons/super-clash.svg?url'
-
-const MODE_OPTIONS = [
-  { key: 'rule', label: '智能' },
-  { key: 'global', label: '全局' },
-  { key: 'direct', label: '直连' },
-] as const
 
 export const ControlCenterCard = ({
   onNavigateAway,
@@ -49,103 +45,62 @@ export const ControlCenterCard = ({
 }) => {
   const navigate = useNavigate()
   const pageVisible = useVisibility()
-  const { patchVerge } = useVerge()
-  const { clashConfig } = useClashConfigData()
-  const { refreshClashConfig } = useAppRefreshers()
-  const { indicator: systemProxyEnabled, toggleSystemProxy } =
-    useSystemProxyState()
-  const {
-    runState,
-    isTunModeAvailable,
-    isLoading: sysLoading,
-  } = useSystemState()
+  const connection = useDesktopConnection()
+  const { profiles, current, mutateProfiles } = useProfiles()
+  const setup =
+    !connection.connected &&
+    (Boolean(profiles && !current) ||
+      connection.pendingProfile === firstImportPending)
+  const { refreshProxy } = useAppRefreshers()
+  const syncTray = useEffectEvent(() => {
+    void Promise.allSettled([
+      mutateProfiles(),
+      connection.refresh(),
+      refreshProxy(),
+    ])
+  })
+  useEffect(() => {
+    if (standalone && pageVisible) syncTray()
+  }, [standalone, pageVisible])
+  const { readPendingFailures } = useAppReads()
+  const { connected: isConnected, pending } = connection
+  const [connectionError, setConnectionError] = useState('')
   const {
     response: { data: traffic },
-  } = useTrafficData({ enabled: pageVisible })
+  } = useTrafficData({ enabled: pageVisible && connection.running })
 
-  const [pending, setPending] = useState(false)
-
-  const stopped = !sysLoading && runState.mode === 'NotRunning'
-  const tunEnabled = stopped ? false : Boolean(clashConfig?.tun?.enable)
-  const isConnected = Boolean(systemProxyEnabled || tunEnabled)
-
-  const clashMode = clashConfig?.mode?.toLowerCase() ?? 'rule'
-  const { containerRef: modeRef, lensRef: modeLensRef } = useSlidingLens(
-    MODE_OPTIONS.some((item) => item.key === clashMode) ? clashMode : null,
-  )
-
-  const toggleMain = useLockFn(async () => {
-    if (pending) return
-    setPending(true)
+  const toggleMain = async () => {
+    setConnectionError('')
     try {
-      if (isConnected) {
-        if (systemProxyEnabled) await toggleSystemProxy(false)
-        if (tunEnabled) {
-          await patchVerge({ enable_tun_mode: false })
-          await refreshClashConfig().catch(() => {})
-        }
-      } else {
-        if (stopped) {
-          showNotice.error('settings.feedback.errors.sysproxy.coreNotReady')
-          return
-        }
-        await toggleSystemProxy(true)
-      }
-    } catch (err) {
-      showNotice.error(err)
-    } finally {
-      setPending(false)
+      await connection.setConnection(isConnected ? null : connection.mode)
+    } catch (error) {
+      setConnectionError(networkRouteError(error))
+      if (standalone) readPendingFailures()
     }
-  })
+  }
 
-  const toggleTun = useLockFn(async () => {
-    if (pending) return
-    const target = !tunEnabled
-    if (target && !isTunModeAvailable) {
-      requestService({
-        reason: 'tunNeedsService',
-        restore: { enable_tun_mode: true },
-      })
-      return
-    }
-    setPending(true)
-    try {
-      await patchVerge({ enable_tun_mode: target })
-      await refreshClashConfig().catch(() => {})
-    } catch (err) {
-      showNotice.error(err)
-    } finally {
-      setPending(false)
-    }
-  })
-
-  const switchMode = useLockFn(async (mode: 'rule' | 'global' | 'direct') => {
-    if (pending || mode === clashMode) return
-    setPending(true)
-    try {
-      await patchClashMode(mode)
-      await refreshClashConfig().catch(() => {})
-    } catch (err) {
-      showNotice.error(err)
-    } finally {
-      setPending(false)
-    }
-  })
-
-  const openMainWindow = useLockFn(async (manageGroups = false) => {
+  const openMainWindow = useLockFn(async (page?: TrayPage) => {
+    setConnectionError('')
     try {
       const mainWin = await WebviewWindow.getByLabel('main')
       if (mainWin) {
         await mainWin.unminimize().catch(() => {})
         await mainWin.show()
         await mainWin.setFocus()
-        if (manageGroups) await emitOpenCustomGroups()
+        if (page) await emitOpenTrayPage(page)
+      } else {
+        requestPageOnRestore(page)
+        await mutate(restoreMainWindow, {
+          id: 'restore-main-window',
+          errorNotice: false,
+        })
       }
       await getCurrentWebviewWindow()
         .hide()
         .catch(() => {})
-    } catch (err) {
-      showNotice.error(err)
+    } catch {
+      requestPageOnRestore()
+      setConnectionError('未能打开主窗口，请重试。')
     }
   })
 
@@ -218,182 +173,80 @@ export const ControlCenterCard = ({
                   fontWeight: 520,
                 }}
               >
-                {isConnected
-                  ? tunEnabled
-                    ? '已保护 · 增强模式'
-                    : '已保护 · 智能代理'
-                  : '未连接'}
+                {setup ? '请先在总览设置订阅' : connection.status}
               </Typography>
             </Box>
           </Box>
         </Box>
-        <Switch
-          checked={isConnected}
-          disabled={pending}
-          onChange={() => void toggleMain()}
-          color="success"
-        />
-      </Box>
-
-      {/* macOS 27 Sliding Lens 3-Mode Control */}
-      <Box
-        ref={modeRef}
-        sx={{
-          position: 'relative',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          p: '3px',
-          borderRadius: '999px',
-          border: '1px solid var(--hairline)',
-          background: 'var(--surface-subtle)',
-          boxShadow: 'var(--glass-rim)',
-        }}
-      >
-        <Box
-          component="span"
-          ref={modeLensRef}
-          aria-hidden="true"
-          sx={{
-            position: 'absolute',
-            top: '3px',
-            left: 0,
-            height: 'calc(100% - 6px)',
-            borderRadius: '999px',
-            background: 'var(--glass-lens)',
-            boxShadow: 'var(--glass-rim), 0 2px 8px -2px rgba(0, 0, 0, 0.18)',
-            pointerEvents: 'none',
-            opacity: 0,
-            transition:
-              'transform 340ms cubic-bezier(0.32, 0.72, 0, 1), width 340ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease',
-          }}
-        />
-        {MODE_OPTIONS.map((opt) => {
-          const selected = clashMode === opt.key
-          return (
-            <Box
-              key={opt.key}
-              component="button"
-              type="button"
-              data-lens-key={opt.key}
-              disabled={pending}
-              onClick={() => void switchMode(opt.key)}
-              sx={{
-                position: 'relative',
-                zIndex: 1,
-                py: 0.55,
-                border: 0,
-                borderRadius: '999px',
-                cursor: 'pointer',
-                font: 'inherit',
-                fontSize: '0.78rem',
-                fontWeight: selected ? 620 : 500,
-                color: selected
-                  ? 'var(--text-primary)'
-                  : 'var(--text-secondary)',
-                background: 'transparent',
-                transition: 'color 160ms ease',
-              }}
-            >
-              {opt.label}
-            </Box>
-          )
-        })}
-      </Box>
-
-      {/* Quick Full-App Takeover Toggle */}
-      <Box
-        component="button"
-        type="button"
-        onClick={() => void toggleTun()}
-        disabled={pending}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          px: 1.35,
-          py: 0.85,
-          borderRadius: '14px',
-          border: '1px solid var(--hairline)',
-          background: 'var(--surface-panel)',
-          boxShadow: 'var(--glass-rim)',
-          color: 'inherit',
-          font: 'inherit',
-          cursor: 'pointer',
-          transition: 'background-color 150ms ease',
-          '&:hover': {
-            background: 'var(--surface-elevated)',
-          },
-        }}
-      >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.9 }}>
-          <BoltRounded
-            sx={{
-              fontSize: 17,
-              color: tunEnabled ? 'var(--status-ok)' : 'var(--text-secondary)',
+        {!setup && (
+          <Switch
+            checked={isConnected}
+            disabled={pending || (!isConnected && connection.starting)}
+            slotProps={{
+              input: { 'aria-label': isConnected ? '断开' : '连接' },
             }}
+            onChange={() => void toggleMain()}
+            color="success"
           />
-          <Typography sx={{ fontSize: '0.8rem', fontWeight: 550 }}>
-            增强模式 (TUN)
-          </Typography>
-        </Box>
-        <Typography
+        )}
+      </Box>
+
+      {connectionError && (
+        <Typography role="alert" variant="body2" color="error">
+          {connectionError}
+        </Typography>
+      )}
+
+      {!setup && connection.running && (
+        <MainExitSwitcher
+          variant="tray"
+          onClose={onNavigateAway}
+          onManageCustomGroups={() => {
+            if (standalone) void openMainWindow('groups')
+            else {
+              onNavigateAway?.()
+              void navigate(customGroupsWorkbenchPath)
+            }
+          }}
+          onOpenAllProxies={
+            standalone
+              ? () => void openMainWindow('lines')
+              : () => {
+                  onNavigateAway?.()
+                  void navigate(navigationItems.proxies.path)
+                }
+          }
+        />
+      )}
+
+      {!setup && connection.running && (
+        <Box
           sx={{
-            fontSize: '0.74rem',
-            fontWeight: 560,
-            color: tunEnabled ? 'var(--status-ok)' : 'var(--text-secondary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            px: 1.35,
+            py: 0.8,
+            borderRadius: '14px',
+            border: '1px solid var(--hairline)',
+            background: 'var(--surface-panel)',
+            boxShadow: 'var(--glass-rim)',
+            fontSize: '0.75rem',
+            fontVariantNumeric: 'tabular-nums',
+            color: 'var(--text-secondary)',
           }}
         >
-          {tunEnabled ? '已开启' : '未开启'}
-        </Typography>
-      </Box>
-
-      {/* Unified Main Exit Switcher (Smart Presets + Manual Nodes + Autopilot) */}
-      <MainExitSwitcher
-        variant="tray"
-        onClose={onNavigateAway}
-        onManageCustomGroups={() => {
-          if (standalone) void openMainWindow(true)
-          else {
-            onNavigateAway?.()
-            void navigate(customGroupsWorkbenchPath)
-          }
-        }}
-        onOpenAllProxies={
-          standalone
-            ? undefined
-            : () => {
-                onNavigateAway?.()
-                void navigate(navigationItems.proxies.path)
-              }
-        }
-      />
-
-      {/* Compact Live Speed Footer */}
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          px: 1.35,
-          py: 0.8,
-          borderRadius: '14px',
-          border: '1px solid var(--hairline)',
-          background: 'var(--surface-panel)',
-          boxShadow: 'var(--glass-rim)',
-          fontSize: '0.75rem',
-          fontVariantNumeric: 'tabular-nums',
-          color: 'var(--text-secondary)',
-        }}
-      >
-        <span>
-          ↓ <strong style={{ color: 'var(--text-primary)' }}>{downVal}</strong>{' '}
-          {downUnit}/s
-        </span>
-        <span>
-          ↑ <strong style={{ color: 'var(--text-primary)' }}>{upVal}</strong>{' '}
-          {upUnit}/s
-        </span>
-      </Box>
+          <span>
+            ↓{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>{downVal}</strong>{' '}
+            {downUnit}/s
+          </span>
+          <span>
+            ↑ <strong style={{ color: 'var(--text-primary)' }}>{upVal}</strong>{' '}
+            {upUnit}/s
+          </span>
+        </Box>
+      )}
 
       {/* Standalone macOS Menu Bar Footer Actions */}
       {standalone && (
@@ -401,7 +254,7 @@ export const ControlCenterCard = ({
           <Box
             component="button"
             type="button"
-            onClick={() => void openMainWindow()}
+            onClick={() => void openMainWindow(setup ? 'home' : undefined)}
             sx={{
               flex: 1,
               display: 'flex',
@@ -424,7 +277,7 @@ export const ControlCenterCard = ({
             }}
           >
             <DesktopMacRounded sx={{ fontSize: 15 }} />
-            <span>打开主窗口</span>
+            <span>{setup ? '前往设置订阅' : '打开主窗口'}</span>
           </Box>
           <Box
             component="button"
@@ -462,6 +315,27 @@ export const ControlCenterCard = ({
 
 export const PopoverShell = () => {
   const { theme } = useCustomTheme()
+  const panelRef = useRef<HTMLDivElement>(null)
+  const ready = Boolean(theme)
+
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!ready || !panel) return
+    const window = getCurrentWebviewWindow()
+    let previous = 0
+    const observer = new ResizeObserver(() => {
+      const height = Math.min(
+        476,
+        Math.ceil(panel.getBoundingClientRect().height),
+      )
+      if (height > 0 && previous !== height) {
+        previous = height
+        void window.setSize(new LogicalSize(324, height)).catch(() => {})
+      }
+    })
+    observer.observe(panel)
+    return () => observer.disconnect()
+  }, [ready])
 
   useEffect(() => {
     document.documentElement.style.background = 'transparent'
@@ -473,15 +347,20 @@ export const PopoverShell = () => {
   return (
     <ThemeProvider theme={theme}>
       <Box
+        ref={panelRef}
         sx={{
           width: '100vw',
-          minHeight: '100vh',
-          p: '8px',
+          maxHeight: '476px',
+          overflowY: 'auto',
+          borderRadius: '21px',
+          p: '3px',
           boxSizing: 'border-box',
-          background: 'transparent',
+          background: 'var(--surface-canvas)',
         }}
       >
         <ControlCenterCard standalone />
+        <ServiceMigrationDialog />
+        <SysproxyPrivilegeDialog />
       </Box>
     </ThemeProvider>
   )

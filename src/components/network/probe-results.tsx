@@ -1,4 +1,4 @@
-import { Box, Checkbox, Stack, Typography } from '@mui/material'
+import { Box, Button, Checkbox, Stack, Typography } from '@mui/material'
 import { useState } from 'react'
 
 import type {
@@ -19,11 +19,70 @@ const statusColors: Record<string, string> = {
   muted: 'text.secondary',
 }
 
+export function ApplicationProbeResults({
+  rows,
+  currentExit,
+}: {
+  rows: NodeResult[]
+  currentExit?: string
+}) {
+  return (
+    <div
+      className="insight-matrix app-probe-matrix"
+      role="region"
+      aria-label="应用线路比较"
+      tabIndex={0}
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">线路</th>
+            <th scope="col">域名请求耗时</th>
+            <th scope="col">HTTPS 响应</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ nodeName, results: [result] }) => {
+            const { label, detail, tone } = describeProbeResult(result, true)
+            return (
+              <tr key={nodeName}>
+                <th scope="row">
+                  {nodeName}
+                  {nodeName === currentExit && (
+                    <span className="insight-subline insight-current">
+                      观测出口
+                    </span>
+                  )}
+                </th>
+                <td className="insight-latency">
+                  {result.latencyMs === null ? '—' : result.latencyMs + ' ms'}
+                </td>
+                <td>
+                  <Box component="span" sx={{ color: statusColors[tone] }}>
+                    {label}
+                  </Box>
+                  {detail && <span className="insight-subline">{detail}</span>}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 export function ProbeResults({
   rows,
   targets,
   targetName,
   currentExit,
+  observedExit,
+  useLabel,
+  applicationEnabled,
+  appliedLine,
+  canUseLine,
+  onUseLine,
   selected,
   onToggle,
 }: {
@@ -31,6 +90,12 @@ export function ProbeResults({
   targets: ProbeTarget[]
   targetName: (target: ProbeTarget) => string
   currentExit?: string
+  observedExit: boolean
+  useLabel: string
+  applicationEnabled: boolean
+  appliedLine?: string
+  canUseLine: (name: string) => boolean
+  onUseLine: (name: string) => void
   selected: Set<string>
   onToggle: (name: string, checked: boolean) => void
 }) {
@@ -76,7 +141,7 @@ export function ProbeResults({
         <table>
           <thead>
             <tr>
-              <th aria-label="勾选" />
+              <th scope="col" aria-label="勾选" />
               <th scope="col">线路</th>
               <th scope="col">基础延迟</th>
               {targets.map((target) => (
@@ -84,6 +149,7 @@ export function ProbeResults({
                   {targetName(target)}
                 </th>
               ))}
+              <th scope="col">换线</th>
             </tr>
           </thead>
           <tbody>
@@ -110,7 +176,7 @@ export function ProbeResults({
                     {row.nodeName}
                     {row.nodeName === currentExit ? (
                       <span className="insight-subline insight-current">
-                        当前出口
+                        {observedExit ? '观测出口' : '当前出口'}
                       </span>
                     ) : (
                       row.region && (
@@ -134,6 +200,23 @@ export function ProbeResults({
                       </td>
                     )
                   })}
+                  <td>
+                    {appliedLine === row.nodeName ? (
+                      <span className="insight-current">已保存</span>
+                    ) : (
+                      row.allPassed &&
+                      canUseLine(row.nodeName) && (
+                        <Button
+                          size="small"
+                          disabled={!applicationEnabled}
+                          aria-label={`${useLabel} · ${row.nodeName}`}
+                          onClick={() => onUseLine(row.nodeName)}
+                        >
+                          {useLabel}
+                        </Button>
+                      )
+                    )}
+                  </td>
                 </tr>
               )
             })}

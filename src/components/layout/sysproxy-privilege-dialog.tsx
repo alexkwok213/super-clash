@@ -97,6 +97,7 @@ export const SysproxyPrivilegeDialog = () => {
   const reason = request?.reason ?? 'sysproxyRefused'
   const remedy = remedyFor(reason)
   const restoring = request?.restore
+  const connectAfterRestart = request?.connectAfterRestart
 
   const close = () => {
     clearServiceRequest()
@@ -145,7 +146,10 @@ export const SysproxyPrivilegeDialog = () => {
         runState.sidecarAllowed &&
         runState.service === 'unavailable'
       if (runState.mode === 'Service' || usingAdminFallback) {
-        if (restoring !== undefined) {
+        if (connectAfterRestart) {
+          setStep('applying')
+          await connectAfterRestart()
+        } else if (restoring !== undefined) {
           setStep('applying')
           await mutate(() => patchVergeConfig(restoring), {
             id: 'sysproxy-privilege-restore',
@@ -156,9 +160,11 @@ export const SysproxyPrivilegeDialog = () => {
           showNotice.success(
             remedy === 'reinstallAndRestart'
               ? 'layout.components.serviceMigration.success'
-              : restoring === undefined
-                ? 'settings.sections.proxyControl.messages.installedCheckProxy'
-                : 'settings.sections.proxyControl.messages.installedProxyRestored',
+              : reason === 'tunNeedsService'
+                ? 'TUN 已开启'
+                : restoring === undefined
+                  ? 'settings.sections.proxyControl.messages.installedCheckProxy'
+                  : 'settings.sections.proxyControl.messages.installedProxyRestored',
           )
         }
         close()

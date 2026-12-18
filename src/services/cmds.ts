@@ -480,6 +480,8 @@ export const entry_lightweight_mode = async () => {
   return commands.entryLightweightMode()
 }
 
+export const restoreMainWindow = () => commands.restoreMainWindow()
+
 export async function getNextUpdateTime(uid: string) {
   return commands.getNextUpdateTime(uid)
 }

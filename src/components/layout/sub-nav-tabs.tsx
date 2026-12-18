@@ -3,29 +3,34 @@ import { Link, useLocation } from 'react-router'
 import { useSlidingLens } from '@/hooks/use-sliding-lens'
 import { navigationItems } from '@/pages/_navigation-meta'
 
-export interface SubNavTabItem {
+interface SubNavTabItem {
   label: string
   path: string
 }
 
-const ROUTING_TABS: readonly SubNavTabItem[] = [
+const ROUTING_TABS = [
   { label: '应用', path: navigationItems.applications.path },
   { label: '网站', path: navigationItems.websites.path },
-  { label: '全部线路', path: navigationItems.proxies.path },
 ]
 
-const PULSE_TABS: readonly SubNavTabItem[] = [
-  { label: '测速与解锁', path: navigationItems.dashboard.path },
+const LINE_TABS = [
+  { label: '线路检测', path: navigationItems.dashboard.path },
+  { label: '全部线路', path: navigationItems.proxies.path },
+  { label: '我的组合', path: navigationItems.dashboard.path + '?tab=groups' },
+]
+
+const PULSE_TABS = [
   { label: '实时连接', path: navigationItems.connections.path },
   { label: '路由规则', path: navigationItems.rules.path },
   { label: '内核日志', path: navigationItems.logs.path },
 ]
 
 export function SubNavTabs({ items }: { items: readonly SubNavTabItem[] }) {
-  const { pathname } = useLocation()
-  const activePath = items.some((item) => item.path === pathname)
-    ? pathname
-    : null
+  const { pathname, search } = useLocation()
+  const tab = new URLSearchParams(search).get('tab')
+  const activePath =
+    items.find((item) => tab && item.path === pathname + '?tab=' + tab)?.path ??
+    pathname
   const { containerRef, lensRef } = useSlidingLens<HTMLElement>(activePath)
 
   return (
@@ -37,11 +42,12 @@ export function SubNavTabs({ items }: { items: readonly SubNavTabItem[] }) {
     >
       <span ref={lensRef} className="sub-nav-tabs__lens" aria-hidden="true" />
       {items.map((item) => {
-        const active = pathname === item.path
+        const active = activePath === item.path
         return (
           <Link
             key={item.path}
             to={item.path}
+            replace={pathname === navigationItems.settings.path}
             data-lens-key={item.path}
             aria-current={active ? 'page' : undefined}
             className={`sub-nav-tabs__tab${active ? ' is-active' : ''}`}
@@ -56,6 +62,10 @@ export function SubNavTabs({ items }: { items: readonly SubNavTabItem[] }) {
 
 export function RoutingSubNav() {
   return <SubNavTabs items={ROUTING_TABS} />
+}
+
+export function LineSubNav() {
+  return <SubNavTabs items={LINE_TABS} />
 }
 
 export function PulseSubNav() {

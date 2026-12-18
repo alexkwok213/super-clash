@@ -6,14 +6,14 @@ import {
   buildGroupBatchMutations,
   buildMutationsForTarget,
   buildRestorePresetMutations,
-  buildVirtualBlocks,
   canRestoreGroupPreset,
   defaultSmartTargetForRow,
+  diagnosisRouteScope,
   hasGroupPresetOverrides,
   resolveConnectedAnchor,
   updateAnchorElementMap,
 } from './route-policy-actions'
-import type { EnrichedRouteRow, VirtualEntry } from './routing-view-model'
+import type { EnrichedRouteRow } from './routing-view-model'
 
 function makeRow(overrides: Partial<EnrichedRouteRow> = {}): EnrichedRouteRow {
   return {
@@ -34,62 +34,38 @@ function makeRow(overrides: Partial<EnrichedRouteRow> = {}): EnrichedRouteRow {
   }
 }
 
-describe('buildVirtualBlocks', () => {
-  it('packs consecutive row entries into column chunks within each section and emits full-width headers', () => {
-    const r1 = makeRow({ key: 'a', name: 'A' })
-    const r2 = makeRow({ key: 'b', name: 'B' })
-    const r3 = makeRow({ key: 'c', name: 'C' })
-    const r4 = makeRow({ key: 'd', name: 'D' })
-
-    const entries: VirtualEntry[] = [
-      {
-        kind: 'header',
-        key: 'header:ai',
-        collapsed: false,
-        section: {
-          key: 'ai',
-          label: 'AI 专属',
-          rows: [r1, r2, r3],
-          activeCount: 0,
-          runningCount: 0,
-        },
-      },
-      { kind: 'row', key: 'row:ai:a', row: r1, sectionKey: 'ai' },
-      { kind: 'row', key: 'row:ai:b', row: r2, sectionKey: 'ai' },
-      { kind: 'row', key: 'row:ai:c', row: r3, sectionKey: 'ai' },
-      {
-        kind: 'header',
-        key: 'header:domestic',
-        collapsed: false,
-        section: {
-          key: 'domestic',
-          label: '国内',
-          rows: [r4],
-          activeCount: 0,
-          runningCount: 0,
-        },
-      },
-      { kind: 'row', key: 'row:domestic:d', row: r4, sectionKey: 'domestic' },
-    ]
-
-    const gridBlocks = buildVirtualBlocks(entries, true, 2)
-    expect(
-      gridBlocks.map((b) =>
-        b.kind === 'header'
-          ? `H:${b.entry.section.key}`
-          : b.rows.map((r) => r.key),
-      ),
-    ).toEqual(['H:ai', ['a', 'b'], ['c'], 'H:domestic', ['d']])
-
-    const listBlocks = buildVirtualBlocks(entries, false, 3)
-    expect(
-      listBlocks.map((b) =>
-        b.kind === 'header'
-          ? `H:${b.entry.section.key}`
-          : b.rows.map((r) => r.key),
-      ),
-    ).toEqual(['H:ai', ['a'], ['b'], ['c'], 'H:domestic', ['d']])
+it('only changes the tested host when diagnosing an aggregated website', () => {
+  const website = makeRow({
+    selector: { kind: 'website', value: 'github.com' },
+    siteDomains: ['github.com', 'githubassets.com'],
   })
+  const scope = diagnosisRouteScope(website, 'api.github.com')!
+  const target = { kind: 'proxy', value: 'Tokyo' } as const
+
+  expect(buildMutationsForTarget(scope, target)).toEqual([
+    {
+      selector: { kind: 'website', value: 'api.github.com' },
+      target,
+      fallbacks: null,
+    },
+  ])
+})
+
+it('uses the diagnosed program within a linked application group', () => {
+  const helper = makeRow({
+    key: 'helper',
+    selector: { kind: 'application', value: '/Example/Helper' },
+  })
+  const scope = diagnosisRouteScope(
+    makeRow({ members: [helper] }),
+    undefined,
+    'helper',
+  )!
+  const target = { kind: 'proxy', value: 'Tokyo' } as const
+
+  expect(buildMutationsForTarget(scope, target)).toEqual([
+    { selector: helper.selector, target, fallbacks: null },
+  ])
 })
 
 describe('buildGroupBatchMutations', () => {

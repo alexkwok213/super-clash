@@ -347,3 +347,80 @@ export function groupApplications(
     })
     .sort((a, b) => Number(isRouteRunning(b)) - Number(isRouteRunning(a)))
 }
+
+export function closedApplicationConnections(
+  app: Pick<RouteRow, 'key' | 'members'>,
+  history: Connection[],
+  aliases?: PathAliases,
+) {
+  const keys = new Set([app.key, ...(app.members ?? []).map(({ key }) => key)])
+  return history
+    .filter(
+      ({ metadata: { processPath } }) =>
+        processPath && keys.has(applicationIdentity(processPath, aliases)),
+    )
+    .reverse()
+}
+
+export function groupConnections(connections: Connection[]) {
+  const groups = new Map<string, Connection[]>()
+  for (const connection of connections) {
+    const { metadata, chains, rule, rulePayload } = connection
+    const key = JSON.stringify([
+      metadata.host || metadata.destinationIP,
+      metadata.processPath || metadata.process,
+      metadata.network,
+      chains,
+      rule,
+      rulePayload,
+    ])
+    const group = groups.get(key)
+    if (group) group.push(connection)
+    else groups.set(key, [connection])
+  }
+  return groups
+}
+
+export function websiteHost(input: string) {
+  const value = input.trim()
+  try {
+    const url = new URL(value.includes('://') ? value : 'https://' + value)
+    if (
+      !['https:', 'http:'].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      return null
+    const host = url.hostname.replace(/\.$/, '')
+    if (/^\d+(?:\.\d+){3}$/.test(host)) return null
+    return host.split('.').every((label) => /^[a-z\d-]{1,63}$/i.test(label))
+      ? host
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function routeSearchText(input: string) {
+  const text = input.trim().toLowerCase()
+  return text.includes('.') || text.includes('://')
+    ? (websiteHost(text) ?? text)
+    : text
+}
+
+export function connectionRuleLabel({
+  rule,
+  rulePayload,
+  chains,
+}: Pick<Connection, 'rule' | 'rulePayload' | 'chains'>) {
+  if (/^process/i.test(rule)) return '按应用分流'
+  if (/^domain(?:-?suffix)?$/i.test(rule) && rulePayload)
+    return `网站规则 · ${rulePayload}`
+  if (
+    /^and$/i.test(rule) &&
+    chains[0] === 'DIRECT' &&
+    /ProcessPathRegex,.*Google Chrome.*GeoSite,cn\)/i.test(rulePayload)
+  )
+    return '国内网站优先直连'
+  return null
+}

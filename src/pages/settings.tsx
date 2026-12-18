@@ -3,19 +3,19 @@ import {
   GitHub,
   HelpOutlineRounded,
 } from '@mui/icons-material'
-import { Box, Button, IconButton, Stack, Tooltip } from '@mui/material'
+import { Box, Button, IconButton, Tooltip } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 
 import { BasePage } from '@/components/base'
-import { DetailDisclosure } from '@/components/base/detail-disclosure'
+import { SubNavTabs } from '@/components/layout/sub-nav-tabs'
 import SettingClash from '@/components/setting/setting-clash'
 import { SettingRoutingDefaults } from '@/components/setting/setting-routing-defaults'
 import SettingSystem from '@/components/setting/setting-system'
 import SettingVergeAdvanced from '@/components/setting/setting-verge-advanced'
 import SettingVergeBasic from '@/components/setting/setting-verge-basic'
-import { navigationItems } from '@/pages/_navigation-meta'
+import { navigationItems, settingsTabs } from '@/pages/_navigation-meta'
 import { showNotice } from '@/services/notice-service'
 import { openExternalUrl } from '@/utils/open-external-url'
 
@@ -32,6 +32,8 @@ const settingsGroupSx = {
 const SettingPage = () => {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const tab = params.get('tab')
 
   const onError = (err: any) => {
     showNotice.error(err)
@@ -50,7 +52,7 @@ const SettingPage = () => {
   )
 
   const goBack = () => {
-    if (window.history.length > 1) {
+    if (window.history.state?.idx > 0) {
       void navigate(-1)
     } else {
       void navigate(navigationItems.home.path)
@@ -59,7 +61,7 @@ const SettingPage = () => {
 
   return (
     <BasePage
-      title={t('settings.page.title')}
+      title={<SubNavTabs items={settingsTabs} />}
       header={
         <Box
           sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}
@@ -73,7 +75,7 @@ const SettingPage = () => {
           >
             返回
           </Button>
-          <Tooltip title={t('settings.page.actions.manual')}>
+          <Tooltip title="查看 Clash Verge Rev 上游文档">
             <IconButton
               size="small"
               color="inherit"
@@ -104,31 +106,20 @@ const SettingPage = () => {
         </Box>
       }
     >
-      <Box sx={{ maxWidth: 760, mx: 'auto', py: 1.5, px: 1 }}>
-        <Stack spacing={2}>
-          <Box sx={settingsGroupSx}>
-            <SettingSystem onError={onError} />
-          </Box>
-          <Box sx={settingsGroupSx}>
+      <Box sx={{ maxWidth: 760, mx: 'auto', pt: 0.75, pb: 2, px: 0.5 }}>
+        <Box sx={settingsGroupSx}>
+          {tab === 'routing' ? (
             <SettingRoutingDefaults onError={onError} />
-          </Box>
-          <Box sx={settingsGroupSx}>
+          ) : tab === 'preferences' ? (
             <SettingVergeBasic onError={onError} />
-          </Box>
-          <DetailDisclosure
-            title={t('settings.page.advanced')}
-            description={t('settings.page.advancedHint')}
-          >
-            <Stack spacing={2} sx={{ pt: 1 }}>
-              <Box sx={settingsGroupSx}>
-                <SettingClash onError={onError} />
-              </Box>
-              <Box sx={settingsGroupSx}>
-                <SettingVergeAdvanced onError={onError} />
-              </Box>
-            </Stack>
-          </DetailDisclosure>
-        </Stack>
+          ) : tab === 'core' ? (
+            <SettingClash onError={onError} />
+          ) : tab === 'maintenance' ? (
+            <SettingVergeAdvanced onError={onError} />
+          ) : (
+            <SettingSystem onError={onError} />
+          )}
+        </Box>
       </Box>
     </BasePage>
   )

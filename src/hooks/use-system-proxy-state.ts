@@ -47,10 +47,17 @@ export const useSystemProxyState = () => {
       ['getEmbeddedServerPort'],
     ])
 
-  const toggleSystemProxy = async (enabled: boolean) => {
+  const toggleSystemProxy = async (
+    enabled: boolean,
+    tunEnabled: boolean | null = null,
+  ) => {
     try {
-      await changeNetworkManagement(enabled)
-      if (!enabled && verge?.auto_close_connection) {
+      await changeNetworkManagement(enabled, tunEnabled)
+      if (
+        !enabled &&
+        (tunEnabled !== true || indicator) &&
+        verge?.auto_close_connection
+      ) {
         await mutate(() => closeAllConnections(), {
           id: 'close-all-connections',
           errorNotice: false,

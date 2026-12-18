@@ -17,7 +17,11 @@ import { useI18n } from '@/hooks/use-i18n'
 import { supportsAppUpdates } from '@/hooks/use-update'
 import { useVerge } from '@/hooks/use-verge'
 import { useWindowDecorations } from '@/hooks/use-window'
-import { useEventBus } from '@/services/bus'
+import {
+  consumePageOnRestore,
+  type TrayPage,
+  useEventBus,
+} from '@/services/bus'
 import {
   customGroupsWorkbenchPath,
   runningApplicationsQuery,
@@ -32,6 +36,7 @@ import {
   useLoadingOverlay,
   usePendingFailures,
 } from './_layout/hooks'
+import { navigationItems } from './_navigation-meta'
 
 import 'dayjs/locale/ru'
 import 'dayjs/locale/zh-cn'
@@ -75,10 +80,23 @@ const Layout = () => {
     [t, navigate],
   )
 
-  const openCustomGroups = useCallback(() => {
-    void navigate(customGroupsWorkbenchPath)
-  }, [navigate])
-  useEventBus(handleNotice, openCustomGroups)
+  const openTrayPage = useCallback(
+    (page: TrayPage) => {
+      void navigate(
+        page === 'groups'
+          ? customGroupsWorkbenchPath
+          : page === 'lines'
+            ? navigationItems.proxies.path
+            : navigationItems.home.path,
+      )
+    },
+    [navigate],
+  )
+  useEffect(() => {
+    const requested = consumePageOnRestore()
+    if (requested) openTrayPage(requested)
+  }, [openTrayPage])
+  useEventBus(handleNotice, openTrayPage)
   usePendingFailures()
 
   useEffect(() => {

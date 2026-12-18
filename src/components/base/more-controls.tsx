@@ -3,7 +3,11 @@ import { Box, Button, Popover } from '@mui/material'
 import { type ReactNode, useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-export function MoreControls({ children }: { children: ReactNode }) {
+export function MoreControls({
+  children,
+}: {
+  children: ReactNode | ((dismiss: () => void) => ReactNode)
+}) {
   const { t } = useTranslation()
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
   const id = useId()
@@ -36,7 +40,9 @@ export function MoreControls({ children }: { children: ReactNode }) {
             maxWidth: 340,
           }}
         >
-          {children}
+          {typeof children === 'function'
+            ? children(() => setAnchor(null))
+            : children}
         </Box>
       </Popover>
     </>
