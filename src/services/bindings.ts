@@ -37,6 +37,7 @@ export const commands = {
   getSidecarFailure: () =>
     __TAURI_INVOKE<SidecarFailureSnapshot>('get_sidecar_failure'),
   entryLightweightMode: () => __TAURI_INVOKE<null>('entry_lightweight_mode'),
+  restoreMainWindow: () => __TAURI_INVOKE<null>('restore_main_window'),
   installService: () =>
     __TAURI_INVOKE<ServiceInstallOutcome>('install_service'),
   uninstallService: () => __TAURI_INVOKE<null>('uninstall_service'),
@@ -189,8 +190,8 @@ export const commands = {
       'update_application_links',
       { links, reset },
     ),
-  setNetworkManagement: (enabled: boolean) =>
-    __TAURI_INVOKE<null>('set_network_management', { enabled }),
+  setNetworkManagement: (enabled: boolean, tunEnabled: boolean | null) =>
+    __TAURI_INVOKE<null>('set_network_management', { enabled, tunEnabled }),
   syncGroupSmartSelection: (
     profile: string,
     groupName: string,

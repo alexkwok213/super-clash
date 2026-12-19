@@ -9,21 +9,7 @@ import type {
   EnrichedRouteRow,
   RegionGroupKey,
   RouteAnomaly,
-  VirtualEntry,
 } from './routing-view-model'
-
-export type VirtualBlock =
-  | {
-      kind: 'header'
-      key: string
-      entry: Extract<VirtualEntry, { kind: 'header' }>
-    }
-  | {
-      kind: 'rows'
-      key: string
-      rows: EnrichedRouteRow[]
-      sectionKey: string
-    }
 
 export type GroupBatchAction = NetworkTarget | 'restore-preset'
 
@@ -48,52 +34,6 @@ export function isRowConfigurable(row: EnrichedRouteRow): boolean {
 
 export function canRestoreRowPreset(row: EnrichedRouteRow): boolean {
   return Boolean(row.hasPreset && (row.rule || row.groupRule))
-}
-
-export function buildVirtualBlocks(
-  entries: readonly VirtualEntry[],
-  grid: boolean,
-  columns: number,
-): VirtualBlock[] {
-  const blocks: VirtualBlock[] = []
-  const chunkSize = grid ? Math.max(1, columns) : 1
-  let chunk: EnrichedRouteRow[] = []
-  let chunkSectionKey = ''
-
-  const flushChunk = () => {
-    if (chunk.length === 0) return
-    blocks.push({
-      kind: 'rows',
-      key: `rows:${chunkSectionKey}:${chunk[0].key}`,
-      rows: chunk,
-      sectionKey: chunkSectionKey,
-    })
-    chunk = []
-  }
-
-  for (const entry of entries) {
-    if (entry.kind === 'header') {
-      flushChunk()
-      blocks.push({
-        kind: 'header',
-        key: entry.key,
-        entry,
-      })
-      continue
-    }
-
-    if (chunk.length > 0 && entry.sectionKey !== chunkSectionKey) {
-      flushChunk()
-    }
-    chunkSectionKey = entry.sectionKey
-    chunk.push(entry.row)
-    if (chunk.length >= chunkSize) {
-      flushChunk()
-    }
-  }
-
-  flushChunk()
-  return blocks
 }
 
 export function buildRestorePresetMutations(
@@ -133,6 +73,36 @@ export function buildRestorePresetMutations(
   }
 
   return []
+}
+
+export function diagnosisRouteScope(
+  row: EnrichedRouteRow,
+  domain?: string,
+  memberKey?: string,
+): EnrichedRouteRow | null {
+  if (row.selector?.kind === 'website' || row.siteDomains?.length) {
+    return domain
+      ? {
+          ...row,
+          selector: { kind: 'website', value: domain },
+          siteDomains: undefined,
+          subdomains: undefined,
+          connections: [],
+        }
+      : null
+  }
+  if (!row.selector) return null
+  if (!row.members?.length) return { ...row, connections: [] }
+
+  const member = row.members.find(({ key }) => key === memberKey)
+  if (member?.selector?.kind !== 'application') return null
+  return {
+    ...row,
+    ...member,
+    connections: [],
+    members: undefined,
+    groupRule: undefined,
+  }
 }
 
 export function buildMutationsForTarget(

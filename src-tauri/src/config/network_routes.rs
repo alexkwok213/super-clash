@@ -640,6 +640,12 @@ fn compile_layered_rules_for_profile(
             continue;
         }
         let selector = rule.selector.mihomo_matcher();
+        if defaults.preset_domestic_websites_direct
+            && matches!(rule.target, NetworkTarget::Proxy(_) | NetworkTarget::CustomGroup(_))
+            && matches!(&rule.selector, NetworkSelector::Application(path) if path.ends_with("/Google Chrome.app"))
+        {
+            generated_rules.push(Value::String(format!("AND,(({selector}),(GEOSITE,cn)),DIRECT")));
+        }
         let mut resolve = |target: &NetworkTarget| match target {
             NetworkTarget::Direct => Some("DIRECT".to_owned()),
             NetworkTarget::Subscription => None,
@@ -881,6 +887,38 @@ pub(crate) fn list_route_adapters() -> Result<Vec<RouteAdapter>> {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chrome_domestic_sites_follow_website_overrides_before_the_app_proxy() -> Result<()> {
+        let rules = [
+            NetworkRule {
+                selector: NetworkSelector::Application("/Applications/Google Chrome.app".into()),
+                target: NetworkTarget::Proxy("US".into()),
+                fallbacks: None,
+            },
+            NetworkRule {
+                selector: NetworkSelector::Website("override.gov.cn".into()),
+                target: NetworkTarget::Proxy("JP".into()),
+                fallbacks: None,
+            },
+        ];
+        for enabled in [true, false] {
+            let mut config: Mapping = serde_yaml_ng::from_str("proxies: [{name: US}, {name: JP}]")?;
+            let defaults = RoutingDefaults {
+                preset_domestic_websites_direct: enabled,
+                ..Default::default()
+            };
+            compile_layered_rules(&mut config, &rules, &[], &[], &defaults, &BTreeMap::new(), None);
+            let compiled = config["rules"].as_sequence().unwrap();
+            assert_eq!(compiled[0], "DOMAIN-SUFFIX,override.gov.cn,JP");
+            let chrome = rules[0].selector.mihomo_matcher();
+            let pos = compiled.iter().position(|r| r == &format!("{chrome},US")).unwrap();
+            let domestic = format!("AND,(({chrome}),(GEOSITE,cn)),DIRECT");
+            assert_eq!(compiled.iter().position(|r| r == &domestic), enabled.then_some(pos - 1));
+            assert_eq!(compiled[pos + 1], format!("{chrome},REJECT"));
+        }
+        Ok(())
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

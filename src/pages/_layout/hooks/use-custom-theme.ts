@@ -214,7 +214,11 @@ export const useCustomTheme = () => {
     const rootEle = document.documentElement
     if (rootEle) {
       const canvasBg =
-        IS_MACOS && !hasUserBackground ? 'transparent' : dt.background_color
+        IS_MACOS && !hasUserBackground
+          ? isLight
+            ? 'rgba(246, 248, 252, 0.89)'
+            : 'rgba(18, 22, 31, 0.94)'
+          : dt.background_color
       const selectColor = isLight
         ? 'rgba(15, 23, 42, 0.05)'
         : 'rgba(255, 255, 255, 0.08)'
@@ -377,11 +381,12 @@ export const useCustomTheme = () => {
           background-color: ${isLight ? 'rgba(0, 0, 0, 0.28)' : 'rgba(255, 255, 255, 0.3)'};
         }
 
-        html, body {
+        html {
           background-color: ${IS_MACOS && !hasUserBackground ? 'transparent' : 'var(--surface-canvas)'};
         }
 
         body {
+          background-color: var(--surface-canvas);
           font-family: ${dt.font_family};
           color: var(--text-primary);
           font-variant-numeric: tabular-nums;
@@ -404,12 +409,15 @@ export const useCustomTheme = () => {
           border-color: var(--hairline) !important;
         }
 
+        .MuiDrawer-paper, .MuiDialog-paper, .MuiMenu-paper, .MuiPopover-paper, .route-picker {
+          background-color: ${isLight ? '#f9fafc' : '#202530'} !important;
+          background-image: none !important;
+        }
+
         .MuiDialog-paper,
         .MuiMenu-paper,
-        .MuiPopover-paper {
-          background-color: ${isLight ? 'rgba(252, 253, 255, 0.76)' : 'rgba(22, 26, 38, 0.74)'} !important;
-          backdrop-filter: blur(36px) saturate(200%);
-          -webkit-backdrop-filter: blur(36px) saturate(200%);
+        .MuiPopover-paper,
+        .route-picker {
           border: 1px solid var(--hairline) !important;
           border-radius: 18px !important;
           box-shadow: var(--glass-rim), var(--glass-depth) !important;
@@ -423,7 +431,7 @@ export const useCustomTheme = () => {
           }
         }
 
-        :focus-visible {
+        :focus-visible:not(.MuiDrawer-paper, .MuiInputBase-input, .MuiDialog-paper, .MuiPopover-paper, .route-picker) {
           outline: 2px solid var(--primary-main) !important;
           outline-offset: -2px;
         }

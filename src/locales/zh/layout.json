@@ -2,18 +2,18 @@
   "components": {
     "navigation": {
       "tabs": {
-        "applications": "应用联网",
-        "websites": "网站联网",
+        "applications": "应用分流",
+        "websites": "网站分流",
         "advanced": "更多工具",
-        "home": "首页",
-        "proxies": "线路",
+        "home": "总览",
+        "proxies": "全部线路",
         "profiles": "订阅",
-        "connections": "活动连接",
-        "rules": "分流规则",
-        "logs": "运行日志",
+        "connections": "实时连接",
+        "rules": "路由规则",
+        "logs": "内核日志",
         "unlock": "服务测试",
         "settings": "设置",
-        "dashboard": "数据看板"
+        "dashboard": "线路检测"
       },
       "menu": {
         "reorderMode": "菜单排序模式",

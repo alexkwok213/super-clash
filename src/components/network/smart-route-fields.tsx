@@ -94,7 +94,7 @@ export function SmartRouteFields({
       )}
       <Stack spacing={0.6} sx={{ color: 'text.secondary' }}>
         <Typography variant="body2">
-          使用时约每 5 分钟测速一次，新连接优先使用延迟最低的线路。
+          后台会定期测速，新连接优先使用较低延迟的可用线路。
         </Typography>
         {route.region !== 'any' && (
           <Typography variant="body2">

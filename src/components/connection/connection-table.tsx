@@ -13,6 +13,12 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { connectionRuleLabel } from '@/components/network/network-route-rows'
+import {
+  lineLabel,
+  isApplicationRouteGroup,
+} from '@/components/network/route-options'
+
 import {
   ConnectionColumnManager,
   type ConnectionColumnOption,
@@ -157,9 +163,15 @@ const createTableRowSnapshot = (
     chainsText:
       sameStatic && previous
         ? previous.chainsText
-        : formatConnectionChains(row.chains),
+        : formatConnectionChains(
+            row.chains
+              .filter((name) => !isApplicationRouteGroup(name))
+              .map((name) => lineLabel(name, [])),
+          ) || formatConnectionChains(row.chains),
     ruleText:
-      sameStatic && previous ? previous.ruleText : getConnectionRule(row),
+      sameStatic && previous
+        ? previous.ruleText
+        : (connectionRuleLabel(row) ?? getConnectionRule(row)),
     typeLabel:
       sameStatic && previous ? previous.typeLabel : getConnectionTypeLabel(row),
     startTime:
@@ -285,6 +297,13 @@ const RowComponent = memo(
         {columns.map((column) => (
           <div
             key={column.field}
+            title={
+              column.field === 'rule'
+                ? getConnectionRule(row)
+                : column.field === 'chains'
+                  ? formatConnectionChains(row.chains)
+                  : undefined
+            }
             style={{
               boxSizing: 'border-box',
               flex: `0 0 ${column.size}px`,
@@ -301,7 +320,9 @@ const RowComponent = memo(
               textOverflow: 'ellipsis',
             }}
           >
-            {renderCell(column, row, snapshot)}
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {renderCell(column, row, snapshot)}
+            </span>
           </div>
         ))}
       </div>
@@ -387,6 +408,24 @@ export const ConnectionTable = (props: Props) => {
         minWidth: 140,
       },
       {
+        field: 'process',
+        headerName: t('connections.components.fields.process'),
+        width: 152,
+        minWidth: 140,
+      },
+      {
+        field: 'chains',
+        headerName: t('connections.components.fields.chains'),
+        width: 188,
+        minWidth: 160,
+      },
+      {
+        field: 'rule',
+        headerName: t('connections.components.fields.rule'),
+        width: 190,
+        minWidth: 160,
+      },
+      {
         field: 'download',
         headerName: t('shared.labels.downloaded'),
         width: 76,
@@ -417,24 +456,6 @@ export const ConnectionTable = (props: Props) => {
         minWidth: 60,
         align: 'right',
         cell: (_, snapshot) => snapshot.uploadSpeedText,
-      },
-      {
-        field: 'chains',
-        headerName: t('connections.components.fields.chains'),
-        width: 280,
-        minWidth: 160,
-      },
-      {
-        field: 'rule',
-        headerName: t('connections.components.fields.rule'),
-        width: 220,
-        minWidth: 160,
-      },
-      {
-        field: 'process',
-        headerName: t('connections.components.fields.process'),
-        width: 180,
-        minWidth: 140,
       },
       {
         field: 'time',

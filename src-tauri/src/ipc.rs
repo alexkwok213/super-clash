@@ -26,6 +26,7 @@ pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
             cmd::get_pending_failures,
             cmd::get_sidecar_failure,
             cmd::entry_lightweight_mode,
+            cmd::restore_main_window,
             cmd::install_service,
             cmd::uninstall_service,
             cmd::reinstall_service,

@@ -139,6 +139,19 @@ export type RouteMeasurements = {
 export const isApplicationRouteGroup = (name: string) =>
   name.startsWith('super-clash-app-routes-')
 
+export function connectionLine(connection: Pick<IConnectionsItem, 'chains'>) {
+  return connection.chains.find((line) => !isApplicationRouteGroup(line))
+}
+
+export function countExits(connections: Pick<IConnectionsItem, 'chains'>[]) {
+  const counts = new Map<string, number>()
+  for (const connection of connections) {
+    const line = connectionLine(connection) ?? ''
+    counts.set(line, (counts.get(line) ?? 0) + 1)
+  }
+  return Array.from(counts).sort((a, b) => b[1] - a[1])
+}
+
 export function routeMembers(view: ProxyViewV1 | undefined) {
   const members = new Map<string, InteractableProxyMember>()
   if (!view) return members

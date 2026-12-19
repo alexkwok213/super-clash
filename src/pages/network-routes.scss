@@ -168,91 +168,6 @@
   border-bottom: 1px solid var(--route-line);
 }
 
-.network-route-subtoolbar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--route-line);
-  background: color-mix(in srgb, var(--surface-subtle) 42%, transparent);
-}
-
-.network-route-subtoolbar__right {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.network-route-segment {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--hairline);
-}
-
-.network-route-segment__btn {
-  height: 26px;
-  padding: 0 11px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--route-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 540;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease;
-
-  &:hover:not([aria-pressed='true']) {
-    color: var(--route-text);
-    background: color-mix(in srgb, var(--surface-hover) 70%, transparent);
-  }
-
-  &[aria-pressed='true'] {
-    color: var(--route-accent);
-    font-weight: 640;
-    border-color: color-mix(in srgb, var(--route-accent) 32%, var(--hairline));
-    background: var(--glass-lens);
-    box-shadow: var(--glass-rim);
-  }
-}
-
-.network-route-collapse-all {
-  font-size: 12px !important;
-  color: var(--route-muted) !important;
-}
-
-.network-route-view-switch {
-  background: var(--surface-subtle);
-  border-radius: 10px !important;
-
-  .MuiToggleButton-root {
-    gap: 4px;
-    height: 28px;
-    padding: 0 9px;
-    font-size: 12px;
-    font-weight: 550;
-    text-transform: none;
-    border-color: var(--hairline);
-    color: var(--route-muted);
-
-    &.Mui-selected {
-      color: var(--route-accent);
-      background: var(--route-tint);
-      font-weight: 640;
-    }
-  }
-}
 
 .network-route-active-filter {
   display: flex;
@@ -302,29 +217,6 @@
   padding: 4px;
 }
 
-.network-route-categories {
-  min-width: 0;
-  min-height: 36px;
-}
-
-.network-route-categories .MuiTab-root {
-  min-width: 0;
-  min-height: 36px;
-  padding: 5px 9px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  text-transform: none;
-  color: var(--route-muted);
-}
-
-.network-route-categories .MuiTab-root.Mui-selected {
-  color: var(--route-accent);
-}
-
-.network-route-categories .MuiTabs-indicator {
-  background-color: var(--route-accent);
-}
 
 .network-route-count {
   display: inline-block;
@@ -365,13 +257,6 @@
   padding: 4px 12px;
   border-bottom: 1px solid var(--route-line);
   background: color-mix(in srgb, var(--surface-subtle) 78%, var(--route-panel));
-}
-
-.network-route-results[data-view='grid'] .network-route-group-header {
-  border-radius: 11px;
-  border: 1px solid var(--hairline);
-  background: var(--surface-panel);
-  box-shadow: var(--glass-rim);
 }
 
 .network-route-group-header__toggle {
@@ -419,7 +304,7 @@
 
 .network-route-grid {
   display: grid;
-  grid-template-columns: minmax(150px, 1.35fr) minmax(108px, 0.9fr) minmax(256px, auto) 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr) clamp(124px, 19%, 190px) 24px;
   align-items: center;
   column-gap: 14px;
   padding: 0 12px;
@@ -431,7 +316,11 @@
   z-index: 2;
   height: 36px;
   min-height: 36px;
-  background: var(--route-subtle);
+  background: #f5f7fa;
+
+  [data-theme='dark'] & {
+    background: #222735;
+  }
   color: var(--route-muted);
   border-bottom: 1px solid var(--route-line);
   font-size: 12px;
@@ -449,8 +338,14 @@
 }
 
 .network-route-row[data-running='true'] {
-  background: var(--route-running-bg);
-  box-shadow: inset 3px 0 var(--route-running-line);
+  .network-route-title-line::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: var(--route-running-line);
+    border-radius: 50%;
+  }
 }
 
 .network-route-title-line {
@@ -508,30 +403,63 @@
 
 .network-route-status {
   display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 2px 9px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   color: var(--route-muted);
   font-size: 12px;
 }
 
-.network-route-row .network-route-status strong {
-  display: inline-flex;
+.network-route-status > .MuiButton-root {
+  min-width: 40px;
+  padding-inline: 4px;
+  color: var(--route-muted);
+
+  &:hover, &:focus-visible {
+    color: var(--route-accent);
+  }
+}
+
+.network-route-exits {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  padding: 0;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  .network-route-live-line {
+    color: var(--route-policy-subscription);
+    background: var(--route-tint);
+    padding: 4px 7px;
+    font-size: 12px;
+    border-radius: 7px;
+
+    &[data-direct='true'] {
+      color: var(--route-running-text);
+      background: var(--route-running-bg);
+    }
+
+    b {
+      white-space: nowrap;
+      font-weight: 550;
+    }
+  }
+
+  &:hover .network-route-live-line {
+    text-decoration: underline;
+  }
 }
 
-.network-route-status strong::before {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  content: '';
-}
-
-.network-route-status [data-running='true'] {
-  color: var(--route-running-text);
+.network-route-hosts {
+  display: grid;
+  gap: 10px;
+  margin-block: 16px 12px;
 }
 
 .network-route-history {
@@ -738,12 +666,9 @@
   font-size: 12px;
 }
 
-.network-route-detail .network-route-latency {
-  margin-inline-start: 7px;
-}
-
 .network-route-detail {
-  width: min(420px, 92vw);
+  box-sizing: border-box;
+  width: min(458px, 92vw);
   padding: 22px;
   overflow-wrap: anywhere;
 }
@@ -758,7 +683,8 @@
   gap: 6px;
   margin-bottom: 12px;
   padding: 13px;
-  border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+  background: var(--surface-panel);
+  border: 1px solid var(--hairline);
   border-radius: 12px;
   font-size: 13px;
 }
@@ -767,15 +693,81 @@
   justify-self: start;
 }
 
+.network-route-detail-policy,
+.network-route-host-title,
+.network-route-host-actions,
+.network-route-host details > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.network-route-detail-policy {
+  margin-top: 14px;
+  font-size: 13px;
+
+  .route-policy-trigger {
+    max-width: 65%;
+    border-color: var(--hairline-strong);
+    color: var(--text-primary);
+  }
+}
+
+.network-route-detail summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.network-route-host {
+  .network-route-host-title > span {
+    max-width: 48%;
+    background: var(--surface-subtle);
+    color: var(--primary-main);
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-weight: 560;
+    font-size: 12px;
+
+    &[data-direct='true'] {
+      color: var(--status-ok);
+      background: color-mix(in srgb, var(--status-ok) 9%, transparent);
+    }
+  }
+
+  .network-route-host-actions > small {
+    margin-right: auto;
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+
+  .MuiButton-root {
+    min-width: auto;
+    flex-shrink: 0;
+    padding: 3px 5px;
+  }
+
+  details {
+    border-top: 1px solid var(--hairline);
+    padding-top: 8px;
+  }
+}
+
+.network-route-about > summary {
+  font-size: 13px;
+  padding-block: 10px;
+}
+
 .network-route-detail-region .MuiToggleButton-root {
   font-size: 12px;
   padding: 5px 6px;
   text-transform: none;
 }
 
-@container network-routes (max-width: 720px) {
+@container network-routes (max-width: 560px) {
   .network-route-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(230px, auto) 24px;
+    grid-template-columns: minmax(0, 1fr) minmax(108px, 29%) 24px;
     column-gap: 8px;
     padding-inline: 10px;
   }
@@ -816,7 +808,7 @@
   }
 }
 
-@container network-routes (max-width: 490px) {
+@container network-routes (max-width: 390px) {
   .network-route-grid {
     grid-template-columns: minmax(0, 1fr) 24px;
   }
@@ -837,43 +829,6 @@
   }
 }
 
-.network-route-results[data-view='grid'] {
-  background: color-mix(in srgb, var(--route-subtle) 65%, transparent);
-}
-
-.network-route-results[data-view='grid'] .network-route-row {
-  grid-template-columns: minmax(0, 1fr) 24px;
-  grid-template-rows: auto 1fr auto;
-  align-items: start;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--route-panel);
-  box-shadow: var(--glass-rim);
-}
-
-.network-route-results[data-view='grid'] .network-route-row[data-running='true'] {
-  border-color: var(--route-running-line);
-  background: var(--route-running-bg);
-  box-shadow: 0 0 7px var(--route-running-halo);
-}
-
-.network-route-results[data-view='grid'] .network-route-live {
-  grid-column: 1 / -1;
-  grid-row: 2;
-}
-
-.network-route-results[data-view='grid'] .network-route-policy-cell {
-  grid-column: 1 / -1;
-  grid-row: 3;
-  justify-content: flex-start;
-}
-
-.network-route-results[data-view='grid'] .network-route-arrow {
-  grid-column: 2;
-  grid-row: 1;
-}
 
 .network-route-open .network-route-members {
   color: var(--route-accent);
@@ -920,10 +875,6 @@
   font-size: 12px;
   overflow-wrap: anywhere;
   user-select: text;
-}
-
-.network-route-results[data-view='grid'] .network-route-virtual-row:has(.network-route-programs:not([hidden])) {
-  align-items: start;
 }
 
 /* 4-column Liquid Glass Kanban Board */

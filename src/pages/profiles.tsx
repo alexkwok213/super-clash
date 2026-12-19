@@ -47,6 +47,7 @@ import {
   reorderProfile,
   updateProfile,
 } from '@/services/cmds'
+import { subscriptionImportError } from '@/services/first-connection'
 import { mutate } from '@/services/mutate'
 import { errorDetail, showNotice } from '@/services/notice-service'
 import { revalidateQuery, useQuery } from '@/services/query-client'
@@ -202,8 +203,9 @@ const SubscriptionManager = () => {
   }
 
   const onImport = async () => {
-    if (!url) return
-    if (!isValidUrl(url)) {
+    const link = url.trim()
+    if (!link || loading) return
+    if (!isValidUrl(link)) {
       showNotice.error('profiles.page.feedback.errors.invalidUrl')
       return
     }
@@ -217,17 +219,15 @@ const SubscriptionManager = () => {
       await performRobustRefresh(prevCurrent)
     }
     try {
-      await mutate(() => importProfile(url), {
+      await mutate(() => importProfile(link), {
         id: 'import-profile',
         errorNotice: false,
       })
       await handleImportSuccess('shared.feedback.notifications.importSuccess')
     } catch (initialErr) {
-      console.warn('[订阅导入] 首次导入失败:', initialErr)
-
       const initialDetail = errorDetail(initialErr)
       if (initialDetail.toLowerCase().includes('legacy tls')) {
-        showNotice.error(initialErr)
+        showNotice.error(subscriptionImportError(initialDetail))
         return
       }
 
@@ -235,7 +235,7 @@ const SubscriptionManager = () => {
       try {
         await mutate(
           () =>
-            importProfile(url, {
+            importProfile(link, {
               with_proxy: false,
               self_proxy: true,
             }),
@@ -248,10 +248,7 @@ const SubscriptionManager = () => {
           'shared.feedback.notifications.importWithClashProxy',
         )
       } catch (retryErr) {
-        showNotice.error(
-          'profiles.page.feedback.notifications.importFail',
-          retryErr,
-        )
+        showNotice.error(subscriptionImportError(errorDetail(retryErr)))
       }
     } finally {
       setDisabled(false)
@@ -259,52 +256,20 @@ const SubscriptionManager = () => {
     }
   }
 
-  // `useProfiles` already retries three times; add only one business-level retry.
   const performRobustRefresh = async (prevCurrent?: string | null) => {
-    let retryCount = 0
-    const maxRetries = 1
-    const baseDelay = 200
-
-    while (retryCount < maxRetries) {
+    for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        debugLog(`[导入刷新] 第${retryCount + 1}次尝试刷新配置数据`)
-
         const fresh = await fetchProfilesIntoCache()
-
-        await new Promise((resolve) =>
-          setTimeout(resolve, baseDelay * (retryCount + 1)),
-        )
-
-        if (fresh?.current !== prevCurrent) {
-          await onEnhance(false)
-        }
+        if (fresh?.current !== prevCurrent) await onEnhance(false)
         return
-      } catch (error) {
-        console.error(`[导入刷新] 第${retryCount + 1}次刷新失败:`, error)
-        retryCount++
-        await new Promise((resolve) =>
-          setTimeout(resolve, baseDelay * retryCount),
-        )
+      } catch {
+        if (attempt === 0)
+          await new Promise((resolve) => setTimeout(resolve, 200))
       }
     }
-
-    console.warn(`[导入刷新] 常规刷新失败，尝试清除缓存重新获取`)
-    try {
-      const fresh = await fetchProfilesIntoCache()
-      if (fresh?.current !== prevCurrent) {
-        await onEnhance(false)
-      }
-      showNotice.error(
-        'profiles.page.feedback.notifications.importNeedsRefresh',
-        3000,
-      )
-    } catch (finalError) {
-      console.error(`[导入刷新] 最终刷新尝试失败:`, finalError)
-      showNotice.error(
-        'profiles.page.feedback.notifications.importSuccess',
-        5000,
-      )
-    }
+    showNotice.warning(
+      'profiles.page.feedback.notifications.importNeedsRefresh',
+    )
   }
 
   const onDragEnd = async (event: DragEndEvent) => {
@@ -811,6 +776,8 @@ const SubscriptionManager = () => {
       >
         <BaseStyledTextField
           value={url}
+          type="password"
+          autoComplete="off"
           autoFocus={!profileItems.length}
           sx={{ minWidth: 0, flex: 1 }}
           variant="outlined"
@@ -852,7 +819,7 @@ const SubscriptionManager = () => {
           }}
         />
         <Button
-          disabled={!url || disabled}
+          disabled={!url.trim() || disabled || loading}
           loading={loading}
           variant="contained"
           size="small"

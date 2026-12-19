@@ -129,10 +129,46 @@ const SettingVergeBasic = ({ onError }: Props) => {
         </GuardState>
       </SettingItem>
 
+      <SettingItem
+        label={t('settings.components.verge.basic.fields.startPage')}
+      >
+        <GuardState
+          value={
+            start_page === '/unlock'
+              ? navigationItems.dashboard.path
+              : (start_page ?? navigationItems.home.path)
+          }
+          onCatch={onError}
+          onFormat={(e: any) => e.target.value}
+          onChange={(e) => onChangeData({ start_page: e })}
+          onGuard={(e) => patchVerge({ start_page: e })}
+        >
+          <Select size="small" sx={{ width: 140, '> div': { py: '7.5px' } }}>
+            {Object.values(navigationItems).map((page) => {
+              return (
+                <MenuItem key={page.path} value={page.path}>
+                  {t(page.label)}
+                </MenuItem>
+              )
+            })}
+          </Select>
+        </GuardState>
+      </SettingItem>
+
+      <SettingItem
+        onClick={() => hotkeyRef.current?.open()}
+        label={t('settings.components.verge.basic.fields.hotkeySetting')}
+      />
+      {OS === 'macos' && (
+        <SettingItem
+          label="菜单栏"
+          secondary="点击图标打开快捷面板，右键点击查看更多操作。"
+        />
+      )}
       <li style={{ padding: '0 16px' }}>
         <DetailDisclosure title={t('settings.page.morePreferences')}>
           <ul style={{ listStyle: 'none', padding: 0 }}>
-            {OS !== 'linux' && (
+            {OS === 'windows' && (
               <SettingItem
                 label={t(
                   'settings.components.verge.basic.fields.trayClickEvent',
@@ -203,35 +239,6 @@ const SettingVergeBasic = ({ onError }: Props) => {
             </SettingItem>
 
             <SettingItem
-              label={t('settings.components.verge.basic.fields.startPage')}
-            >
-              <GuardState
-                value={
-                  start_page === '/unlock'
-                    ? navigationItems.dashboard.path
-                    : (start_page ?? navigationItems.home.path)
-                }
-                onCatch={onError}
-                onFormat={(e: any) => e.target.value}
-                onChange={(e) => onChangeData({ start_page: e })}
-                onGuard={(e) => patchVerge({ start_page: e })}
-              >
-                <Select
-                  size="small"
-                  sx={{ width: 140, '> div': { py: '7.5px' } }}
-                >
-                  {Object.values(navigationItems).map((page) => {
-                    return (
-                      <MenuItem key={page.path} value={page.path}>
-                        {t(page.label)}
-                      </MenuItem>
-                    )
-                  })}
-                </Select>
-              </GuardState>
-            </SettingItem>
-
-            <SettingItem
               label={t('settings.components.verge.basic.fields.startupScript')}
             >
               <GuardState
@@ -297,11 +304,6 @@ const SettingVergeBasic = ({ onError }: Props) => {
             <SettingItem
               onClick={() => miscRef.current?.open()}
               label={t('settings.components.verge.basic.fields.misc')}
-            />
-
-            <SettingItem
-              onClick={() => hotkeyRef.current?.open()}
-              label={t('settings.components.verge.basic.fields.hotkeySetting')}
             />
           </ul>
         </DetailDisclosure>

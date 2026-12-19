@@ -5,6 +5,7 @@ import {
   compactCustomGroupLabel,
   compactProxyLabel,
   compactSmartLabel,
+  countExits,
   defaultSmartRouteFor,
   lineLabel,
   localizeSmartGroupName,
@@ -152,4 +153,19 @@ describe('custom smart groups', () => {
     expect(compactCustomGroupLabel('日本电视优选线路')).toBe('★ 日本电视…')
     expect(localizeSmartGroupName('Custom · 日本优选')).toBe('★ 日本优选')
   })
+})
+
+it('counts actual exits once per connection and keeps unknown exits separate', () => {
+  expect(
+    countExits([
+      { chains: ['US', 'Custom · GEMINI'] },
+      { chains: ['DIRECT'] },
+      { chains: ['US', 'super-clash-app-routes-1'] },
+      { chains: [] },
+    ]),
+  ).toEqual([
+    ['US', 2],
+    ['DIRECT', 1],
+    ['', 1],
+  ])
 })

@@ -1,5 +1,5 @@
 import { LanOutlined, LanRounded, WarningRounded } from '@mui/icons-material'
-import { Box, Button, Typography } from '@mui/material'
+import { Box, Button, Typography, Select, MenuItem } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { useCallback, useEffect, useReducer, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -7,8 +7,7 @@ import { Link } from 'react-router'
 
 import { BaseDialog, BasePage, TooltipIcon } from '@/components/base'
 import { MoreControls } from '@/components/base/more-controls'
-import { RoutingSubNav } from '@/components/layout/sub-nav-tabs'
-import { SmartRoutePanel } from '@/components/network/smart-route-panel'
+import { LineSubNav } from '@/components/layout/sub-nav-tabs'
 import { ProviderButton } from '@/components/proxy/provider-button'
 import { ProxyGroups } from '@/components/proxy/proxy-groups'
 import { useProfiles } from '@/hooks/use-profiles'
@@ -46,6 +45,7 @@ const ProxyPage = () => {
       return false
     }
   })
+  const [changingMode, setChangingMode] = useState(false)
   const [chainConfirmOpen, setChainConfirmOpen] = useState(false)
 
   const [chainConfigData, dispatchChainConfigData] = useReducer(
@@ -65,6 +65,8 @@ const ProxyPage = () => {
   const chainWarning = t('proxies.page.chain.warning')
 
   const onChangeMode = useLockFn(async (mode: Mode) => {
+    if (mode === curMode) return
+    setChangingMode(true)
     try {
       // patchClashMode 在后端 PATCH 失败时会 reject，需提示用户而非静默失败
       await mutate(() => patchClashMode(mode), {
@@ -74,6 +76,8 @@ const ProxyPage = () => {
       await refreshClashConfig()
     } catch (error) {
       showNotice.error(error)
+    } finally {
+      setChangingMode(false)
     }
   })
 
@@ -166,7 +170,7 @@ const ProxyPage = () => {
             data-tauri-drag-region="false"
             sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}
           >
-            <RoutingSubNav />
+            <LineSubNav />
             <Box
               component="span"
               sx={{
@@ -188,81 +192,66 @@ const ProxyPage = () => {
             </Box>
           </Box>
         ) : (
-          <RoutingSubNav />
+          <LineSubNav />
         )
       }
       header={
-        <MoreControls>
-          <ProviderButton />
-
-          <Box
-            role="tablist"
-            aria-label="代理模式"
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              p: '3px',
-              borderRadius: '999px',
-              bgcolor: 'var(--glass-capsule)',
-              backdropFilter: 'var(--glass-blur)',
-              WebkitBackdropFilter: 'var(--glass-blur)',
-              border: '1px solid var(--hairline)',
-              boxShadow: 'var(--glass-rim)',
-            }}
-          >
-            {MODES.map((mode) => {
-              const active = mode === curMode
-              return (
-                <Button
-                  key={mode}
-                  role="tab"
-                  aria-selected={active}
-                  size="small"
-                  onClick={() => onChangeMode(mode)}
-                  sx={{
-                    minWidth: 0,
-                    height: 26,
-                    px: 1.6,
-                    py: 0,
-                    borderRadius: '999px',
-                    textTransform: 'capitalize',
-                    fontSize: '0.8rem',
-                    fontWeight: active ? 620 : 500,
-                    color: active
-                      ? 'var(--text-primary)'
-                      : 'var(--text-secondary)',
-                    background: active ? 'var(--glass-lens)' : 'transparent',
-                    boxShadow: active
-                      ? 'var(--glass-rim), 0 2px 8px -2px rgba(0, 0, 0, 0.18)'
-                      : 'none',
-                    '&:hover': {
-                      background: active ? 'var(--glass-lens)' : 'transparent',
-                      color: 'var(--text-primary)',
-                    },
-                  }}
-                >
-                  {t(`proxies.page.modes.${mode}`)}
-                </Button>
-              )
-            })}
-          </Box>
-
-          <Button
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+          <Select
             size="small"
-            variant={isChainMode ? 'contained' : 'outlined'}
-            onClick={onToggleChainMode}
-            sx={{ ml: 1 }}
-            startIcon={
-              isChainMode ? (
-                <LanRounded fontSize="small" />
-              ) : (
-                <LanOutlined fontSize="small" />
-              )
-            }
+            inputProps={{ 'aria-label': '代理模式' }}
+            value={curMode ?? ''}
+            disabled={changingMode || !curMode}
+            onChange={(event) => {
+              const mode = event.target.value
+              if (isMode(mode)) onChangeMode(mode).catch(showNotice.error)
+            }}
+            sx={{
+              fontSize: 13,
+              height: 32,
+              borderRadius: '10px',
+              bgcolor: 'var(--surface-panel)',
+            }}
+            renderValue={(mode) => t(`proxies.page.modes.${mode}`)}
           >
-            {t('proxies.page.actions.toggleChain')}
-          </Button>
-        </MoreControls>
+            {MODES.map((mode) => (
+              <MenuItem key={mode} value={mode}>
+                <Box>
+                  {t(`proxies.page.modes.${mode}`)}
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ fontSize: 12 }}
+                  >
+                    {mode === 'rule'
+                      ? '按应用、网站和订阅规则选择线路'
+                      : mode === 'global'
+                        ? '暂停分流，统一使用全局线路'
+                        : '暂停分流，所有连接直连'}
+                  </Typography>
+                </Box>
+              </MenuItem>
+            ))}
+          </Select>
+          <MoreControls>
+            <ProviderButton />
+            <Button
+              size="small"
+              variant={isChainMode ? 'contained' : 'outlined'}
+              onClick={onToggleChainMode}
+              sx={{ ml: 1 }}
+              startIcon={
+                isChainMode ? (
+                  <LanRounded fontSize="small" />
+                ) : (
+                  <LanOutlined fontSize="small" />
+                )
+              }
+            >
+              {t('proxies.page.actions.toggleChain')}
+            </Button>
+          </MoreControls>
+        </Box>
       }
     >
       {!isChainMode && !current && profiles && !profileError && (
@@ -294,11 +283,6 @@ const ProxyPage = () => {
           >
             {t('home.page.daily.profile')}
           </Button>
-        </Box>
-      )}
-      {!isChainMode && current?.uid && curMode === 'rule' && (
-        <Box sx={{ pt: 1.25 }}>
-          <SmartRoutePanel key={current.uid} profile={current.uid} />
         </Box>
       )}
       <Box sx={{ flex: 1, minHeight: 0 }}>

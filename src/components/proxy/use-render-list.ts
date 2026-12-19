@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { useRuntimeConfig } from '@/hooks/use-clash'
 import { useGroupsDelays } from '@/hooks/use-group-delays'
@@ -23,6 +23,8 @@ import {
   type HeadState,
 } from './use-head-state'
 import { useWindowWidth } from './use-window-width'
+
+const EXPANDED_STATE = { ...DEFAULT_STATE, open: true }
 
 export interface ResolvedMemberOccurrence {
   memberIndex: number
@@ -222,6 +224,17 @@ export const useRenderList = (
   }, [isChainMode, proxyView, renderGroups, selectedGroup])
   const groupDelays = useGroupsDelays(renderedGroupNames)
 
+  const firstVisible = renderGroups.find((group) => !group.hidden)?.name
+  const updateHead = useCallback(
+    (name: string, patch: Partial<HeadState>) => {
+      setHeadState(name, {
+        open: headStates[name]?.open ?? name === firstVisible,
+        ...patch,
+      })
+    },
+    [firstVisible, headStates, setHeadState],
+  )
+
   const groupCacheRef = useRef<Map<string, GroupCache>>(new Map())
   const prevListRef = useRef<IRenderItem[]>([])
 
@@ -264,7 +277,9 @@ export const useRenderList = (
     const cache = groupCacheRef.current
 
     const retList = renderGroups.flatMap((group) => {
-      const headState = headStates[group.name] || DEFAULT_STATE
+      const headState =
+        headStates[group.name] ??
+        (group.name === firstVisible ? EXPANDED_STATE : DEFAULT_STATE)
       const cached = cache.get(group.name)
       if (
         cached &&
@@ -358,6 +373,7 @@ export const useRenderList = (
     chainOccurrences,
     col,
     groupDelays,
+    firstVisible,
     headStates,
     isChainMode,
     latencyTimeout,
@@ -370,7 +386,7 @@ export const useRenderList = (
   return {
     renderList,
     onProxies: refreshProxy,
-    onHeadState: setHeadState,
+    onHeadState: updateHead,
     currentColumns: col,
   }
 }

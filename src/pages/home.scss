@@ -10,10 +10,16 @@
   box-sizing: border-box;
   max-width: 920px;
   margin: 0 auto;
-  padding: 18px clamp(16px, 3vw, 28px) 34px;
+  padding: 10px clamp(16px, 3vw, 28px) 20px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+
+  &[data-setup='true'] {
+    min-height: 92%;
+    max-width: 624px;
+    justify-content: center;
+  }
 }
 
 /* ===== 1. Living Spatial Optical Stage ===== */
@@ -54,10 +60,10 @@
     position: relative;
     z-index: 2;
     box-sizing: border-box;
-    padding: 22px 24px;
+    padding: 16px 21px 18px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
   }
 
   &__identity {
@@ -102,17 +108,10 @@
     color: var(--text-primary);
   }
 
-  &__conn-chip {
-    display: inline-flex;
-    align-items: center;
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 999px;
-    background: var(--surface-subtle);
-    border: 1px solid var(--hairline);
-    font-size: 0.75rem;
-    font-weight: 550;
-    font-variant-numeric: tabular-nums;
+  &__secondary {
+    text-decoration: none;
+    &:hover { color: var(--primary-main); }
+    font-size: 0.8125rem;
     color: var(--text-secondary);
   }
 
@@ -127,9 +126,66 @@
   &__dock {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+  }
+}
+
+.spatial-mode,
+.spatial-search {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:hover { color: var(--primary-main); }
+}
+
+.spatial-mode[data-bypass='true'] {
+  color: var(--status-err);
+}
+
+.spatial-search {
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  gap: 6px;
+
+  kbd {
+    font: inherit;
+    padding-left: 4px;
+    color: var(--text-secondary);
+  }
+}
+
+.spatial-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 26px 16px 8px;
+  text-align: center;
+  font-size: 14px;
+
+  h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.025em; }
+  p { margin: 0; color: var(--text-secondary); }
+  form { margin-block: 12px 3px; }
+  .spatial-power-btn { flex-shrink: 0; height: 40px; border-radius: 11px; }
+  .MuiOutlinedInput-root { border-radius: 11px; background: var(--surface-elevated); }
+  .MuiAlert-root { text-align: left; }
+
+  &__instructions {
+    color: var(--text-secondary);
+    font-size: 13px;
+    line-height: 1.6;
+    a { white-space: nowrap; text-decoration: none; color: var(--primary-main); }
   }
 }
 
@@ -137,7 +193,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  max-width: calc(100% - 200px);
   height: 32px;
   padding: 0 10px 0 12px;
   border-radius: 999px;
@@ -188,159 +244,16 @@
   }
 }
 
-.spatial-delay-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid var(--hairline);
-  background: var(--glass-capsule);
-  box-shadow: var(--glass-rim);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 0.77rem;
-  font-weight: 580;
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    color 160ms ease;
-
-  &:hover:not(:disabled) {
-    background: var(--surface-elevated);
-    border-color: var(--hairline-strong);
-    color: var(--text-primary);
-  }
-
-  &[data-state='ok'] {
-    color: var(--status-ok);
-  }
-
-  &[data-state='warn'] {
-    color: var(--status-warn);
-  }
-
-  &[data-state='err'] {
-    color: var(--status-err);
-  }
-}
-
-.spatial-autopilot-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--primary-main) 34%, var(--hairline));
-  background: color-mix(in srgb, var(--primary-main) 14%, var(--glass-capsule));
-  box-shadow: var(--glass-rim);
-  color: var(--primary-main);
-  font: inherit;
-  font-size: 0.785rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 160ms ease,
-    border-color 160ms ease,
-    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
-
-  &:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--primary-main) 22%, var(--glass-capsule));
-    border-color: color-mix(in srgb, var(--primary-main) 52%, var(--hairline));
-  }
-
-  &:active:not(:disabled) {
-    transform: scale(0.97);
-  }
-
-  &:disabled {
-    cursor: progress;
-    opacity: 0.8;
-  }
-}
-
-.spatial-autopilot-feedback {
-  display: inline-flex;
-  align-items: center;
-  height: 28px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--status-ok) 36%, var(--hairline));
-  background: color-mix(in srgb, var(--status-ok) 14%, var(--glass-capsule));
-  color: var(--status-ok);
-  font-size: 0.76rem;
-  font-weight: 580;
-  font-variant-numeric: tabular-nums;
-}
-
-.spatial-mode-switch {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 38px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--glass-capsule);
-  border: 1px solid var(--hairline);
-  box-shadow: var(--glass-rim);
-
-  &__lens {
-    position: absolute;
-    top: 3px;
-    left: 0;
-    height: calc(100% - 6px);
-    border-radius: 999px;
-    background: var(--glass-lens);
-    box-shadow:
-      var(--glass-rim),
-      0 3px 10px -3px rgba(0, 0, 0, 0.2);
-    pointer-events: none;
-    opacity: 0;
-    transition:
-      transform 340ms cubic-bezier(0.32, 0.72, 0, 1),
-      width 340ms cubic-bezier(0.32, 0.72, 0, 1),
-      opacity 180ms ease;
-    will-change: transform, width;
-  }
-
-  button {
-    position: relative;
-    z-index: 1;
-    border: 0;
-    background: transparent;
-    color: var(--text-secondary);
-    font: inherit;
-    font-size: 0.8125rem;
-    font-weight: 520;
-    height: 30px;
-    padding: 0 15px;
-    border-radius: 999px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: color 180ms cubic-bezier(0.22, 1, 0.36, 1);
-
-    &:hover:not(.is-active) {
-      color: var(--text-primary);
-    }
-
-    &.is-active {
-      color: var(--text-primary);
-      font-weight: 620;
-    }
-  }
-}
-
 .spatial-power-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 38px;
-  min-width: 108px;
+  height: 36px;
+  gap: 6px;
+  min-width: 90px;
+  .spatial-stage__identity & {
+    margin-inline-start: auto;
+  }
   padding: 0 22px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -374,7 +287,7 @@
 
   &:disabled {
     opacity: 0.6;
-    cursor: progress;
+    cursor: not-allowed;
   }
 
   &.is-connected {
@@ -406,7 +319,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 15px 20px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--hairline);
 
   h2 {
@@ -443,12 +356,14 @@
 }
 
 .spatial-app-row {
+  color: inherit;
+  text-decoration: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  min-height: 58px;
-  padding: 9px 20px;
+  min-height: 52px;
+  padding: 7px 20px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--hairline);
   transition: background-color 150ms ease;
@@ -520,8 +435,25 @@
   &__actions {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
+    gap: 6px;
+    max-width: 52%;
+
+    > span {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      color: var(--primary-main);
+      background: color-mix(in srgb, currentColor 8%, transparent);
+      font-size: 12px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      white-space: nowrap;
+
+      > span { overflow: hidden; text-overflow: ellipsis; }
+      b { font-weight: 600; }
+      &[data-direct='true'] { color: var(--status-ok); }
+    }
   }
 }
 
@@ -536,11 +468,19 @@
 }
 
 .spatial-stage__metrics {
+  &[data-running='false'] {
+    grid-template-columns: 1fr;
+    .spatial-metric--subscription {
+      border-left: 0;
+      padding-left: 0;
+    }
+  }
+
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.95fr) minmax(0, 1.18fr);
+  gap: 16px;
   border-top: 1px solid var(--hairline);
-  padding-top: 14px;
+  padding-top: 12px;
 }
 
 .spatial-metric {
@@ -555,9 +495,9 @@
   text-align: start;
   cursor: pointer;
 
-  &--subscription {
+  & + & {
     border-inline-start: 1px solid var(--hairline);
-    padding-inline-start: 20px;
+    padding-inline-start: 16px;
   }
 
   &:hover &__label {
@@ -578,6 +518,7 @@
 
   &__head {
     display: flex;
+    width: 100%;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -639,25 +580,59 @@
       }
     }
 
-    &--text .spatial-metric__value-main strong {
-      font-size: 1.2rem;
-      letter-spacing: -0.02em;
+    &--text {
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      gap: 4px 7px;
+      margin-bottom: 0;
+      .spatial-metric__value-main strong {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
     }
   }
 
   &__spark {
     margin-top: 10px;
     width: 100%;
-    height: 40px;
+    height: 29px;
     display: block;
   }
 }
 
+.spatial-usage,
+.spatial-exits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 6px 0 8px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spatial-usage {
+  justify-content: space-between;
+  &[data-expired='true'] span:last-child { color: var(--status-err); }
+}
+
+.spatial-exits {
+  gap: 2px 12px;
+  span:first-child { color: var(--status-ok); }
+  span:nth-child(2) { color: var(--primary-main); }
+}
+
 .spatial-fuel-track {
+  display: flex;
+  box-sizing: border-box;
   margin-top: auto;
   margin-bottom: 4px;
   width: 100%;
-  height: 7px;
+  height: 6px;
+
+  i:first-child { background: var(--status-ok); }
+  i:nth-child(2) { background: var(--primary-main); }
   border-radius: 999px;
   background: var(--surface-subtle);
   border: 1px solid var(--hairline);
@@ -680,13 +655,24 @@
   }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 740px) {
+  .spatial-stage__metrics { gap: 12px; }
+  .spatial-metric + .spatial-metric { padding-inline-start: 12px; }
+  .spatial-metric__value-main strong { font-size: 1.3rem; }
+  .spatial-usage, .spatial-exits { font-size: 11px; }
+  .spatial-stage__content { padding-inline: 16px; }
+}
+
+@media (max-width: 560px) {
+  .spatial-stage__dock { flex-wrap: wrap; }
+  .spatial-search kbd { display: none; }
+
   .spatial-stage__metrics {
     grid-template-columns: 1fr;
     gap: 12px;
   }
 
-  .spatial-metric--subscription {
+  .spatial-metric + .spatial-metric {
     border-inline-start: 0;
     border-top: 1px solid var(--hairline);
     padding-inline-start: 0;

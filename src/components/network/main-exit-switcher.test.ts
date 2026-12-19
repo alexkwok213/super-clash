@@ -1,8 +1,35 @@
 import { describe, expect, it } from 'vitest'
 
-import { resolveMainExitTab, resolveMainExitView } from './main-exit-switcher'
+import { resolveMainExitView } from './main-exit-switcher'
 
 describe('resolveMainExitView', () => {
+  it('reports the leaf exit when the selected subscription group chooses a line', () => {
+    const view = {
+      groups: [
+        {
+          name: 'Subscription',
+          type: 'Selector',
+          now: 'Auto',
+          members: [{ kind: 'group', name: 'Auto' }],
+        },
+        {
+          name: 'Auto',
+          type: 'URLTest',
+          now: 'Tokyo',
+          members: [{ kind: 'node', name: 'Tokyo', recordId: '1' }],
+        },
+      ],
+      records: {
+        '1': { name: 'Tokyo', recordId: '1', source: { kind: 'core' } },
+      },
+      standalone: [],
+    } as unknown as Parameters<typeof resolveMainExitView>[0]
+
+    const result = resolveMainExitView(view, 'rule')
+    expect(result.resolvedExitNode).toBe('Tokyo')
+    expect(result.activeExit?.groupName).toBe('Auto')
+  })
+
   it('keeps the current legacy choice visible and hides inactive country shortcuts', () => {
     const view = {
       groups: [
@@ -100,7 +127,7 @@ describe('resolveMainExitView', () => {
     ])
   })
 
-  it('disables group smart tab in GLOBAL mode and exposes global manual members', () => {
+  it('exposes global manual members in GLOBAL mode', () => {
     const view = {
       global: {
         name: 'GLOBAL',
@@ -161,51 +188,6 @@ describe('resolveMainExitView', () => {
     expect(state.headlineLabel).toBe('直连模式')
     expect(state.smartOptions).toEqual([])
     expect(state.manualMembers).toEqual([])
-  })
-})
-
-describe('resolveMainExitTab', () => {
-  it('honors tabOverride only within its matching clashMode:activeGroup scope', () => {
-    expect(
-      resolveMainExitTab({
-        canUseSmart: true,
-        isSmartActive: true,
-        resolvedExitNode: '🇺🇸 US-1',
-        scope: 'rule:Ghelper',
-        tabOverride: { scope: 'rule:Ghelper', tab: 'manual' },
-      }),
-    ).toBe('manual')
-
-    // Profile / active group switch ignores stale override from previous group
-    expect(
-      resolveMainExitTab({
-        canUseSmart: true,
-        isSmartActive: true,
-        resolvedExitNode: '🇯🇵 JP-1',
-        scope: 'rule:AirportB',
-        tabOverride: { scope: 'rule:Ghelper', tab: 'manual' },
-      }),
-    ).toBe('smart')
-
-    // Mode switch to global forces manual; returning with cleared override follows live smart state
-    expect(
-      resolveMainExitTab({
-        canUseSmart: false,
-        isSmartActive: false,
-        resolvedExitNode: '🇺🇸 US-1',
-        scope: 'global:GLOBAL',
-        tabOverride: { scope: 'rule:Ghelper', tab: 'smart' },
-      }),
-    ).toBe('manual')
-    expect(
-      resolveMainExitTab({
-        canUseSmart: true,
-        isSmartActive: true,
-        resolvedExitNode: '🇺🇸 US-1',
-        scope: 'rule:Ghelper',
-        tabOverride: null,
-      }),
-    ).toBe('smart')
   })
 })
 

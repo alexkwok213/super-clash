@@ -18,6 +18,9 @@ use crate::{
 };
 use std::collections::BTreeMap;
 
+// A connection transition can arrive from either desktop webview.
+static NETWORK_MANAGEMENT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 type ProcessIcons = BTreeMap<String, Option<String>>;
 
 #[cfg(all(test, target_os = "macos"))]
@@ -397,7 +400,8 @@ pub(crate) async fn save_application_strategy(
 
 #[tauri::command]
 #[specta::specta]
-pub(crate) async fn set_network_management(enabled: bool) -> CmdResult<()> {
+pub(crate) async fn set_network_management(enabled: bool, tun_enabled: Option<bool>) -> CmdResult<()> {
+    let _management = NETWORK_MANAGEMENT.lock().await;
     #[cfg(any(windows, target_os = "macos"))]
     if enabled
         && crate::core::sysopt::Sysopt::global()
@@ -410,11 +414,40 @@ pub(crate) async fn set_network_management(enabled: bool) -> CmdResult<()> {
             "Turn off the system proxy managed by the other client first.",
         ));
     }
-    super::verge::patch_verge_config(IVerge {
-        enable_system_proxy: Some(enabled),
-        ..IVerge::default()
-    })
-    .await
+    let set_system_proxy = || {
+        super::verge::patch_verge_config(IVerge {
+            enable_system_proxy: Some(enabled),
+            ..IVerge::default()
+        })
+    };
+    let Some(tun_enabled) = tun_enabled else {
+        return set_system_proxy().await;
+    };
+
+    let current = Config::verge().await.data_arc();
+    if enabled {
+        set_system_proxy().await?;
+    }
+    let tun_result = if current.enable_tun_mode.unwrap_or_default() == tun_enabled {
+        Ok(())
+    } else if !tun_enabled
+        && crate::core::runstate::RUN_STATE.state().mode == crate::core::manager::RunningMode::NotRunning
+    {
+        let _config_write = Config::lock_config_write().await;
+        Config::disable_tun_and_persist().await.map_err(CommandFailure::plain)
+    } else {
+        super::verge::patch_verge_config(IVerge {
+            enable_tun_mode: Some(tun_enabled),
+            ..IVerge::default()
+        })
+        .await
+    };
+    if !enabled && (!tun_enabled || tun_result.is_ok()) && current.enable_system_proxy.unwrap_or_default() {
+        let system_result = set_system_proxy().await;
+        tun_result.and(system_result)
+    } else {
+        tun_result
+    }
 }
 
 #[cfg(test)]

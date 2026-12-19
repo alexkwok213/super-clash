@@ -5,7 +5,7 @@ import { useEffect } from 'react'
 import { revalidateQueries } from '@/services/query-client'
 import { useAppDispatch, useAppReads } from '@/store/app-store-context'
 
-import { createEventBus } from './create-bus-handlers'
+import { createEventBus, type TrayPage } from './create-bus-handlers'
 
 /**
  * Mounts the event bus exactly once (layout root): one `listen` per contract
@@ -14,7 +14,7 @@ import { createEventBus } from './create-bus-handlers'
  */
 export const useEventBus = (
   handleNotice: (payload: [string, string]) => void,
-  openCustomGroups?: () => void,
+  openTrayPage?: (page: TrayPage) => void,
 ) => {
   const dispatch = useAppDispatch()
   const reads = useAppReads()
@@ -31,7 +31,7 @@ export const useEventBus = (
     const bus = createEventBus({
       dispatch,
       handleNotice,
-      openCustomGroups,
+      openTrayPage,
       revalidateKeys,
       readPendingFailures,
       readRunState,
@@ -68,5 +68,5 @@ export const useEventBus = (
       for (const unlisten of unlisteners.splice(0)) unlisten()
       void unlistenFocus.then((unlisten) => unlisten())
     }
-  }, [dispatch, handleNotice, openCustomGroups, reads])
+  }, [dispatch, handleNotice, openTrayPage, reads])
 }

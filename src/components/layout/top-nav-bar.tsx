@@ -27,11 +27,14 @@ const OS = getSystem()
 const ROUTING_PATHS = new Set<string>([
   navigationItems.applications.path,
   navigationItems.websites.path,
+])
+
+const LINE_PATHS = new Set<string>([
+  navigationItems.dashboard.path,
   navigationItems.proxies.path,
 ])
 
 const PULSE_PATHS = new Set<string>([
-  navigationItems.dashboard.path,
   navigationItems.connections.path,
   navigationItems.rules.path,
   navigationItems.logs.path,
@@ -39,9 +42,10 @@ const PULSE_PATHS = new Set<string>([
 
 function resolveWorkspace(
   pathname: string,
-): 'overview' | 'routing' | 'pulse' | 'settings' {
+): 'overview' | 'routing' | 'lines' | 'pulse' | 'settings' {
   if (pathname === navigationItems.settings.path) return 'settings'
   if (ROUTING_PATHS.has(pathname)) return 'routing'
+  if (LINE_PATHS.has(pathname)) return 'lines'
   if (PULSE_PATHS.has(pathname)) return 'pulse'
   return 'overview'
 }
@@ -55,13 +59,12 @@ function isEditableTarget(target: EventTarget | null) {
 }
 
 export const TopNavBar = () => {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const themeMode = useThemeMode()
   const { patchVerge } = useVerge()
   const { decorated } = useWindowDecorations()
   const lastRoutingRef = useRef<string>(navigationItems.applications.path)
-  const lastPulseRef = useRef<string>(navigationItems.dashboard.path)
   const lastWorkspaceRef = useRef<string>(navigationItems.home.path)
 
   const workspace = resolveWorkspace(pathname)
@@ -72,16 +75,21 @@ export const TopNavBar = () => {
   useEffect(() => {
     if (ROUTING_PATHS.has(pathname)) {
       lastRoutingRef.current = pathname
-    } else if (PULSE_PATHS.has(pathname)) {
-      lastPulseRef.current = pathname
     }
     if (pathname !== navigationItems.settings.path) {
-      lastWorkspaceRef.current = pathname
+      lastWorkspaceRef.current = pathname + search
     }
-  }, [pathname])
+  }, [pathname, search])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.repeat ||
+        document.querySelector('.MuiModal-root:not([aria-hidden="true"])')
+      )
+        return
       const mod =
         OS === 'macos'
           ? event.metaKey && !event.ctrlKey
@@ -104,10 +112,15 @@ export const TopNavBar = () => {
         }
         if (event.key === '3') {
           event.preventDefault()
-          void navigate(lastPulseRef.current)
+          void navigate(navigationItems.dashboard.path)
           return
         }
-        if (event.key === ',') {
+        if (event.key === '4') {
+          event.preventDefault()
+          void navigate(navigationItems.connections.path)
+          return
+        }
+        if (event.key === ',' && pathname !== navigationItems.settings.path) {
           event.preventDefault()
           void navigate(navigationItems.settings.path)
           return
@@ -117,8 +130,7 @@ export const TopNavBar = () => {
       if (
         event.key === 'Escape' &&
         pathname === navigationItems.settings.path &&
-        !isEditableTarget(event.target) &&
-        !document.querySelector('.MuiDialog-root, .MuiModal-root')
+        !isEditableTarget(event.target)
       ) {
         event.preventDefault()
         void navigate(lastWorkspaceRef.current)
@@ -135,7 +147,9 @@ export const TopNavBar = () => {
     }).catch(showNotice.error)
   })
 
-  const openWorkspace = (target: 'overview' | 'routing' | 'pulse') => {
+  const openWorkspace = (
+    target: 'overview' | 'routing' | 'lines' | 'pulse',
+  ) => {
     if (target === 'overview') {
       void navigate(navigationItems.home.path)
       return
@@ -144,7 +158,11 @@ export const TopNavBar = () => {
       void navigate(lastRoutingRef.current)
       return
     }
-    void navigate(lastPulseRef.current)
+    void navigate(
+      target === 'lines'
+        ? navigationItems.dashboard.path
+        : navigationItems.connections.path,
+    )
   }
 
   const toggleSettings = () => {
@@ -172,46 +190,34 @@ export const TopNavBar = () => {
             className="top-nav-segments__lens"
             aria-hidden="true"
           />
-          <button
-            type="button"
-            role="tab"
-            data-lens-key="overview"
-            aria-selected={workspace === 'overview'}
-            className={workspace === 'overview' ? 'is-active' : undefined}
-            title={`总览 (${shortcutMod}1)`}
-            onClick={() => openWorkspace('overview')}
-          >
-            总览
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-lens-key="routing"
-            aria-selected={workspace === 'routing'}
-            className={workspace === 'routing' ? 'is-active' : undefined}
-            title={`分流 (${shortcutMod}2)`}
-            onClick={() => openWorkspace('routing')}
-          >
-            分流
-          </button>
-          <button
-            type="button"
-            role="tab"
-            data-lens-key="pulse"
-            aria-selected={workspace === 'pulse'}
-            className={workspace === 'pulse' ? 'is-active' : undefined}
-            title={`洞察 (${shortcutMod}3)`}
-            onClick={() => openWorkspace('pulse')}
-          >
-            洞察
-          </button>
+          {(
+            [
+              ['overview', '总览'],
+              ['routing', '分流'],
+              ['lines', '线路'],
+              ['pulse', '活动'],
+            ] as const
+          ).map(([id, label], index) => (
+            <button
+              type="button"
+              key={id}
+              role="tab"
+              data-lens-key={id}
+              aria-selected={workspace === id}
+              className={workspace === id ? 'is-active' : undefined}
+              title={`${label} (${shortcutMod}${index + 1})`}
+              onClick={() => openWorkspace(id)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
       <div className="top-nav-bar__right" data-tauri-drag-region="true">
         <div className="top-nav-utilities" data-tauri-drag-region="false">
           <Tooltip
-            title={themeMode === 'dark' ? '切换浅色外观' : '切换暗夜外观'}
+            title={themeMode === 'dark' ? '切换浅色外观' : '切换深色外观'}
           >
             <button
               type="button"
@@ -227,11 +233,11 @@ export const TopNavBar = () => {
             </button>
           </Tooltip>
 
-          <Tooltip title={`命令面板 (${shortcutMod}K)`}>
+          <Tooltip title={`搜索应用、网站和操作 (${shortcutMod}K)`}>
             <button
               type="button"
               className="top-nav-icon-btn"
-              aria-label="打开命令面板"
+              aria-label="搜索应用、网站和操作"
               onClick={openCommandPalette}
             >
               <SearchRounded />

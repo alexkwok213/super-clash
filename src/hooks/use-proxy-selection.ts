@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback } from 'react'
 import {
   closeConnection,
   getConnections,
@@ -40,20 +40,10 @@ interface ProxySelectionOptions {
   enableConnectionCleanup?: boolean
 }
 
-interface ProxyChangeRequest {
-  groupName: string
-  proxyName: string
-  previousProxy?: string
-  fixed?: string
-}
-
-// 代理选择 Hook
 export const useProxySelection = (options: ProxySelectionOptions = {}) => {
   const recordSelection = useRecordSelection()
   const forgetSelection = useForgetSelection()
   const { verge } = useVerge()
-  const pendingRequestRef = useRef<ProxyChangeRequest | null>(null)
-  const isProcessingRef = useRef(false)
 
   const { onSuccess, onError, enableConnectionCleanup = true } = options
 
@@ -69,54 +59,46 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
     })
   }, [])
 
-  const executeChange = useCallback(
-    async (request: ProxyChangeRequest) => {
-      const { groupName, proxyName, previousProxy, fixed } = request
-      const isFixedProxy = fixed === proxyName
-      if (isFixedProxy) {
-        debugLog(`[ProxySelection] 代理取消固定: ${groupName} -> ${proxyName}`)
-      } else {
-        debugLog(`[ProxySelection] 代理切换: ${groupName} -> ${proxyName}`)
-      }
-
+  const changeProxy = useCallback(
+    async (
+      groupName: string,
+      proxyName: string,
+      previousProxy?: string | null,
+      fixed?: string | null,
+    ) => {
+      const unfix = fixed === proxyName
       try {
-        const result = await mutate(
-          () =>
-            isFixedProxy
-              ? unfixedProxy(groupName)
-              : selectNodeForGroup(groupName, proxyName),
+        await mutate(
+          async () => {
+            if (unfix) await unfixedProxy(groupName)
+            else await selectNodeForGroup(groupName, proxyName)
+
+            onSuccess?.()
+            syncTraySelection()
+            if (unfix) await forgetSelection(groupName)
+            else await recordSelection(groupName, proxyName)
+            void revalidateQueries([networkRoutesKey])
+
+            if (
+              enableConnectionCleanup &&
+              autoCloseConnection &&
+              previousProxy
+            ) {
+              void cleanupConnections(previousProxy)
+            }
+          },
           { id: `select-proxy-node:${groupName}`, errorNotice: false },
         )
-        if (!result.ok) return
-        onSuccess?.()
-        syncTraySelection()
-        if (isFixedProxy) {
-          await forgetSelection(groupName)
-          void revalidateQueries([networkRoutesKey])
-          debugLog(`[ProxySelection] 代理和状态同步完成: ${groupName}`)
-        } else {
-          await recordSelection(groupName, proxyName)
-          void revalidateQueries([networkRoutesKey])
-          debugLog(
-            `[ProxySelection] 代理和状态同步完成: ${groupName} -> ${proxyName}`,
-          )
-        }
-
-        if (enableConnectionCleanup && autoCloseConnection && previousProxy) {
-          void cleanupConnections(previousProxy)
-        }
+        return true
       } catch (error) {
-        console.error(
-          `[ProxySelection] 代理切换失败: ${groupName} -> ${proxyName}`,
-          error,
-        )
         onError?.(error)
+        return false
       }
     },
     [
       autoCloseConnection,
-      forgetSelection,
       enableConnectionCleanup,
+      forgetSelection,
       onError,
       onSuccess,
       recordSelection,
@@ -124,46 +106,10 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
     ],
   )
 
-  const flushChangeQueue = useCallback(async () => {
-    if (isProcessingRef.current) return
-    isProcessingRef.current = true
-
-    try {
-      while (pendingRequestRef.current) {
-        const request = pendingRequestRef.current
-        pendingRequestRef.current = null
-        await executeChange(request)
-      }
-    } finally {
-      isProcessingRef.current = false
-      if (pendingRequestRef.current) {
-        void flushChangeQueue()
-      }
-    }
-  }, [executeChange])
-
-  const changeProxy = useCallback(
-    (
-      groupName: string,
-      proxyName: string,
-      previousProxy?: string,
-      fixed?: string,
-    ) => {
-      pendingRequestRef.current = {
-        groupName,
-        proxyName,
-        previousProxy,
-        fixed,
-      }
-      void flushChangeQueue()
-    },
-    [flushChangeQueue],
-  )
-
   const handleSelectChange = useCallback(
     (groupName: string, previousProxy?: string, fixed?: string) =>
       (event: { target: { value: string } }) => {
-        changeProxy(groupName, event.target.value, previousProxy, fixed)
+        return changeProxy(groupName, event.target.value, previousProxy, fixed)
       },
     [changeProxy],
   )
@@ -173,7 +119,7 @@ export const useProxySelection = (options: ProxySelectionOptions = {}) => {
       group: { name: string; now?: string | null; fixed?: string | null },
       proxy: { name: string },
     ) => {
-      changeProxy(group.name, proxy.name, group.now!, group.fixed!)
+      return changeProxy(group.name, proxy.name, group.now, group.fixed)
     },
     [changeProxy],
   )

@@ -9,11 +9,13 @@ export function ProxyRouteChoices({
   options,
   measurements,
   selectedProxy,
+  autoFocus = true,
   onSelect,
 }: {
   options: RouteOptions
   measurements: RouteMeasurements
   selectedProxy?: string
+  autoFocus?: boolean
   onSelect: (proxy: string) => void
 }) {
   const [search, setSearch] = useState('')
@@ -65,7 +67,7 @@ export function ProxyRouteChoices({
         <SearchRounded />
         <input
           type="search"
-          autoFocus
+          autoFocus={autoFocus}
           placeholder="搜索节点或代理组…"
           aria-label="搜索线路"
           value={search}

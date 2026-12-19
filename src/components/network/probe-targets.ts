@@ -4,6 +4,63 @@ import type {
   ProbeTargetResult,
 } from '@/services/bindings'
 
+import {
+  type Connection,
+  groupConnections,
+  websiteHost,
+} from './network-route-rows'
+import { connectionLine } from './route-options'
+import type { EnrichedRouteRow } from './routing-view-model'
+
+export type RouteDiagnosis = {
+  application?: { key: string; groupId?: string; closed: boolean }
+  label: string
+  active: boolean | null
+  exit: string | null
+  overridingWebsite: string | null
+  target: ProbeTarget | null
+  row: EnrichedRouteRow | null
+}
+
+export function applicationProbeRows(connections: Connection[]) {
+  return Array.from(groupConnections(connections), ([key, items]) => {
+    const connection = items[0]
+    const host = websiteHost(connection.metadata.host || '')
+    const domain =
+      host?.includes('.') &&
+      !/\.(localhost|local|lan|internal|home\.arpa)$/.test(host)
+        ? host
+        : null
+    let upload = 0
+    let download = 0
+    for (const item of items) {
+      upload += item.upload
+      download += item.download
+    }
+    return {
+      key,
+      connection,
+      domain,
+      exit: connectionLine(connection),
+      count: items.length,
+      upload,
+      download,
+    }
+  })
+}
+
+export function resolveProbeScope(
+  scope: string,
+  currentExit: string | undefined,
+  group?: string[],
+) {
+  if (scope === 'current')
+    return currentExit ? { region: 'any', nodes: [currentExit] } : null
+  if (scope === 'group')
+    return group?.length ? { region: 'any', nodes: group } : null
+  return { region: scope, nodes: null }
+}
+
 type ProbeChoice = { name: string; target: ProbeTarget }
 
 export type CatalogChoice = ProbeChoice & { categoryId: string | null }
@@ -172,7 +229,10 @@ function regionName(region: string | null) {
       : region
 }
 
-export function describeProbeResult(result: ProbeTargetResult) {
+export function describeProbeResult(
+  result: ProbeTargetResult,
+  application = false,
+) {
   const region = regionName(result.region)
   const http = result.httpStatus === null ? null : `HTTP ${result.httpStatus}`
   if (result.detail === 'timeout') {
@@ -186,6 +246,20 @@ export function describeProbeResult(result: ProbeTargetResult) {
     }
   }
   if (result.target.kind === 'url') {
+    if (application && result.httpStatus !== null) {
+      const messages: Record<number, string> = {
+        401: '需要认证',
+        403: '请求被拒绝',
+        404: '未找到根路径',
+        405: '不支持 GET',
+        429: '请求过于频繁',
+      }
+      return {
+        label: messages[result.httpStatus] ?? '收到错误响应',
+        detail: http,
+        tone: 'warning',
+      }
+    }
     return {
       label: result.httpStatus === 403 ? '请求被拒绝' : '访问失败',
       detail: http,

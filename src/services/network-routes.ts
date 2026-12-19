@@ -157,18 +157,21 @@ export const updateApplicationLinks = (
     errorNotice: false,
   })
 
-export const changeNetworkManagement = (enabled: boolean) =>
+export const changeNetworkManagement = (
+  enabled: boolean,
+  tunEnabled: boolean | null = null,
+) =>
   mutate(
     async () => {
       for (const delay of [350, 800]) {
         try {
-          return await setNetworkManagement(enabled)
+          return await setNetworkManagement(enabled, tunEnabled)
         } catch (error) {
           if (!isConfigUpdateBusy(error)) throw error
           await new Promise((resolve) => setTimeout(resolve, delay))
         }
       }
-      return setNetworkManagement(enabled)
+      return setNetworkManagement(enabled, tunEnabled)
     },
     {
       id: 'network-routes',
@@ -219,7 +222,7 @@ function normalizeApplicationPathKey(raw: string): string {
     : normalized
 }
 
-function canonicalSelectorKey(selector: NetworkSelector): string {
+export function canonicalSelectorKey(selector: NetworkSelector): string {
   switch (selector.kind) {
     case 'application':
     case 'applicationGroup':

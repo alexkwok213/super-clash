@@ -10,6 +10,7 @@ export interface ServiceRequest {
   readonly reason: ServiceRequestReason
   /** Settings to apply after the core enters service mode. */
   readonly restore?: Partial<IVergeConfig>
+  readonly connectAfterRestart?: () => Promise<void>
 }
 
 type Subscriber = () => void

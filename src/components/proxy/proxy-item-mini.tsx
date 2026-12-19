@@ -14,6 +14,7 @@ import {
   type ProxyGroupView,
   type ResolvedProxyMember,
 } from '@/types/proxy-view'
+import { classifyDelay } from '@/utils/delay'
 
 interface Props {
   group: ProxyGroupView
@@ -245,6 +246,7 @@ export const ProxyItemMini = (props: Props) => {
             })}
           >
             {delayManager.formatDelay(delayValue, timeout)}
+            {classifyDelay(delayValue, timeout) === 'measured' && ' ms'}
           </Widget>
         )}
         {!unresolved &&

@@ -41,10 +41,13 @@ afterEach(() => {
 it('retries the requested switch position when a configuration write is busy', async () => {
   vi.useFakeTimers()
   set.mockRejectedValueOnce(busy).mockResolvedValueOnce(null)
-  const result = changeNetworkManagement(true)
+  const result = changeNetworkManagement(true, false)
   await vi.runAllTimersAsync()
   await expect(result).resolves.toMatchObject({ ok: true })
-  expect(set.mock.calls).toEqual([[true], [true]])
+  expect(set.mock.calls).toEqual([
+    [true, false],
+    [true, false],
+  ])
 })
 
 it('returns control after bounded contention and never retries a proxy conflict', async () => {
@@ -53,7 +56,11 @@ it('returns control after bounded contention and never retries a proxy conflict'
   const rejected = expect(changeNetworkManagement(false)).rejects.toBe(busy)
   await vi.runAllTimersAsync()
   await rejected
-  expect(set.mock.calls).toEqual([[false], [false], [false]])
+  expect(set.mock.calls).toEqual([
+    [false, null],
+    [false, null],
+    [false, null],
+  ])
 
   const conflict = { code: 'networkRouteProxyConflict' }
   set.mockReset().mockRejectedValueOnce(conflict)
