@@ -276,14 +276,15 @@ async function localMacBuild(version, currentVersion) {
     archive,
     `macos-${arch}-${version}.json`,
   )
+  const manifestContent = JSON.stringify(manifest, null, 2) + '\n'
   await fs.copyFile(updateBundle, updateDestination, constants.COPYFILE_EXCL)
-  await fs.writeFile(
-    manifestDestination,
-    JSON.stringify(manifest, null, 2) + '\n',
-    { flag: 'wx' },
-  )
+  await fs.writeFile(manifestDestination, manifestContent, { flag: 'wx' })
+  const trackedManifest = path.join('updates', `macos-${arch}.json`)
+  await fs.mkdir(path.dirname(trackedManifest), { recursive: true })
+  await fs.writeFile(trackedManifest, manifestContent)
   console.log(updateDestination)
   console.log(manifestDestination)
+  console.log(trackedManifest)
   for (const file of outputs) {
     const archived = path.join(archive, file)
     await fs.copyFile(

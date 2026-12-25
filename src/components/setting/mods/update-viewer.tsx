@@ -1,7 +1,7 @@
 import { alpha, Box, Button, LinearProgress } from '@mui/material'
 import { useLockFn } from 'ahooks'
 import { compareVersions } from 'compare-versions'
-import { lazy, Suspense, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Options as ReactMarkdownOptions } from 'react-markdown'
 
@@ -192,6 +192,7 @@ export function UpdateViewer() {
   const [total, setTotal] = useState(0)
   const downloadedRef = useRef(0)
   const totalRef = useRef(0)
+  const autoTriggeredVersionRef = useRef<string | null>(null)
 
   const openUrlWithNotice = (url: string) => {
     void openExternalUrl(url).catch(showNotice.error)
@@ -292,6 +293,16 @@ export function UpdateViewer() {
       totalRef.current = 0
     }
   })
+
+  useEffect(() => {
+    if (!updateInfo || breakChangeFlag || updateState) return
+    if (autoTriggeredVersionRef.current === updateInfo.version) return
+    autoTriggeredVersionRef.current = updateInfo.version
+    const timer = setTimeout(() => {
+      void onUpdate()
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [breakChangeFlag, onUpdate, updateInfo, updateState])
 
   return (
     <BaseDialog

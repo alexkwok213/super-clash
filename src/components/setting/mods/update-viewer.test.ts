@@ -6,13 +6,17 @@ import { installUpdate, restartApp } from '@/services/cmds'
 import { UpdateViewer } from './update-viewer'
 
 const prompts = vi.hoisted(() => ({
-  available: undefined as { version: string } | undefined,
-  requested: undefined as { version: string } | undefined,
+  available: undefined as { version: string; notes?: string } | undefined,
+  requested: undefined as { version: string; notes?: string } | undefined,
   dismissed: null as { version: string } | null,
+  effects: [] as (() => void)[],
 }))
 
 vi.mock('react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('react')>()),
+  useEffect: (effect: () => void) => {
+    prompts.effects.push(effect)
+  },
   useMemo: (factory: () => unknown) => factory(),
   useRef: (initial: unknown) => ({ current: initial }),
   useState: vi.fn(),
@@ -50,6 +54,7 @@ vi.mock('@/services/states', () => ({
 vi.mock('@/utils/open-external-url', () => ({ openExternalUrl: vi.fn() }))
 
 const renderUpdate = () => {
+  prompts.effects = []
   vi.mocked(useState)
     .mockReturnValueOnce([
       prompts.dismissed,
@@ -63,33 +68,45 @@ const renderUpdate = () => {
   return UpdateViewer()
 }
 
+const flushEffects = async () => {
+  for (const effect of prompts.effects) effect()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await Promise.resolve()
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   prompts.available = undefined
   prompts.requested = undefined
   prompts.dismissed = null
+  prompts.effects = []
 })
 
-it('prompts for a new release, lets the user defer, then installs only after confirmation', async () => {
-  const update = { version: '1.0.1' }
-  prompts.available = update
+it('automatically downloads, installs, and restarts when a new release is detected', async () => {
+  prompts.available = { version: '1.0.1' }
+  vi.mocked(installUpdate).mockResolvedValue(true)
+
   const dialog = renderUpdate()
   expect(dialog.props.open).toBe(true)
-  expect(installUpdate).not.toHaveBeenCalled()
 
-  dialog.props.onCancel()
-  expect(renderUpdate().props.open).toBe(false)
-  expect(renderUpdate().props.open).toBe(false)
-  expect(installUpdate).not.toHaveBeenCalled()
-
-  prompts.available = undefined
-  prompts.requested = update
-  vi.mocked(installUpdate).mockResolvedValue(true)
-  await renderUpdate().props.onOk()
+  await flushEffects()
 
   expect(installUpdate).toHaveBeenCalledExactlyOnceWith(
     '1.0.1',
     expect.any(Function),
   )
   expect(restartApp).toHaveBeenCalledOnce()
+})
+
+it('waits for manual confirmation on breaking changes and still lets the user defer', async () => {
+  const update = { version: '2.0.0', notes: 'Contains a break change' }
+  prompts.available = update
+
+  const dialog = renderUpdate()
+  expect(dialog.props.open).toBe(true)
+  await flushEffects()
+  expect(installUpdate).not.toHaveBeenCalled()
+
+  dialog.props.onCancel()
+  expect(renderUpdate().props.open).toBe(false)
 })

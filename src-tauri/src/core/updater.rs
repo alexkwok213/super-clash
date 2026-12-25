@@ -62,8 +62,8 @@ pub enum DownloadEvent {
 
 const MIRRORS: [&str; 2] = ["https://update.hwdns.net/", "https://gh-proxy.org/"];
 /// A source delivering less than this per window is dropped for the next one.
-const MIN_PROGRESS: u64 = 1024 * 1024;
-const PROGRESS_WINDOW: Duration = Duration::from_secs(30);
+const MIN_PROGRESS: u64 = 256 * 1024;
+const PROGRESS_WINDOW: Duration = Duration::from_secs(12);
 
 /// The manifest's URL, then the other mirror, then GitHub itself.
 fn download_sources(url: &tauri::Url) -> Vec<tauri::Url> {
