@@ -19,6 +19,11 @@
        scripts-workflow/group_platforms.sh regroups, --check verifies
      HTML comments are stripped by the update dialog's sanitizer and hidden on
      GitHub, so they never reach users. -->
+## v1.7.2
+
+- 新增「线路检测」出口 IP 类型识别，可筛选住宅/ISP 线路节点
+- 优化应用内更新体验，支持自动下载新版本并改进镜像回退
+
 ## v1.7.1
 
 - 新增「线路检测 → 应用」，查看实时和已结束连接的实际出口，按域名比较候选线路
