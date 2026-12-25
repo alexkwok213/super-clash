@@ -54,6 +54,7 @@ import {
 import {
   choicesInCategory,
   createProbeCatalog,
+  isResidentialIp,
   normalizeProbeUrl,
   presetServices,
   type ProbeCatalog,
@@ -209,6 +210,7 @@ export function CustomGroupWorkbench({
   const appProbe = diagnosis?.application
   const [groupScopeId, setGroupScopeId] = useState(appProbe?.groupId)
   const [onlyPassed, setOnlyPassed] = useState(false)
+  const [onlyResidential, setOnlyResidential] = useState(false)
   const [showSave, setShowSave] = useState(false)
   const [resultRevision, setResultRevision] = useState(0)
   const [region, setRegion] = useState('current')
@@ -307,8 +309,13 @@ export function CustomGroupWorkbench({
       ? new URL(target.value).hostname
       : (presetServices.find((choice) => choice.target.value === target.value)
           ?.name ?? target.value))
+  const hasIpInfo = results.some(({ ipInfo }) => ipInfo !== null)
   const passed = results.filter(({ allPassed }) => allPassed)
-  const rows = onlyPassed ? passed : results
+  const rows = results.filter(
+    (row) =>
+      (!onlyPassed || row.allPassed) &&
+      (!onlyResidential || isResidentialIp(row.ipInfo)),
+  )
   const latency = (row: NodeResult) =>
     (appProbe ? row.results[0]?.latencyMs : row.baselineLatencyMs) ?? Infinity
   const displayRows = running
@@ -418,6 +425,7 @@ export function CustomGroupWorkbench({
       ),
     )
     setOnlyPassed(false)
+    setOnlyResidential(false)
     setSelected(new Set())
     setShowSave(false)
     setResultRevision((value) => value + 1)
@@ -1045,6 +1053,20 @@ export function CustomGroupWorkbench({
                           label="只看全部通过"
                         />
                       )}
+                      {hasIpInfo && (
+                        <FormControlLabel
+                          control={
+                            <Checkbox
+                              size="small"
+                              checked={onlyResidential}
+                              onChange={(_, checked) =>
+                                setOnlyResidential(checked)
+                              }
+                            />
+                          }
+                          label="只看住宅 / ISP"
+                        />
+                      )}
                       <Button
                         size="small"
                         disabled={!passed.length}
@@ -1127,8 +1149,8 @@ export function CustomGroupWorkbench({
                   >
                     {running
                       ? '等待线路返回结果…'
-                      : onlyPassed && results.length
-                        ? '暂无全部通过的线路'
+                      : (onlyPassed || onlyResidential) && results.length
+                        ? '暂无符合筛选条件的线路'
                         : '暂无检测结果'}
                   </Typography>
                 )}

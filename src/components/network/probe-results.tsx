@@ -7,7 +7,11 @@ import type {
   ProbeTargetResult,
 } from '@/services/bindings'
 
-import { describeProbeResult, probeTargetKey } from './probe-targets'
+import {
+  describeNodeIpInfo,
+  describeProbeResult,
+  probeTargetKey,
+} from './probe-targets'
 import { smartRegionLabel } from './route-options'
 
 export type NodeResult = Extract<NodeProbeEvent, { type: 'nodeResult' }>
@@ -37,13 +41,15 @@ export function ApplicationProbeResults({
         <thead>
           <tr>
             <th scope="col">线路</th>
+            <th scope="col">IP 类型</th>
             <th scope="col">域名请求耗时</th>
             <th scope="col">HTTPS 响应</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ nodeName, results: [result] }) => {
+          {rows.map(({ nodeName, ipInfo, results: [result] }) => {
             const { label, detail, tone } = describeProbeResult(result, true)
+            const ip = describeNodeIpInfo(ipInfo)
             return (
               <tr key={nodeName}>
                 <th scope="row">
@@ -54,6 +60,14 @@ export function ApplicationProbeResults({
                     </span>
                   )}
                 </th>
+                <td title={ip.detail ?? undefined}>
+                  <Box component="span" sx={{ color: statusColors[ip.tone] }}>
+                    {ip.label}
+                  </Box>
+                  {ip.subline && (
+                    <span className="insight-subline">{ip.subline}</span>
+                  )}
+                </td>
                 <td className="insight-latency">
                   {result.latencyMs === null ? '—' : result.latencyMs + ' ms'}
                 </td>
@@ -99,20 +113,30 @@ export function ProbeResults({
   selected: Set<string>
   onToggle: (name: string, checked: boolean) => void
 }) {
-  const [detail, setDetail] = useState<{ node: string; target: string } | null>(
-    null,
-  )
+  const [detail, setDetail] = useState<
+    | { kind: 'target'; node: string; target: string }
+    | { kind: 'ip'; node: string }
+    | null
+  >(null)
   const entry = rows.find(({ nodeName }) => nodeName === detail?.node)
-  const item = entry?.results.find(
-    ({ target }) => probeTargetKey(target) === detail?.target,
-  )
+  const item =
+    detail?.kind === 'target'
+      ? entry?.results.find(
+          ({ target }) => probeTargetKey(target) === detail.target,
+        )
+      : undefined
 
   const selectedResult = item && describeProbeResult(item)
+  const selectedIp =
+    detail?.kind === 'ip' && entry?.ipInfo
+      ? describeNodeIpInfo(entry.ipInfo)
+      : null
 
   function cell(node: string, result: ProbeTargetResult) {
     const { label, detail: region, tone } = describeProbeResult(result)
     const key = probeTargetKey(result.target)
-    const active = detail?.node === node && detail.target === key
+    const active =
+      detail?.kind === 'target' && detail.node === node && detail.target === key
     return (
       <Box
         component="button"
@@ -120,12 +144,37 @@ export function ProbeResults({
         type="button"
         aria-label={`${node} · ${targetName(result.target)} · ${[label, region].filter(Boolean).join(' · ')}`}
         aria-pressed={active}
-        onClick={() => setDetail(active ? null : { node, target: key })}
+        onClick={() =>
+          setDetail(active ? null : { kind: 'target', node, target: key })
+        }
       >
         <Box component="span" sx={{ color: statusColors[tone] }}>
           {label}
         </Box>
         {region && <span className="insight-subline">{region}</span>}
+      </Box>
+    )
+  }
+
+  function ipCell(row: NodeResult) {
+    if (!row.ipInfo) return '—'
+    const ip = describeNodeIpInfo(row.ipInfo)
+    const active = detail?.kind === 'ip' && detail.node === row.nodeName
+    return (
+      <Box
+        component="button"
+        className="insight-cell"
+        type="button"
+        aria-label={`${row.nodeName} · IP 类型 · ${[ip.label, ip.subline].filter(Boolean).join(' · ')}`}
+        aria-pressed={active}
+        onClick={() =>
+          setDetail(active ? null : { kind: 'ip', node: row.nodeName })
+        }
+      >
+        <Box component="span" sx={{ color: statusColors[ip.tone] }}>
+          {ip.label}
+        </Box>
+        {ip.subline && <span className="insight-subline">{ip.subline}</span>}
       </Box>
     )
   }
@@ -143,6 +192,7 @@ export function ProbeResults({
             <tr>
               <th scope="col" aria-label="勾选" />
               <th scope="col">线路</th>
+              <th scope="col">IP 类型</th>
               <th scope="col">基础延迟</th>
               {targets.map((target) => (
                 <th scope="col" key={probeTargetKey(target)}>
@@ -186,6 +236,7 @@ export function ProbeResults({
                       )
                     )}
                   </th>
+                  <td>{ipCell(row)}</td>
                   <td className="insight-latency">
                     {row.baselineLatencyMs === null
                       ? '—'
@@ -238,6 +289,16 @@ export function ProbeResults({
             ]
               .filter(Boolean)
               .join(' · ') || selectedResult.label}
+          </Typography>
+        </Stack>
+      )}
+      {entry && selectedIp && (
+        <Stack className="insight-detail" spacing={0.25} role="status">
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+            {entry.nodeName} · 出口 IP 类型（{selectedIp.label}）
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {selectedIp.detail}
           </Typography>
         </Stack>
       )}

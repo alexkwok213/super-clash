@@ -22,6 +22,8 @@ use tauri::ipc::Channel;
 use tokio_util::sync::CancellationToken;
 
 const BASELINE_URL: &str = "https://www.gstatic.com/generate_204";
+const IPAPI_IS_URL: &str = "https://api.ipapi.is/";
+const IPWHO_IS_URL: &str = "https://ipwho.is/";
 
 #[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +33,29 @@ pub(crate) struct NodeProbeRequest {
     node_names: Option<Vec<String>>,
     concurrency: Option<usize>,
     timeout_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum NodeIpKind {
+    Residential,
+    Mobile,
+    Business,
+    Datacenter,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NodeIpInfo {
+    ip: Option<String>,
+    kind: NodeIpKind,
+    asn: Option<u32>,
+    org: Option<String>,
+    country_code: Option<String>,
+    is_proxy: Option<bool>,
+    is_vpn: Option<bool>,
+    is_tor: Option<bool>,
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -58,6 +83,7 @@ pub(crate) enum NodeProbeEvent {
         results: Vec<ProbeTargetResult>,
         all_passed: bool,
         baseline_latency_ms: Option<u64>,
+        ip_info: Option<NodeIpInfo>,
     },
     Finished {
         run_id: u64,
@@ -400,6 +426,171 @@ async fn probe_target(client: &Client, target: ProbeTarget, timeout: Duration) -
     result
 }
 
+fn non_empty(value: Option<&str>) -> Option<String> {
+    value.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+}
+
+fn parse_ipapi_is(value: &serde_json::Value) -> Option<NodeIpInfo> {
+    let ip = non_empty(value.get("ip").and_then(serde_json::Value::as_str))?;
+    let is_datacenter = value.get("is_datacenter").and_then(serde_json::Value::as_bool);
+    let is_mobile = value.get("is_mobile").and_then(serde_json::Value::as_bool);
+    let is_proxy = value.get("is_proxy").and_then(serde_json::Value::as_bool);
+    let is_vpn = value.get("is_vpn").and_then(serde_json::Value::as_bool);
+    let is_tor = value.get("is_tor").and_then(serde_json::Value::as_bool);
+
+    let company = value.get("company");
+    let asn_obj = value.get("asn");
+    let company_type = company
+        .and_then(|obj| obj.get("type"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let asn_type = asn_obj
+        .and_then(|obj| obj.get("type"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+
+    let kind = if is_mobile == Some(true) {
+        NodeIpKind::Mobile
+    } else if is_datacenter == Some(true)
+        || matches!(company_type, Some("hosting"))
+        || (company_type.is_none() && matches!(asn_type, Some("hosting")))
+    {
+        NodeIpKind::Datacenter
+    } else if matches!(company_type, Some("isp")) || matches!(asn_type, Some("isp")) {
+        NodeIpKind::Residential
+    } else if matches!(company_type, Some("business" | "education" | "government"))
+        || matches!(asn_type, Some("business" | "education" | "government"))
+    {
+        NodeIpKind::Business
+    } else {
+        NodeIpKind::Unknown
+    };
+
+    let asn = asn_obj
+        .and_then(|obj| obj.get("asn"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|num| u32::try_from(num).ok());
+    let org = non_empty(company.and_then(|obj| obj.get("name")).and_then(serde_json::Value::as_str))
+        .or_else(|| non_empty(asn_obj.and_then(|obj| obj.get("org")).and_then(serde_json::Value::as_str)));
+    let country_code = non_empty(
+        value
+            .get("location")
+            .and_then(|obj| obj.get("country_code"))
+            .and_then(serde_json::Value::as_str),
+    )
+    .map(|code| code.to_ascii_uppercase());
+
+    Some(NodeIpInfo {
+        ip: Some(ip),
+        kind,
+        asn,
+        org,
+        country_code,
+        is_proxy,
+        is_vpn,
+        is_tor,
+    })
+}
+
+fn is_known_datacenter_org(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "hosting",
+        "datacenter",
+        "data center",
+        "cloud",
+        "vps",
+        "server",
+        "amazon",
+        "aws",
+        "google llc",
+        "cloudflare",
+        "digitalocean",
+        "linode",
+        "akamai",
+        "vultr",
+        "choopa",
+        "hetzner",
+        "ovh",
+        "oracle",
+        "alibaba",
+        "tencent",
+        "sharktech",
+        "cogent",
+        "leaseweb",
+        "zenlayer",
+        "datacamp",
+        "m247",
+        "microsoft corporation",
+        "azure",
+        "g-core",
+        "gcore",
+        "psychz",
+        "quadranet",
+        "colocrossing",
+    ]
+    .iter()
+    .any(|keyword| lower.contains(keyword))
+}
+
+fn parse_ipwho_is(value: &serde_json::Value) -> Option<NodeIpInfo> {
+    if value.get("success").and_then(serde_json::Value::as_bool) == Some(false) {
+        return None;
+    }
+    let ip = non_empty(value.get("ip").and_then(serde_json::Value::as_str))?;
+    let connection = value.get("connection");
+    let asn = connection
+        .and_then(|obj| obj.get("asn"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|num| u32::try_from(num).ok());
+    let org = non_empty(connection.and_then(|obj| obj.get("org")).and_then(serde_json::Value::as_str))
+        .or_else(|| non_empty(connection.and_then(|obj| obj.get("isp")).and_then(serde_json::Value::as_str)));
+    let isp = non_empty(connection.and_then(|obj| obj.get("isp")).and_then(serde_json::Value::as_str));
+    let kind = if org.as_deref().is_some_and(is_known_datacenter_org)
+        || isp.as_deref().is_some_and(is_known_datacenter_org)
+    {
+        NodeIpKind::Datacenter
+    } else {
+        NodeIpKind::Unknown
+    };
+    let country_code = non_empty(value.get("country_code").and_then(serde_json::Value::as_str))
+        .map(|code| code.to_ascii_uppercase());
+
+    Some(NodeIpInfo {
+        ip: Some(ip),
+        kind,
+        asn,
+        org,
+        country_code,
+        is_proxy: None,
+        is_vpn: None,
+        is_tor: None,
+    })
+}
+
+async fn fetch_json(client: &Client, url: &str, timeout: Duration) -> Option<serde_json::Value> {
+    let response = tokio::time::timeout(timeout, client.get(url).send()).await.ok()?.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    tokio::time::timeout(timeout, response.json::<serde_json::Value>())
+        .await
+        .ok()?
+        .ok()
+}
+
+async fn probe_ip_info(client: &Client, timeout: Duration) -> Option<NodeIpInfo> {
+    if let Some(json) = fetch_json(client, IPAPI_IS_URL, timeout).await
+        && let Some(info) = parse_ipapi_is(&json)
+    {
+        return Some(info);
+    }
+    let json = fetch_json(client, IPWHO_IS_URL, timeout).await?;
+    parse_ipwho_is(&json)
+}
+
 fn send_event(channel: &Channel<NodeProbeEvent>, event: NodeProbeEvent) -> Result<()> {
     channel.send(event).context("Node probe window disconnected")
 }
@@ -513,14 +704,17 @@ async fn run_probe(
                 let probe_client = proxy_client(port, timeout)?;
                 let baseline = ProbeTarget::Url(BASELINE_URL.into());
                 let extra_baseline = !targets.contains(&baseline);
-                let mut results = futures::future::join_all(
-                    targets
-                        .iter()
-                        .cloned()
-                        .chain(extra_baseline.then(|| baseline.clone()))
-                        .map(|target| probe_target(&probe_client, target, timeout)),
-                )
-                .await;
+                let ip_timeout = timeout.min(Duration::from_secs(5));
+                let (mut results, ip_info) = tokio::join!(
+                    futures::future::join_all(
+                        targets
+                            .iter()
+                            .cloned()
+                            .chain(extra_baseline.then(|| baseline.clone()))
+                            .map(|target| probe_target(&probe_client, target, timeout)),
+                    ),
+                    probe_ip_info(&probe_client, ip_timeout),
+                );
                 let baseline_latency_ms = results
                     .iter()
                     .find(|result| result.target == baseline && result.http_status == Some(204))
@@ -538,6 +732,7 @@ async fn run_probe(
                         results,
                         all_passed,
                         baseline_latency_ms,
+                        ip_info,
                     },
                 )?;
                 completed.fetch_add(1, Ordering::Relaxed);
@@ -629,5 +824,73 @@ mod tests {
         drop(run);
         assert!(!RUNS.lock().contains_key(&id));
         Ok(())
+    }
+
+    #[test]
+    fn parse_ipapi_is_classifies_datacenter_residential_and_mobile() {
+        let datacenter = parse_ipapi_is(&serde_json::json!({
+            "ip": "64.32.13.244",
+            "is_datacenter": true,
+            "is_mobile": false,
+            "is_proxy": false,
+            "is_vpn": true,
+            "is_tor": false,
+            "company": { "name": "Sharktech", "type": "hosting" },
+            "asn": { "asn": 46844, "org": "Sharktech", "type": "hosting" },
+            "location": { "country_code": "US" }
+        }))
+        .expect("datacenter ip");
+        assert_eq!(datacenter.kind, NodeIpKind::Datacenter);
+        assert_eq!(datacenter.asn, Some(46844));
+        assert_eq!(datacenter.org.as_deref(), Some("Sharktech"));
+        assert_eq!(datacenter.country_code.as_deref(), Some("US"));
+        assert_eq!(datacenter.is_vpn, Some(true));
+
+        let residential = parse_ipapi_is(&serde_json::json!({
+            "ip": "73.15.20.1",
+            "is_datacenter": false,
+            "is_mobile": false,
+            "company": { "name": "Comcast Cable", "type": "isp" },
+            "asn": { "asn": 7922, "org": "Comcast", "type": "isp" },
+            "location": { "country_code": "us" }
+        }))
+        .expect("residential ip");
+        assert_eq!(residential.kind, NodeIpKind::Residential);
+        assert_eq!(residential.country_code.as_deref(), Some("US"));
+
+        let mobile = parse_ipapi_is(&serde_json::json!({
+            "ip": "172.58.1.1",
+            "is_datacenter": false,
+            "is_mobile": true,
+            "company": { "name": "T-Mobile USA", "type": "isp" }
+        }))
+        .expect("mobile ip");
+        assert_eq!(mobile.kind, NodeIpKind::Mobile);
+
+        assert!(parse_ipapi_is(&serde_json::json!({ "error": "rate limit" })).is_none());
+    }
+
+    #[test]
+    fn parse_ipwho_is_handles_fallback_and_datacenter_heuristic() {
+        let dc = parse_ipwho_is(&serde_json::json!({
+            "success": true,
+            "ip": "64.32.13.244",
+            "country_code": "US",
+            "connection": { "asn": 46844, "org": "Sharktech", "isp": "Sharktech" }
+        }))
+        .expect("fallback dc");
+        assert_eq!(dc.kind, NodeIpKind::Datacenter);
+        assert_eq!(dc.asn, Some(46844));
+
+        let unknown = parse_ipwho_is(&serde_json::json!({
+            "success": true,
+            "ip": "73.15.20.1",
+            "country_code": "US",
+            "connection": { "asn": 7922, "org": "Comcast Cable", "isp": "Comcast" }
+        }))
+        .expect("fallback unknown");
+        assert_eq!(unknown.kind, NodeIpKind::Unknown);
+
+        assert!(parse_ipwho_is(&serde_json::json!({ "success": false })).is_none());
     }
 }

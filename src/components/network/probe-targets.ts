@@ -1,5 +1,6 @@
 import type {
   IVergeTestItem,
+  NodeIpInfo,
   ProbeTarget,
   ProbeTargetResult,
 } from '@/services/bindings'
@@ -279,4 +280,49 @@ export function describeProbeResult(
     return { label: '不支持', detail: region, tone: 'error' }
   }
   return { label: '无法确认', detail: region, tone: 'muted' }
+}
+
+export function isResidentialIp(info: NodeIpInfo | null | undefined) {
+  return info?.kind === 'residential' || info?.kind === 'mobile'
+}
+
+export function describeNodeIpInfo(info: NodeIpInfo | null | undefined) {
+  if (!info) {
+    return {
+      label: '—',
+      subline: null as string | null,
+      detail: null as string | null,
+      tone: 'muted' as const,
+    }
+  }
+  const kinds = {
+    residential: { label: '住宅 / ISP', tone: 'success' as const },
+    mobile: { label: '移动网络', tone: 'success' as const },
+    business: { label: '商宽 / 机构', tone: 'muted' as const },
+    datacenter: { label: '机房 / IDC', tone: 'warning' as const },
+    unknown: { label: '未知类型', tone: 'muted' as const },
+  }
+  const { label, tone } = kinds[info.kind]
+  const asn = info.asn === null ? null : `AS${info.asn}`
+  const subline = info.org ?? asn
+  const flags = [
+    info.isProxy ? '代理标记' : null,
+    info.isVpn ? 'VPN 标记' : null,
+    info.isTor ? 'Tor 节点' : null,
+  ].filter(Boolean)
+  const country = regionName(info.countryCode)
+  const detail = [
+    info.ip ? `出口 IP ${info.ip}` : null,
+    country,
+    [info.org, asn].filter(Boolean).join(' · ') || null,
+    flags.length ? flags.join(' / ') : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return {
+    label,
+    subline,
+    detail: detail || label,
+    tone,
+  }
 }

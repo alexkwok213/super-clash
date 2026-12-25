@@ -6,7 +6,9 @@ import {
   applicationProbeRows,
   choicesInCategory,
   createProbeCatalog,
+  describeNodeIpInfo,
   describeProbeResult,
+  isResidentialIp,
   resolveProbeScope,
   probeTargetCategories,
   removeProbeCategory,
@@ -175,6 +177,51 @@ describe('insight probe results', () => {
       describeProbeResult(gemini({ target, detail: 'timeout' }), true),
     ).toMatchObject({
       label: '超时',
+    })
+  })
+
+  it('describes exit IP types and filters residential or mobile lines', () => {
+    const datacenter = {
+      ip: '64.32.13.244',
+      kind: 'datacenter' as const,
+      asn: 46844,
+      org: 'Sharktech',
+      countryCode: 'US',
+      isProxy: false,
+      isVpn: true,
+      isTor: false,
+    }
+    expect(describeNodeIpInfo(datacenter)).toMatchObject({
+      label: '机房 / IDC',
+      subline: 'Sharktech',
+      tone: 'warning',
+    })
+    expect(describeNodeIpInfo(datacenter).detail).toContain(
+      '出口 IP 64.32.13.244',
+    )
+    expect(describeNodeIpInfo(datacenter).detail).toContain('AS46844')
+    expect(describeNodeIpInfo(datacenter).detail).toContain('VPN 标记')
+    expect(isResidentialIp(datacenter)).toBe(false)
+
+    const residential = {
+      ip: '73.15.20.1',
+      kind: 'residential' as const,
+      asn: 7922,
+      org: 'Comcast Cable',
+      countryCode: 'US',
+      isProxy: false,
+      isVpn: false,
+      isTor: false,
+    }
+    expect(describeNodeIpInfo(residential)).toMatchObject({
+      label: '住宅 / ISP',
+      subline: 'Comcast Cable',
+      tone: 'success',
+    })
+    expect(isResidentialIp(residential)).toBe(true)
+    expect(describeNodeIpInfo(null)).toMatchObject({
+      label: '—',
+      tone: 'muted',
     })
   })
 })
